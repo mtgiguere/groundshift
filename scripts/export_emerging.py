@@ -13,6 +13,12 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from groundshift.core.envelope.worldclim_future_source import (
+    DATASET,
+    DEFAULT_GCMS,
+    WorldClimFutureSource,
+    period_label,
+)
 from groundshift.core.envelope.worldclim_source import WorldClimSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
@@ -26,7 +32,7 @@ from groundshift.regions.resolver import UnknownRegionError, resolve_region
 
 _PROFILES_DIR = Path(__file__).parent.parent / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parent.parent / "data" / "worldclim" / "10m"
-_CMIP6_DIR = Path(__file__).parent.parent / "data" / "cmip6"
+_WORLDCLIM_FUTURE_DIR = Path(__file__).parent.parent / "data" / "worldclim" / "future"
 _DEFAULT_RESULTS_DIR = Path(__file__).parent.parent / "data" / "results" / "emerging"
 
 _WORLDCLIM_TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
@@ -35,14 +41,19 @@ _CMIP6_SCENARIOS = ["ssp245", "ssp585"]
 _CMIP6_HORIZONS = [2040, 2060, 2100]
 
 
-def _build_result_data(crop_id: str, region_id: str, opportunity: OpportunityZoneResult) -> dict:
+def _build_result_data(
+    crop_id: str, region_id: str, opportunity: OpportunityZoneResult, *, gcms: list[str]
+) -> dict:
     return {
         "crop_id": crop_id,
         "region": region_id,
+        # Provenance: the climate data and models behind these zones.
+        "climate": {"dataset": DATASET, "models": list(gcms)},
         "zones": [
             {
                 "scenario": z.scenario,
                 "horizon_year": z.horizon_year,
+                "period": period_label(z.horizon_year),
                 "cell_count": int(z.mask.values.sum()),
                 "confidence": z.confidence,
             }
@@ -55,9 +66,12 @@ def _output_path(results_dir: Path, crop_id: str, region_id: str) -> Path:
     return results_dir / f"{crop_id}_{region_id}.json"
 
 
-def export_emerging(crop_id: str, region_id: str, results_dir: Path = _DEFAULT_RESULTS_DIR) -> Path:
-    from groundshift.core.envelope.cmip6_source import CMIP6Source
-
+def export_emerging(
+    crop_id: str,
+    region_id: str,
+    results_dir: Path = _DEFAULT_RESULTS_DIR,
+    gcms: list[str] = DEFAULT_GCMS,
+) -> Path:
     region = resolve_region(region_id)
     profile = load_profile_from_yaml(_PROFILES_DIR / f"{crop_id}.yaml")
 
@@ -66,7 +80,7 @@ def export_emerging(crop_id: str, region_id: str, results_dir: Path = _DEFAULT_R
     )
 
     predict_result = PredictPhaseRunner(
-        CMIP6Source(_CMIP6_DIR),
+        WorldClimFutureSource(_WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms),
         PluginRegistry(),
         scenarios=_CMIP6_SCENARIOS,
         horizons=_CMIP6_HORIZONS,
@@ -75,7 +89,7 @@ def export_emerging(crop_id: str, region_id: str, results_dir: Path = _DEFAULT_R
     prescribe_result = PrescribePhaseRunner().run(describe_result, predict_result)
     opportunity = GainZoneDetector().detect(describe_result, prescribe_result)
 
-    data = _build_result_data(crop_id, region_id, opportunity)
+    data = _build_result_data(crop_id, region_id, opportunity, gcms=gcms)
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)
     path.write_text(json.dumps(data, indent=2))
@@ -87,10 +101,11 @@ def main() -> None:
     parser.add_argument("--crop", required=True)
     parser.add_argument("--region", required=True)
     parser.add_argument("--output-dir", type=Path, default=_DEFAULT_RESULTS_DIR)
+    parser.add_argument("--gcm", nargs="+", default=DEFAULT_GCMS, help="CMIP6 climate model(s).")
     args = parser.parse_args()
 
     try:
-        path = export_emerging(args.crop, args.region, results_dir=args.output_dir)
+        path = export_emerging(args.crop, args.region, results_dir=args.output_dir, gcms=args.gcm)
         print(f"Wrote {path}")
     except UnknownRegionError:
         raise SystemExit(f"Unknown region '{args.region}'.")

@@ -96,7 +96,7 @@ groundshift/
 │   │   │   ├── climate_envelope.py      # ✓ compute_envelope(profile, source, region, time_range) → DataArray
 │   │   │   ├── worldclim_source.py      # ✓ WorldClimSource — file-backed ClimateDataSource, 1970-2000 baseline
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, 2015-present
-│   │   │   ├── cmip6_source.py          # ✓ CMIP6Source — scenario/horizon-aware ClimateDataSource
+│   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource — WorldClim CMIP6 downscaled, user-chosen models averaged
 │   │   │   └── soil_matcher.py          # SoilGrids integration — planned
 │   │   ├── phases/
 │   │   │   ├── describe.py              # ✓ DescribePhaseRunner — climate + optional imagery → DescribeResult
@@ -233,7 +233,8 @@ groundshift/
 │       ├── download_worldclim.py        # ✓ downloads WorldClim v2.1 base data to data/worldclim/10m/
 │       ├── download_era5.py             # ✓ downloads ERA5 reanalysis to data/era5/ (requires cdsapi)
 │       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
-│       ├── download_cmip6.py            # ✓ downloads CMIP6 projections via Pangeo/Google Cloud (free)
+│       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled bioclim projections (free)
+│       ├── download_cmip6.py            # ✓ downloads raw CMIP6 via Pangeo/Google Cloud (plugin data only)
 │       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
 │       ├── download_cmip6_tasmin.py     # ✓ downloads CMIP6 tasmin (min temp), K→°C, writes frost_risk_min_temp_*.nc
 │       ├── download_grace.py            # ✓ downloads GRACE-FO TWS via NASA Earthdata, writes groundwater_tws_baseline.nc
@@ -687,9 +688,25 @@ Implementations:
 |---|---|---|---|
 | `WorldClimSource` | Historical baseline climatology (1970–2000) | Describe | ✓ Complete |
 | `ERA5Source` | Recent observed climate (2015–present) | Describe | ✓ Complete |
-| `CMIP6Source` | Projected climate under SSP2/SSP5 scenarios | Predict | ✓ Complete |
+| `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled projections (SSP, 20-year period, chosen models averaged) | Predict, Prescribe | ✓ Complete |
 
-Each implementation clips to the requested `BoundingBox`, reprojects to EPSG:4326, and returns a consistently named DataArray. The pipeline is indifferent to which source is used — swap `WorldClimSource` for `CMIP6Source` and the same `compute_envelope` call produces a projected suitability surface instead of a current one.
+Each implementation clips to the requested `BoundingBox` and returns a DataArray with `y`/`x` dims. The pipeline is indifferent to which source is used — swap `WorldClimSource` for `WorldClimFutureSource` and the same `compute_envelope` call produces a projected suitability surface instead of a current one.
+
+### Future climate: WorldClim CMIP6 downscaled projections
+
+Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. WorldClim bias-corrects each model and downscales it onto the same 10′ grid as its 1970–2000 baseline. That matters for three reasons:
+
+- **Prescribe subtracts current from future cell by cell.** Raw CMIP6 grids (~1–2°) share no coordinates with the 10′ baseline, so the subtraction would align to almost nothing. On one grid it is exact.
+- **Bias correction.** Raw model temperatures can be off by degrees in a given region; WorldClim's projections are anchored to the observed baseline.
+- **Static variables.** Elevation does not change with climate. `WorldClimFutureSource` reads it from the baseline, so profiles that use `altitude_m` work in every phase. (Before this, Predict raised `KeyError: 'altitude_m'` on every real profile.)
+
+`horizon_year` is the end year of a WorldClim 20-year period (2040 → 2021–2040, 2060 → 2041–2060, 2080 → 2061–2080, 2100 → 2081–2100); outputs show the period.
+
+**Model choice.** Users choose models with `--gcm`; several are averaged, and a cell missing in any model stays NaN rather than silently representing fewer models. The default is four of the five ISIMIP3b models FAO GAEZ v5 uses (IPSL-CM6A-LR, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL) plus MIROC6 in place of GFDL-ESM4, for which WorldClim publishes no usable files (no SSP2-4.5; precipitation only for SSP5-8.5). MIROC6 has about the same climate sensitivity (~2.6 °C) as GFDL-ESM4, so the set keeps its balance rather than tilting warm; a single model is not the default because models such as UKESM1-0-LL (~5.3 °C) run hot.
+
+### Provenance
+
+Every output that reports a result names the data and models that produced it: the CLI prints a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
 
 ---
 
@@ -1012,7 +1029,7 @@ GROUNDSHIFT_API_PORT=8000
 | Phase | Scope | Status |
 |---|---|---|
 | Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --imagery --gaez`. | ✓ Functional |
-| Phase 2 — Predict | Complete. CMIP6Source + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5 scenarios, 2040/2060/2100 horizons, CLI `groundshift run --phase predict`. | ✓ Functional |
+| Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections provisional until crop profiles move to growing-season variables. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Infrastructure and tenure context delivered via `CooperativeInfraPlugin` and `LandTenurePlugin`. | ✓ Functional |
 | API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |
 | Climate threat plugins | FrostRiskPlugin (existential), DroughtStressPlugin (stress), HeatStressPlugin (stress), PestDiseasePlugin (existential, coffee), PhenologyPlugin (stress). All auto-register via `build_plugin_registry`. | ✓ Functional |
