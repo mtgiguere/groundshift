@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install ruff
-        run: pip install ruff
+        run: pip install "ruff==0.15.5"  # keep in step with pyproject.toml
       - name: Check formatting
         run: ruff format --check .
       - name: Check linting
