@@ -7,8 +7,13 @@ import numpy as np
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
-from groundshift.core.envelope.cmip6_source import CMIP6Source
 from groundshift.core.envelope.era5_source import ERA5Source
+from groundshift.core.envelope.worldclim_future_source import (
+    DATASET,
+    DEFAULT_GCMS,
+    WorldClimFutureSource,
+    period_label,
+)
 from groundshift.core.envelope.worldclim_source import WorldClimSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.imagery.landsat_source import LandsatSource
@@ -30,7 +35,7 @@ _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
 _ERA5_DIR = Path(__file__).parents[1] / "data" / "era5"
 _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
-_CMIP6_DIR = Path(__file__).parents[1] / "data" / "cmip6"
+_WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 
@@ -70,6 +75,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         choices=["sentinel2", "landsat"],
         help="Imagery source(s): sentinel2, landsat, or both.",
+    )
+    run.add_argument(
+        "--gcm",
+        nargs="+",
+        default=DEFAULT_GCMS,
+        help=(
+            "CMIP6 climate model(s) for predict/prescribe; several are averaged. "
+            f"Default: {' '.join(DEFAULT_GCMS)}."
+        ),
     )
     run.add_argument(
         "--gaez",
@@ -165,6 +179,20 @@ def run_describe(args: argparse.Namespace) -> None:
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
 
 
+def _future_source(args: argparse.Namespace) -> WorldClimFutureSource:
+    return WorldClimFutureSource(_WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=args.gcm)
+
+
+def _climate_provenance(gcms: list[str]) -> str:
+    # Every projection names the models that drove it (see ARCHITECTURE.md,
+    # "Provenance"), so a hand-picked model cannot pass as the default.
+    if len(gcms) == 1:
+        models = f"1 model: {gcms[0]}"
+    else:
+        models = f"mean of {len(gcms)} models: {', '.join(gcms)}"
+    return f"  climate: {DATASET}, {models}"
+
+
 def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
     label = "  GAEZ v5 (1981–2000, low input, rain-fed):"
     if comparison is None:
@@ -196,9 +224,8 @@ def run_predict(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
-    source = CMIP6Source(_CMIP6_DIR)
     runner = PredictPhaseRunner(
-        source,
+        _future_source(args),
         build_plugin_registry(_PLUGIN_DATA_DIR),
         scenarios=_CMIP6_SCENARIOS,
         horizons=_CMIP6_HORIZONS,
@@ -208,19 +235,21 @@ def run_predict(args: argparse.Namespace) -> None:
         result = runner.run(profile, region, _CMIP6_TIME_RANGE)
     except FileNotFoundError as exc:
         raise SystemExit(
-            f"CMIP6 data not found: {exc}\nRun: python scripts/ingest/download_cmip6.py"
+            f"WorldClim CMIP6 data not found: {exc}\n"
+            "Run: python scripts/ingest/download_worldclim_future.py"
         )
 
     print("Groundshift — Predict phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
+    print(_climate_provenance(args.gcm))
     print()
 
     for proj in result.projections:
         score = proj.suitability.score.values
         finite = score[~np.isnan(score)]
         viable = finite[finite > 0]
-        label = f"[{proj.scenario} / {proj.horizon_year}]"
+        label = f"[{proj.scenario} / {period_label(proj.horizon_year)}]"
         print(
             f"  {label:<18}  "
             f"min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}  "
@@ -248,7 +277,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
             WorldClimSource(_WORLDCLIM_DIR), build_plugin_registry(_PLUGIN_DATA_DIR)
         ).run(profile, region, _WORLDCLIM_TIME_RANGE)
         predict_result = PredictPhaseRunner(
-            CMIP6Source(_CMIP6_DIR),
+            _future_source(args),
             build_plugin_registry(_PLUGIN_DATA_DIR),
             scenarios=_CMIP6_SCENARIOS,
             horizons=_CMIP6_HORIZONS,
@@ -256,7 +285,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     except FileNotFoundError as exc:
         raise SystemExit(
             f"Required data not found: {exc}\n"
-            "Run download_worldclim.py and download_cmip6.py first."
+            "Run download_worldclim.py and download_worldclim_future.py first."
         )
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
@@ -273,6 +302,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print("Groundshift — Prescribe phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
+    print(_climate_provenance(args.gcm))
     print()
 
     for proj in result.change_projections:
@@ -282,7 +312,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
         losing = int((finite < 0).sum())
         mean_delta = finite.mean()
         sign = "+" if mean_delta >= 0 else ""
-        label = f"[{proj.scenario} / {proj.horizon_year}]"
+        label = f"[{proj.scenario} / {period_label(proj.horizon_year)}]"
         print(
             f"  {label:<18}  "
             f"gaining={gaining:>4}  losing={losing:>4}  "
@@ -293,14 +323,14 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print("  opportunity zones (emerging — currently low suitability, meaningfully gaining):")
     for zone in opportunity.zones:
         cell_count = int(zone.mask.values.sum())
-        label = f"[{zone.scenario} / {zone.horizon_year}]"
+        label = f"[{zone.scenario} / {period_label(zone.horizon_year)}]"
         print(f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}")
 
     print()
     print("  loss zones (currently viable, meaningfully declining):")
     for zone in loss.zones:
         cell_count = int(zone.mask.values.sum())
-        label = f"[{zone.scenario} / {zone.horizon_year}]"
+        label = f"[{zone.scenario} / {period_label(zone.horizon_year)}]"
         print(f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}")
 
     print()

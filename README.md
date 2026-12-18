@@ -47,7 +47,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Calibration anchor monitoring** — named reference zones (origin centers, production references, stress references) scored on every run; alerts fire when a documented high-suitability zone drops below threshold
 - **Satellite imagery divergence** — Sentinel-2 NDVI composites compared against the climate suitability score; the signed divergence surface shows where model and ground truth agree or disagree; add `--imagery sentinel2`
 - **FAO GAEZ v5 benchmark** — the climate suitability score compared, cell by cell, with FAO's own crop suitability index (1981–2000 baseline, low input, rain-fed: the smallholder setting); reports Pearson r, mean difference, and mean absolute difference. GAEZ is a reference only, never an input to the score; add `--gaez`
-- **CMIP6 suitability projection** — SSP2 and SSP5 scenarios, 2040 / 2060 / 2100 horizons; run with `--phase predict`
+- **CMIP6 suitability projection** — WorldClim 2.1 CMIP6 downscaled projections (bias-corrected, same 10′ grid as the baseline), SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100; default is the mean of 5 models, or choose your own with `--gcm`; every output names the models used; run with `--phase predict`
 - **Climate change delta surfaces** — signed per-cell suitability change (projected − current) per scenario and horizon; run with `--phase prescribe`
 - **Opportunity zone detection** — cells currently low-suitability but meaningfully gaining; appended to every Prescribe run; confidence tier (low/medium/high) reflects how many independent signals agree
 - **Landsat historical NDVI trend** — per-pixel OLS slope over the full Landsat archive (1985–present); add `--imagery landsat`
@@ -108,7 +108,10 @@ python scripts/ingest/download_era5.py
 # Sentinel-2 NDVI composite — free, no account required (uses AWS Earth Search)
 python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 
-# CMIP6 climate projections — free, no account required (uses Pangeo/Google Cloud)
+# CMIP6 projections, downscaled by WorldClim — free, no account required (~1 GB for the defaults)
+python scripts/ingest/download_worldclim_future.py
+
+# Raw CMIP6 (Pangeo/Google Cloud) — only needed to derive drought/heat plugin data
 python scripts/ingest/download_cmip6.py
 
 # Landsat Collection 2 NDVI trend surface — free, no account required (uses AWS Earth Search)
@@ -133,7 +136,7 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   score:   min=0.000  mean=0.073  max=1.000
 #
 #   calibration anchors:
-#     [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
+#     [origin_center] Yirgacheffe / Sidama: 0.089  (expected >= 0.70)  *** ALERT ***
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 
@@ -158,53 +161,52 @@ groundshift run --crop coffee --region ethiopia --phase describe --gaez
 # Use ERA5 reanalysis instead of WorldClim baseline
 groundshift run --crop coffee --region ethiopia --phase describe --source era5
 
-# Predict future suitability under both SSP scenarios across 2040 / 2060 / 2100
-# (requires CMIP6 data — run download_cmip6.py first)
+# Predict future suitability under both SSP scenarios for three 20-year periods
+# (requires download_worldclim_future.py). Choose models with --gcm MODEL [MODEL ...]
 groundshift run --crop coffee --region ethiopia --phase predict
 
-# Sample output:
+# Output (real run, December 2026):
 # Groundshift — Predict phase
 #   crop:    coffee
 #   region:  ethiopia
+#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
 #
-#   [ssp245 / 2040]    min=0.000  mean=0.041  max=0.998  viable=399 cells
-#   [ssp245 / 2060]    min=0.000  mean=0.033  max=0.972  viable=361 cells
-#   [ssp245 / 2100]    min=0.000  mean=0.025  max=0.934  viable=289 cells
-#   [ssp585 / 2040]    min=0.000  mean=0.039  max=0.991  viable=387 cells
-#   [ssp585 / 2060]    min=0.000  mean=0.027  max=0.951  viable=318 cells
-#   [ssp585 / 2100]    min=0.000  mean=0.011  max=0.823  viable=174 cells
+#   [ssp245 / 2021-2040]  min=0.000  mean=0.090  max=1.000  viable=764 cells
+#   [ssp245 / 2041-2060]  min=0.000  mean=0.095  max=1.000  viable=815 cells
+#   [ssp245 / 2081-2100]  min=0.000  mean=0.098  max=1.000  viable=879 cells
+#   [ssp585 / 2021-2040]  min=0.000  mean=0.094  max=1.000  viable=802 cells
+#   [ssp585 / 2041-2060]  min=0.000  mean=0.102  max=1.000  viable=931 cells
+#   [ssp585 / 2081-2100]  min=0.000  mean=0.103  max=1.000  viable=1080 cells
+#
+# Provisional: crop profiles still use annual-average climate, which misses
+# growing-season stress (see "Known limitations" below).
 
-# Prescribe — compute delta surfaces (projected minus current) per scenario and horizon
-# (requires both WorldClim and CMIP6 data)
+# Prescribe — change surfaces (projected minus current), opportunity and loss zones
+# (requires WorldClim baseline and download_worldclim_future.py)
 groundshift run --crop coffee --region ethiopia --phase prescribe
 
-# Sample output:
+# Output (real run, December 2026; provisional, see Predict above):
 # Groundshift — Prescribe phase
 #   crop:    coffee
 #   region:  ethiopia
+#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
 #
-#   [ssp245 / 2040]    gaining= 214  losing= 441  mean_delta=-0.032
-#   [ssp245 / 2060]    gaining= 163  losing= 492  mean_delta=-0.040
-#   [ssp245 / 2100]    gaining= 118  losing= 537  mean_delta=-0.048
-#   [ssp585 / 2040]    gaining= 198  losing= 457  mean_delta=-0.034
-#   [ssp585 / 2060]    gaining= 131  losing= 524  mean_delta=-0.046
-#   [ssp585 / 2100]    gaining=  71  losing= 584  mean_delta=-0.062
+#   [ssp245 / 2021-2040]  gaining= 479  losing=  10  mean_delta=+0.016
+#   [ssp245 / 2041-2060]  gaining= 528  losing=  16  mean_delta=+0.021
+#   [ssp245 / 2081-2100]  gaining= 581  losing=  55  mean_delta=+0.024
+#   [ssp585 / 2021-2040]  gaining= 517  losing=  10  mean_delta=+0.020
+#   [ssp585 / 2041-2060]  gaining= 642  losing=  23  mean_delta=+0.028
+#   [ssp585 / 2081-2100]  gaining= 708  losing= 291  mean_delta=+0.029
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
-#   [ssp245 / 2040]      87 cells  confidence=low
-#   [ssp245 / 2060]      71 cells  confidence=low
-#   [ssp245 / 2100]      54 cells  confidence=low
-#   [ssp585 / 2040]      83 cells  confidence=low
-#   [ssp585 / 2060]      61 cells  confidence=low
-#   [ssp585 / 2100]      38 cells  confidence=low
+#   [ssp245 / 2021-2040]   178 cells  confidence=low
+#   ...
+#   [ssp585 / 2081-2100]   447 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
-#   [ssp245 / 2040]     214 cells  confidence=low
-#   [ssp245 / 2060]     263 cells  confidence=low
-#   [ssp245 / 2100]     318 cells  confidence=low
-#   [ssp585 / 2040]     231 cells  confidence=low
-#   [ssp585 / 2060]     301 cells  confidence=low
-#   [ssp585 / 2100]     389 cells  confidence=low
+#   [ssp245 / 2021-2040]     1 cells  confidence=low
+#   ...
+#   [ssp585 / 2081-2100]   212 cells  confidence=low
 ```
 
 ### Run tests
@@ -279,13 +281,26 @@ See [TDD_CONTRACT.md](TDD_CONTRACT.md) for the evidence base behind this discipl
 
 ---
 
+## Known Limitations
+
+Groundshift's outputs are only as good as its crop profiles, and the current profiles have a known weakness. Read results with these in mind.
+
+- **Annual-average climate misses growing-season stress.** Crop profiles score mean annual temperature, annual precipitation and altitude. That works poorly for crops grown in one season of a strongly seasonal climate: Iowa maize scores 0.00 because its mean annual temperature (8.6 °C) is below the profile's minimum, though its ~24 °C summer is ideal. FAO GAEZ v5 rates the same area 0.82. Growing-season variables (e.g. WorldClim bio 10, mean temperature of the warmest quarter) are the planned fix, crop by crop, each threshold cited.
+- **Calibration anchors flag the problem.** On real data, 13 of the 14 origin and production anchors currently raise an alert. Some point at the limitation above; others at anchor boxes that average in unsuitable terrain, or at irrigated reference regions a rain-fed envelope cannot score.
+- **Projections are therefore provisional.** For coffee in Ethiopia the current model projects modest gains, while published work (Moat et al. 2017, *Nature Plants*) projects substantial losses without relocation. Treat Predict and Prescribe output as a test of the pipeline, not a finding, until the profiles are revised.
+
+Every Predict and Prescribe output names the climate data and models that produced it. Quote results with that line attached.
+
+---
+
 ## Data Sources
 
 | Data | Source | License | Status |
 |---|---|---|---|
 | Climate baseline (1970–2000) | WorldClim v2.1 | CC BY 4.0 | ✓ Integrated |
 | Recent observed climate (2015–present) | ERA5 (Copernicus/ECMWF) | Copernicus licence | ✓ Integrated |
-| Climate projections | CMIP6 (Pangeo/Google Cloud) | CC BY 4.0 | ✓ Integrated |
+| Climate projections (Predict, Prescribe) | WorldClim 2.1 CMIP6 downscaled (Fick & Hijmans 2017; CMIP6 modelling groups) | CC BY 4.0 | ✓ Integrated |
+| Raw climate projections (plugin data only) | CMIP6 (Pangeo/Google Cloud) | CC BY 4.0 | ✓ Integrated |
 | Groundwater storage anomaly | GRACE-FO (NASA Earthdata) | CC BY 4.0 | ✓ Integrated |
 | Infrastructure locations | OpenStreetMap (Overpass API) | ODbL | ✓ Integrated |
 | Land tenure security | PRINDEX (Property Rights Index) | CC BY 4.0 | ✓ Integrated |
@@ -348,8 +363,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | Calibration anchor model + loader + scorer | ✓ Complete |
 | Regions resolver (Ethiopia, Colombia, Central America) | ✓ Complete |
 | DescribePhaseRunner (climate + optional imagery, returns DescribeResult) | ✓ Complete |
-| CMIP6Source (scenario/horizon-aware ClimateDataSource) | ✓ Complete |
-| PredictPhaseRunner (SSP2/SSP5 × 2040/2060/2100, returns PredictResult) | ✓ Complete |
+| WorldClimFutureSource (WorldClim CMIP6 downscaled; user-chosen models, averaged) | ✓ Complete |
+| PredictPhaseRunner (SSP2/SSP5 × 2021–40/2041–60/2081–2100, returns PredictResult) | ✓ Complete |
 | PrescribePhaseRunner (delta surfaces from DescribeResult + PredictResult) | ✓ Complete |
 | GainZoneDetector (emerging cells: low current suitability + positive delta; dynamic confidence tiers) | ✓ Complete |
 | LossZoneDetector (declining cells: high current suitability + negative delta; dynamic confidence tiers) | ✓ Complete |

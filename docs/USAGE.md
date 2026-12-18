@@ -61,7 +61,9 @@ Here is what each line means:
 - **cells: 6017 scored, 655 viable** — The region was divided into a grid. Of 6,017 cells, only 655 currently have climate conditions that can support coffee at all.
 - **score: mean=0.073** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
-- **Yirgacheffe / Sidama: 0.812** — The origin heartland for Ethiopian coffee scores 0.812. That is above the alert threshold of 0.70, so no alarm is raised today. If that number drops below 0.70 in future runs, something important is changing.
+- **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
+
+**Note (December 2026):** on real data this anchor currently scores 0.089 and raises an alert, as do most anchors. That points at a known limitation of the current crop profiles (annual-average climate) and at anchor boxes that include unsuitable lowland, not at a sudden change on the ground. Both are being worked on.
 
 ---
 
@@ -85,15 +87,19 @@ A Predict phase run shows suitability under future climate scenarios:
 
 ```
 Groundshift — Predict phase
-  [ssp245 / 2040]    mean=0.041  viable=399 cells
-  [ssp245 / 2100]    mean=0.025  viable=289 cells
-  [ssp585 / 2100]    mean=0.011  viable=174 cells
+  climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+  [ssp245 / 2021-2040]  mean=0.090  viable=764 cells
+  [ssp245 / 2081-2100]  mean=0.098  viable=879 cells
+  [ssp585 / 2081-2100]  mean=0.103  viable=1080 cells
 ```
 
 - **ssp245** — a moderate emissions scenario (current policies roughly maintained)
 - **ssp585** — a high emissions scenario (limited climate action)
-- The numbers show that under either scenario, viable coffee area in this region shrinks over time.
-- The difference between ssp245 and ssp585 at 2100 (289 vs 174 viable cells) is the estimated value of more aggressive climate action — in terms of sustained coffee viability in this region.
+- **2021-2040** etc. — each projection is a 20-year average, not a single year.
+- **The `climate:` line** says which climate data and models produced these numbers. Different models give different futures. If someone shows you a projection without this line, ask for it.
+- **The difference between ssp245 and ssp585** in the same period is the estimated effect of emissions choices on this crop in this region.
+
+**Caution (December 2026):** these coffee numbers are provisional. The crop profiles still use annual-average climate, which misses growing-season stress, and published studies project losses for Ethiopian coffee where this model shows gains. Ask your technical partner whether the profile for your crop has been revised before acting on a projection.
 
 ---
 
@@ -178,6 +184,10 @@ python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 python scripts/ingest/download_landsat.py --region ethiopia
 
 # CMIP6 climate projections — required for Predict and Prescribe phases
+python scripts/ingest/download_worldclim_future.py
+# Choose other climate models with --gcm MODEL [MODEL ...] (see worldclim.org/data/cmip6)
+
+# Raw CMIP6 — only needed to derive drought and heat plugin data (next step)
 python scripts/ingest/download_cmip6.py
 
 # CMIP6 minimum temperature — required for FrostRiskPlugin
@@ -260,7 +270,7 @@ Groundshift — Describe phase
 - **divergence** — (climate suitability − satellite NDVI), normalized to the same 0–1 scale. Positive means the model predicts viability but satellites see weak vegetation — a potential emerging stress signal. Negative means satellites see strong vegetation the model underestimates — possible microclimate, variety adaptation, or a model gap to investigate.
 - **trend** — number of cells with declining and improving NDVI slope. `declining > improving` with a negative mean slope is an early stress signal that predates most model predictions.
 
-**Calibration anchor alerts:**
+**Calibration anchor alerts** (illustrative numbers; on real data most anchors currently alert, see the note in Part 1):
 
 ```
   calibration anchors:
@@ -276,22 +286,32 @@ Groundshift — Describe phase
 
 ### Step 3 — Run the Predict Phase
 
-The Predict phase requires CMIP6 data. It runs the same climate envelope model against projected climate conditions under SSP2-4.5 and SSP5-8.5 for 2040, 2060, and 2100.
+The Predict phase requires WorldClim's CMIP6 downscaled projections (`download_worldclim_future.py`). It runs the same climate envelope model against projected climate under SSP2-4.5 and SSP5-8.5 for the 20-year periods 2021–2040, 2041–2060 and 2081–2100. The projections are on the same 10′ grid as the baseline, so current and future compare cell for cell.
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase predict
 ```
 
-Output:
+By default the climate is the mean of five CMIP6 models: four of the five FAO GAEZ v5 uses, with MIROC6 in place of GFDL-ESM4, which WorldClim does not publish in full. To use your own choice, name the models (any WorldClim publishes):
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase predict --gcm MRI-ESM2-0 MIROC6
+```
+
+Output (real run, December 2026; provisional, see the caution in Part 1):
 
 ```
-[ssp245 / 2040]    min=0.000  mean=0.041  max=0.998  viable=399 cells
-[ssp245 / 2060]    min=0.000  mean=0.033  max=0.972  viable=361 cells
-[ssp245 / 2100]    min=0.000  mean=0.025  max=0.934  viable=289 cells
-[ssp585 / 2040]    min=0.000  mean=0.039  max=0.991  viable=387 cells
-[ssp585 / 2060]    min=0.000  mean=0.027  max=0.951  viable=318 cells
-[ssp585 / 2100]    min=0.000  mean=0.011  max=0.823  viable=174 cells
+climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+
+[ssp245 / 2021-2040]  min=0.000  mean=0.090  max=1.000  viable=764 cells
+[ssp245 / 2041-2060]  min=0.000  mean=0.095  max=1.000  viable=815 cells
+[ssp245 / 2081-2100]  min=0.000  mean=0.098  max=1.000  viable=879 cells
+[ssp585 / 2021-2040]  min=0.000  mean=0.094  max=1.000  viable=802 cells
+[ssp585 / 2041-2060]  min=0.000  mean=0.102  max=1.000  viable=931 cells
+[ssp585 / 2081-2100]  min=0.000  mean=0.103  max=1.000  viable=1080 cells
 ```
+
+The `climate:` line is part of the result. Keep it with any number you quote: a projection from one hand-picked model can look very different from the default.
 
 The gap between ssp245 and ssp585 at each horizon reflects projected divergence under different emissions trajectories. Use this to frame the cost of inaction in terms stakeholders can respond to — not abstract temperature numbers, but viable area for their specific crop.
 
@@ -299,7 +319,7 @@ The gap between ssp245 and ssp585 at each horizon reflects projected divergence 
 
 ### Step 4 — Run the Prescribe Phase
 
-The Prescribe phase requires both WorldClim and CMIP6 data. It computes change from current conditions, detects opportunity and loss zones, and ranks transition alternatives.
+The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks transition alternatives.
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase prescribe
@@ -308,8 +328,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2040]    gaining= 214  losing= 441  mean_delta=-0.032
-[ssp585 / 2100]    gaining=  71  losing= 584  mean_delta=-0.062
+[ssp245 / 2021-2040]  gaining= 479  losing=  10  mean_delta=+0.016
+[ssp585 / 2081-2100]  gaining= 708  losing= 291  mean_delta=+0.029
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -320,7 +340,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2040]      87 cells  confidence=low
+[ssp245 / 2021-2040]   178 cells  confidence=low
 ```
 
 These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
@@ -329,7 +349,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp245 / 2040]     214 cells  confidence=low
+[ssp585 / 2081-2100]   212 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.

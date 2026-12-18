@@ -19,53 +19,68 @@ def _fake_opportunity() -> OpportunityZoneResult:
     )
 
 
+GCMS = ["MRI-ESM2-0", "MIROC6"]
+
+
 class TestBuildResultData:
     def test_crop_id_matches_input(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["crop_id"] == "coffee"
 
     def test_region_matches_input(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["region"] == "ethiopia"
 
     def test_zones_is_list(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert isinstance(data["zones"], list)
 
     def test_zone_count_matches_opportunity_zones(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert len(data["zones"]) == 2
 
     def test_zone_has_required_fields(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         zone = data["zones"][0]
         for key in ("scenario", "horizon_year", "cell_count", "confidence"):
             assert key in zone
 
     def test_cell_count_is_python_int(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert isinstance(data["zones"][0]["cell_count"], int)
 
     def test_cell_count_correct_for_first_zone(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["zones"][0]["cell_count"] == 3
 
     def test_cell_count_correct_for_second_zone(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["zones"][1]["cell_count"] == 1
 
     def test_scenario_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["zones"][0]["scenario"] == "ssp245"
         assert data["zones"][1]["scenario"] == "ssp585"
 
     def test_horizon_year_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["zones"][0]["horizon_year"] == 2040
         assert data["zones"][1]["horizon_year"] == 2100
 
+    def test_result_names_the_climate_data_and_models_that_drove_it(self):
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        assert data["climate"] == {
+            "dataset": "WorldClim 2.1 CMIP6 downscaled projections",
+            "models": ["MRI-ESM2-0", "MIROC6"],
+        }
+
+    def test_each_zone_names_its_20_year_period(self):
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        assert data["zones"][0]["period"] == "2021-2040"
+        assert data["zones"][1]["period"] == "2081-2100"
+
     def test_confidence_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity())
+        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
         assert data["zones"][0]["confidence"] == "low"
 
 

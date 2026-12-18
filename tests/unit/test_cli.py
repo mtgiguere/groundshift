@@ -261,6 +261,23 @@ def test_imagery_invalid_exits_with_error():
         )
 
 
+def test_gcm_defaults_to_the_default_model_set():
+    from groundshift.core.envelope.worldclim_future_source import DEFAULT_GCMS
+
+    args = build_arg_parser().parse_args(
+        ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "predict"]
+    )
+    assert args.gcm == DEFAULT_GCMS
+
+
+def test_gcm_accepts_the_users_own_choice_of_models():
+    args = build_arg_parser().parse_args(
+        ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "predict"]
+        + ["--gcm", "MRI-ESM2-0", "MIROC6"]
+    )
+    assert args.gcm == ["MRI-ESM2-0", "MIROC6"]
+
+
 def test_gaez_defaults_to_off():
     args = build_arg_parser().parse_args(
         ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe"]
@@ -479,10 +496,11 @@ class TestRunDescribe:
 
 
 class TestRunPredict:
-    def _args(self, crop="coffee", region="ethiopia"):
-        return build_arg_parser().parse_args(
-            ["run", "--crop", crop, "--region", region, "--phase", "predict"]
-        )
+    def _args(self, crop="coffee", region="ethiopia", gcm=None):
+        argv = ["run", "--crop", crop, "--region", region, "--phase", "predict"]
+        if gcm:
+            argv += ["--gcm", *gcm]
+        return build_arg_parser().parse_args(argv)
 
     def test_unknown_region_raises_system_exit(self):
         with pytest.raises(SystemExit, match="Unknown region"):
@@ -492,13 +510,44 @@ class TestRunPredict:
         with pytest.raises(SystemExit, match="Crop profile not found"):
             run_predict(self._args(crop="no_such_crop_xyz"))
 
-    def test_missing_cmip6_data_raises_system_exit(self):
+    def test_missing_cmip6_data_raises_system_exit_naming_the_ingest_script(self):
         with patch(
             "groundshift.cli.PredictPhaseRunner.run",
-            side_effect=FileNotFoundError("cmip6_mean_annual_temp_c_ssp245_2040.nc"),
+            side_effect=FileNotFoundError("wc2.1_10m_bioc_MIROC6_ssp245_2021-2040.tif"),
         ):
-            with pytest.raises(SystemExit, match="CMIP6 data not found"):
+            with pytest.raises(SystemExit, match="download_worldclim_future.py"):
                 run_predict(self._args())
+
+    def test_predict_reads_worldclim_cmip6_for_the_chosen_models(self):
+        with patch("groundshift.cli.WorldClimFutureSource") as source_cls:
+            with patch(
+                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+            ):
+                run_predict(self._args(gcm=["MRI-ESM2-0", "MIROC6"]))
+        assert source_cls.call_args.kwargs["gcms"] == ["MRI-ESM2-0", "MIROC6"]
+
+    def test_predict_output_names_the_climate_data_and_every_model(self, capsys):
+        # Provenance: the models that drove a projection travel with it, so a
+        # result from a hand-picked model cannot pass as the default.
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(self._args(gcm=["MRI-ESM2-0", "MIROC6"]))
+        out = capsys.readouterr().out
+        assert "WorldClim 2.1 CMIP6" in out
+        assert "mean of 2 models: MRI-ESM2-0, MIROC6" in out
+
+    def test_a_single_chosen_model_is_named_as_a_single_model(self, capsys):
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(self._args(gcm=["UKESM1-0-LL"]))
+        out = capsys.readouterr().out
+        assert "1 model: UKESM1-0-LL" in out
+        assert "mean of" not in out
+
+    def test_predict_labels_show_the_20_year_period(self, capsys):
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(self._args())
+        out = capsys.readouterr().out
+        assert "[ssp245 / 2021-2040]" in out
+        assert "[ssp585 / 2081-2100]" in out
 
     def test_happy_path_prints_predict_header(self, capsys):
         with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
@@ -544,6 +593,43 @@ class TestRunPrescribe:
         ):
             with pytest.raises(SystemExit, match="Required data not found"):
                 run_prescribe(self._args())
+
+    def test_prescribe_reads_worldclim_cmip6_for_the_chosen_models(self):
+        with patch("groundshift.cli.WorldClimFutureSource") as source_cls:
+            with patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ):
+                with patch(
+                    "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+                ):
+                    with patch(
+                        "groundshift.cli.PrescribePhaseRunner.run",
+                        return_value=_fake_prescribe_result(),
+                    ):
+                        run_prescribe(
+                            build_arg_parser().parse_args(
+                                ["run", "--crop", "coffee", "--region", "ethiopia"]
+                                + ["--phase", "prescribe", "--gcm", "MIROC6"]
+                            )
+                        )
+        assert source_cls.call_args.kwargs["gcms"] == ["MIROC6"]
+
+    def test_prescribe_output_names_the_climate_data_and_models(self, capsys):
+        from groundshift.core.envelope.worldclim_future_source import DEFAULT_GCMS
+
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()):
+            with patch(
+                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+            ):
+                with patch(
+                    "groundshift.cli.PrescribePhaseRunner.run",
+                    return_value=_fake_prescribe_result(),
+                ):
+                    run_prescribe(self._args())
+        out = capsys.readouterr().out
+        assert "WorldClim 2.1 CMIP6" in out
+        assert f"mean of 5 models: {', '.join(DEFAULT_GCMS)}" in out
+        assert "[ssp245 / 2021-2040]" in out
 
     def test_happy_path_prints_prescribe_header(self, capsys):
         with patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()):

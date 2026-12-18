@@ -12,9 +12,25 @@ def client(tmp_path_factory):
     coffee_data = {
         "crop_id": "coffee",
         "region": "ethiopia",
+        "climate": {
+            "dataset": "WorldClim 2.1 CMIP6 downscaled projections",
+            "models": ["MRI-ESM2-0", "MIROC6"],
+        },
         "zones": [
-            {"scenario": "ssp245", "horizon_year": 2040, "cell_count": 87, "confidence": "low"},
-            {"scenario": "ssp585", "horizon_year": 2100, "cell_count": 38, "confidence": "low"},
+            {
+                "scenario": "ssp245",
+                "horizon_year": 2040,
+                "period": "2021-2040",
+                "cell_count": 87,
+                "confidence": "low",
+            },
+            {
+                "scenario": "ssp585",
+                "horizon_year": 2100,
+                "period": "2081-2100",
+                "cell_count": 38,
+                "confidence": "low",
+            },
         ],
     }
     (results_dir / "coffee_ethiopia.json").write_text(json.dumps(coffee_data))
@@ -43,6 +59,15 @@ class TestEmergingEndpoint:
         zone = r.json()["emerging_zones"][0]
         assert "scenario" in zone
         assert "horizon_year" in zone
+
+    def test_each_zone_names_its_period_and_the_climate_data_and_models(self, client):
+        # Zones are pooled from several result files, which may have been run
+        # with different models, so provenance travels with each zone.
+        r = client.get("/api/v1/crops/coffee/emerging")
+        zone = r.json()["emerging_zones"][0]
+        assert zone["period"] == "2021-2040"
+        assert zone["climate_dataset"] == "WorldClim 2.1 CMIP6 downscaled projections"
+        assert zone["climate_models"] == ["MRI-ESM2-0", "MIROC6"]
 
     def test_zones_include_cell_count_and_confidence(self, client):
         r = client.get("/api/v1/crops/coffee/emerging")
