@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource
@@ -187,3 +188,69 @@ def test_trend_slope_values_match_landsat_fetch():
     runner = _make_runner(source, landsat_source=landsat)
     result = runner.run(_PROFILE, REGION, TIME_RANGE)
     assert float(result.trend.slope.mean()) == pytest.approx(-0.003)
+
+
+# ---------------------------------------------------------------------------
+# GAEZ reference comparison
+# ---------------------------------------------------------------------------
+
+_GRID = {"y": [9.5, 8.5, 7.5, 6.5], "x": [35.5, 36.5, 37.5, 38.5]}
+
+
+class _GriddedSource(ClimateDataSource):
+    """Constant climate on a real lon/lat grid, so the GAEZ comparison can align by position."""
+
+    def __init__(self, values: dict[str, float]) -> None:
+        self._values = values
+
+    def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        return xr.DataArray(np.full((4, 4), self._values[variable]), dims=["y", "x"], coords=_GRID)
+
+
+class _FakeGaezSource:
+    def __init__(self, value: float) -> None:
+        self._value = value
+        self.calls: list[tuple[str, BoundingBox]] = []
+
+    def fetch(self, crop_code: str, region: BoundingBox) -> xr.DataArray:
+        self.calls.append((crop_code, region))
+        return xr.DataArray(np.full((4, 4), self._value), dims=["y", "x"], coords=_GRID)
+
+
+_OPTIMAL = {"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0}
+_PROFILE_WITH_GAEZ = {**_PROFILE, "gaez_crop_code": "COF"}
+
+
+def _make_gaez_runner(gaez_source):
+    from groundshift.core.phases.describe import DescribePhaseRunner
+
+    return DescribePhaseRunner(_GriddedSource(_OPTIMAL), PluginRegistry(), gaez_source=gaez_source)
+
+
+def test_gaez_comparison_is_none_without_a_gaez_source():
+    result = _make_gaez_runner(None).run(_PROFILE_WITH_GAEZ, REGION, TIME_RANGE)
+    assert result.gaez_comparison is None
+
+
+def test_gaez_comparison_is_none_when_the_crop_has_no_gaez_code():
+    # e.g. wine grape: GAEZ v5 has no grape layer, so there is nothing to compare.
+    gaez = _FakeGaezSource(0.5)
+    result = _make_gaez_runner(gaez).run(_PROFILE, REGION, TIME_RANGE)
+    assert result.gaez_comparison is None
+    assert gaez.calls == []
+
+
+def test_gaez_source_is_asked_for_the_profiles_crop_code_and_region():
+    gaez = _FakeGaezSource(0.5)
+    _make_gaez_runner(gaez).run(_PROFILE_WITH_GAEZ, REGION, TIME_RANGE)
+    assert gaez.calls == [("COF", REGION)]
+
+
+def test_gaez_comparison_compares_the_runs_suitability_with_gaez():
+    # Optimal climate and no plugins score 1.0 everywhere; GAEZ says 0.25.
+    from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+    result = _make_gaez_runner(_FakeGaezSource(0.25)).run(_PROFILE_WITH_GAEZ, REGION, TIME_RANGE)
+    assert isinstance(result.gaez_comparison, GaezComparisonResult)
+    assert result.gaez_comparison.n_cells == 16
+    assert result.gaez_comparison.mean_difference == pytest.approx(0.75)

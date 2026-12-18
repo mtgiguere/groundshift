@@ -1,6 +1,7 @@
 crop_id: maize
 name: Maize
 scientific_name: Zea mays
+gaez_crop_code: MZE  # FAO GAEZ v5 reference layer
 
 climate_envelope:
   thresholds:

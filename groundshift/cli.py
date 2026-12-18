@@ -19,6 +19,8 @@ from groundshift.core.opportunity.transition_recommender import TransitionRecomm
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
+from groundshift.core.reference.gaez_source import GaezDataNotFoundError, GaezSource
+from groundshift.models.gaez_comparison_result import GaezComparisonResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.auto_registry import build_plugin_registry
 from groundshift.regions.resolver import UnknownRegionError, resolve_region
@@ -30,6 +32,7 @@ _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _CMIP6_DIR = Path(__file__).parents[1] / "data" / "cmip6"
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
+_GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 
 _WORLDCLIM_TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
 _ERA5_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2024, 12, 31))
@@ -68,6 +71,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=["sentinel2", "landsat"],
         help="Imagery source(s): sentinel2, landsat, or both.",
     )
+    run.add_argument(
+        "--gaez",
+        action="store_true",
+        help="Compare suitability with FAO GAEZ v5 (1981–2000, low input, rain-fed).",
+    )
     return parser
 
 
@@ -99,8 +107,12 @@ def run_describe(args: argparse.Namespace) -> None:
         build_plugin_registry(_PLUGIN_DATA_DIR),
         imagery_source=imagery_source,
         landsat_source=landsat_source,
+        gaez_source=GaezSource(_GAEZ_DIR) if args.gaez else None,
     )
-    result = runner.run(profile, region, time_range)
+    try:
+        result = runner.run(profile, region, time_range)
+    except GaezDataNotFoundError as exc:
+        raise SystemExit(f"{exc}\nRun: python scripts/ingest/download_gaez.py")
 
     score = result.suitability.score.values
     finite = score[~np.isnan(score)]
@@ -135,6 +147,9 @@ def run_describe(args: argparse.Namespace) -> None:
                 f"declining={declining}  improving={improving} cells"
             )
 
+    if args.gaez:
+        _print_gaez_comparison(result.gaez_comparison)
+
     anchors = load_anchors_from_profile(profile)
     if anchors:
         anchor_scores = score_anchors(result.suitability, anchors)
@@ -148,6 +163,23 @@ def run_describe(args: argparse.Namespace) -> None:
             else:
                 threshold_str = "  (stress reference — no floor)"
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
+
+
+def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
+    label = "  GAEZ v5 (1981–2000, low input, rain-fed):"
+    if comparison is None:
+        print(f"{label}  GAEZ v5 has no layer for this crop")
+    elif comparison.n_cells == 0:
+        print(f"{label}  no cells where both have a value")
+    else:
+        r = comparison.correlation
+        r_text = "n/a" if math.isnan(r) else f"{r:.3f}"
+        print(
+            f"{label}  r={r_text}  "
+            f"mean diff={comparison.mean_difference:+.3f}  "
+            f"mean |diff|={comparison.mean_absolute_difference:.3f}  "
+            f"({comparison.n_cells} cells; diff = Groundshift - GAEZ)"
+        )
 
 
 def run_predict(args: argparse.Namespace) -> None:

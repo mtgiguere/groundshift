@@ -46,6 +46,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Multiple climate data sources** — WorldClim v2.1 (1970–2000 baseline) and ERA5 reanalysis (2015–present) both implement the same `ClimateDataSource` interface; swap with `--source era5`
 - **Calibration anchor monitoring** — named reference zones (origin centers, production references, stress references) scored on every run; alerts fire when a documented high-suitability zone drops below threshold
 - **Satellite imagery divergence** — Sentinel-2 NDVI composites compared against the climate suitability score; the signed divergence surface shows where model and ground truth agree or disagree; add `--imagery sentinel2`
+- **FAO GAEZ v5 benchmark** — the climate suitability score compared, cell by cell, with FAO's own crop suitability index (1981–2000 baseline, low input, rain-fed: the smallholder setting); reports Pearson r, mean difference, and mean absolute difference. GAEZ is a reference only, never an input to the score; add `--gaez`
 - **CMIP6 suitability projection** — SSP2 and SSP5 scenarios, 2040 / 2060 / 2100 horizons; run with `--phase predict`
 - **Climate change delta surfaces** — signed per-cell suitability change (projected − current) per scenario and horizon; run with `--phase prescribe`
 - **Opportunity zone detection** — cells currently low-suitability but meaningfully gaining; appended to every Prescribe run; confidence tier (low/medium/high) reflects how many independent signals agree
@@ -113,6 +114,9 @@ python scripts/ingest/download_cmip6.py
 # Landsat Collection 2 NDVI trend surface — free, no account required (uses AWS Earth Search)
 # Computes per-pixel OLS slope over the full archive (1985–present)
 python scripts/ingest/download_landsat.py --region ethiopia
+
+# FAO GAEZ v5 crop suitability (~10MB for all crops) — free, no account required (FAO public bucket)
+python scripts/ingest/download_gaez.py
 ```
 
 ### Run your first analysis
@@ -144,6 +148,12 @@ groundshift run --crop coffee --region ethiopia --phase describe --imagery lands
 
 # Additional output line:
 #   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
+
+# Compare with FAO GAEZ v5 (requires download_gaez.py; crops GAEZ does not model, like wine grape, are skipped)
+groundshift run --crop coffee --region ethiopia --phase describe --gaez
+
+# Additional output line:
+#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.443  mean diff=+0.055  mean |diff|=0.073  (6017 cells; diff = Groundshift - GAEZ)
 
 # Use ERA5 reanalysis instead of WorldClim baseline
 groundshift run --crop coffee --region ethiopia --phase describe --source era5
@@ -279,7 +289,7 @@ See [TDD_CONTRACT.md](TDD_CONTRACT.md) for the evidence base behind this discipl
 | Groundwater storage anomaly | GRACE-FO (NASA Earthdata) | CC BY 4.0 | ✓ Integrated |
 | Infrastructure locations | OpenStreetMap (Overpass API) | ODbL | ✓ Integrated |
 | Land tenure security | PRINDEX (Property Rights Index) | CC BY 4.0 | ✓ Integrated |
-| Crop suitability baselines | FAO GAEZ v4 | CC BY-NC 4.0 | Planned |
+| Crop suitability reference (benchmark only) | FAO GAEZ v5 (FAO & IIASA) | CC BY 4.0 | ✓ Integrated |
 | Satellite imagery | Sentinel-2 (AWS Earth Search) | CC BY 4.0 | ✓ Integrated |
 | Historical NDVI trend | Landsat Collection 2 (AWS Earth Search) | Public domain | ✓ Integrated |
 | Soil properties | SoilGrids 250m (ISRIC) | CC BY 4.0 | Planned |

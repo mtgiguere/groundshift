@@ -182,6 +182,9 @@ python scripts/ingest/download_cmip6.py
 
 # CMIP6 minimum temperature — required for FrostRiskPlugin
 python scripts/ingest/download_cmip6_tasmin.py
+
+# FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
+python scripts/ingest/download_gaez.py
 ```
 
 After downloading CMIP6 data, run the plugin data preparation script to derive files for the drought and heat stress plugins:
@@ -225,6 +228,20 @@ Combine both imagery sources in one run:
 ```bash
 groundshift run --crop coffee --region ethiopia --phase describe --imagery sentinel2 landsat
 ```
+
+Add `--gaez` to compare the suitability score with FAO's own model, GAEZ v5:
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase describe --gaez
+```
+
+This prints one line: the Pearson correlation `r` between the two surfaces, the mean difference, and the mean absolute difference (difference = Groundshift − GAEZ, so positive means Groundshift is more optimistic). Read it this way:
+
+- **r is the main agreement measure.** The two indices measure different things: Groundshift scores climate-envelope fit, GAEZ scores the share of attainable yield. Their levels need not match, but where good and poor places are should.
+- **The comparison uses GAEZ's 1981–2000 baseline at low input, rain-fed**, the closest GAEZ setting to smallholder farming. GAEZ v5 publishes low-input results for the historical baseline only.
+- **Expect some disagreement for coffee.** GAEZ v5's coffee layer is the better of arabica and robusta in each cell; Groundshift's profile is arabica. Hot lowlands where only robusta does well will show GAEZ as more optimistic.
+- **`r=n/a`** means the correlation is undefined, usually because one surface is the same everywhere (e.g. GAEZ rates the whole region unsuitable for olive).
+- Crops GAEZ v5 does not model (wine grape) print "GAEZ v5 has no layer for this crop".
 
 **Interpreting Describe output:**
 

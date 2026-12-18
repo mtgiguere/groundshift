@@ -1,6 +1,7 @@
 crop_id: cacao
 name: Cacao
 scientific_name: Theobroma cacao
+gaez_crop_code: COC  # FAO GAEZ v5 reference layer
 
 climate_envelope:
   thresholds:

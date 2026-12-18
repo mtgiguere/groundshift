@@ -1,6 +1,7 @@
 crop_id: wheat
 name: Wheat
 scientific_name: Triticum aestivum
+gaez_crop_code: WHE  # FAO GAEZ v5 reference layer
 
 climate_envelope:
   thresholds:

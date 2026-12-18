@@ -1,6 +1,7 @@
 crop_id: tea
 name: Tea
 scientific_name: Camellia sinensis
+gaez_crop_code: TEA  # FAO GAEZ v5 reference layer
 
 climate_envelope:
   thresholds:

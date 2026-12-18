@@ -261,13 +261,27 @@ def test_imagery_invalid_exits_with_error():
         )
 
 
+def test_gaez_defaults_to_off():
+    args = build_arg_parser().parse_args(
+        ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe"]
+    )
+    assert args.gaez is False
+
+
+def test_gaez_flag_turns_the_comparison_on():
+    args = build_arg_parser().parse_args(
+        ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe", "--gaez"]
+    )
+    assert args.gaez is True
+
+
 # ---------------------------------------------------------------------------
 # run_describe execution tests
 # ---------------------------------------------------------------------------
 
 
 class TestRunDescribe:
-    def _args(self, crop="coffee", region="ethiopia", source="worldclim", imagery=None):
+    def _args(self, crop="coffee", region="ethiopia", source="worldclim", imagery=None, gaez=False):
         argv = [
             "run",
             "--crop",
@@ -281,6 +295,8 @@ class TestRunDescribe:
         ]
         if imagery:
             argv += ["--imagery"] + (imagery if isinstance(imagery, list) else [imagery])
+        if gaez:
+            argv += ["--gaez"]
         return build_arg_parser().parse_args(argv)
 
     def test_unknown_region_raises_system_exit(self):
@@ -350,6 +366,111 @@ class TestRunDescribe:
         out = capsys.readouterr().out
         assert "divergence" in out.lower()
         assert "trend" in out.lower()
+
+    # --- GAEZ v5 reference comparison ---
+
+    def _run_with_comparison(self, comparison, **arg_overrides):
+        result = _fake_describe_result()
+        result.gaez_comparison = comparison
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args(gaez=True, **arg_overrides))
+
+    def test_gaez_flag_gives_the_runner_a_gaez_source(self):
+        from groundshift.core.reference.gaez_source import GaezSource
+
+        with patch("groundshift.cli.DescribePhaseRunner") as runner_cls:
+            runner_cls.return_value.run.return_value = _fake_describe_result()
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args(gaez=True))
+        assert isinstance(runner_cls.call_args.kwargs["gaez_source"], GaezSource)
+
+    def test_without_gaez_flag_the_runner_gets_no_gaez_source(self):
+        with patch("groundshift.cli.DescribePhaseRunner") as runner_cls:
+            runner_cls.return_value.run.return_value = _fake_describe_result()
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args())
+        assert runner_cls.call_args.kwargs["gaez_source"] is None
+
+    def test_gaez_comparison_line_shows_correlation_and_differences(self, capsys):
+        from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+        comparison = GaezComparisonResult(
+            surface=xr.DataArray(np.zeros((2, 2))),
+            n_cells=4,
+            mean_difference=0.123,
+            mean_absolute_difference=0.2,
+            correlation=0.61,
+        )
+        self._run_with_comparison(comparison)
+        out = capsys.readouterr().out
+        assert "GAEZ v5" in out
+        assert "r=0.610" in out
+        assert "mean diff=+0.123" in out
+        assert "mean |diff|=0.200" in out
+        assert "4 cells" in out
+
+    def test_gaez_comparison_line_prints_on_a_windows_cp1252_console(self, capsys):
+        # Piped output on Windows is cp1252, which has no U+2212 minus sign.
+        # A real run crashed with UnicodeEncodeError before this was fixed.
+        from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+        comparison = GaezComparisonResult(
+            surface=xr.DataArray(np.zeros((2, 2))),
+            n_cells=4,
+            mean_difference=-0.1,
+            mean_absolute_difference=0.2,
+            correlation=0.5,
+        )
+        self._run_with_comparison(comparison)
+        gaez_line = next(line for line in capsys.readouterr().out.splitlines() if "GAEZ" in line)
+        gaez_line.encode("cp1252")
+
+    def test_gaez_comparison_with_no_overlapping_cells_says_so(self, capsys):
+        from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+        nan = float("nan")
+        comparison = GaezComparisonResult(
+            surface=xr.DataArray(np.full((2, 2), np.nan)),
+            n_cells=0,
+            mean_difference=nan,
+            mean_absolute_difference=nan,
+            correlation=nan,
+        )
+        self._run_with_comparison(comparison)
+        out = capsys.readouterr().out
+        assert "no cells where both have a value" in out
+        assert "nan" not in out
+
+    def test_undefined_gaez_correlation_prints_as_not_available(self, capsys):
+        # e.g. a region where Groundshift scores every cell the same: r is undefined.
+        from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+        comparison = GaezComparisonResult(
+            surface=xr.DataArray(np.zeros((2, 2))),
+            n_cells=4,
+            mean_difference=0.1,
+            mean_absolute_difference=0.1,
+            correlation=float("nan"),
+        )
+        self._run_with_comparison(comparison)
+        out = capsys.readouterr().out
+        assert "r=n/a" in out
+        assert "nan" not in out
+
+    def test_gaez_flag_on_a_crop_gaez_does_not_model_says_so(self, capsys):
+        self._run_with_comparison(None, crop="wine_grape")
+        assert "GAEZ v5 has no layer for this crop" in capsys.readouterr().out
+
+    def test_missing_gaez_data_raises_system_exit_naming_the_ingest_script(self):
+        from groundshift.core.reference.gaez_source import GaezDataNotFoundError
+
+        with patch(
+            "groundshift.cli.DescribePhaseRunner.run",
+            side_effect=GaezDataNotFoundError("GAEZ v5 file not found: x.tif"),
+        ):
+            with pytest.raises(SystemExit, match="download_gaez.py"):
+                run_describe(self._args(gaez=True))
 
 
 # ---------------------------------------------------------------------------
