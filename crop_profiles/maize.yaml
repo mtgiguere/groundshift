@@ -3,25 +3,34 @@ name: Maize
 scientific_name: Zea mays
 gaez_crop_code: MZE  # FAO GAEZ v5 reference layer
 
+# Growing-season envelope (December 2026). Maize is grown in one warm season,
+# so annual mean temperature misjudged it: Iowa (8.6 °C annual mean, ~24 °C
+# summers) scored 0.00. Altitude is no longer scored: it was an uncited
+# stand-in for temperature, which is now scored directly.
 climate_envelope:
   thresholds:
-    mean_annual_temp_c:
+    warmest_quarter_temp_c:
       viable_min: 10.0
       optimal_min: 18.0
-      optimal_max: 28.0
-      viable_max: 38.0
+      optimal_max: 33.0
+      viable_max: 47.0
 
     annual_precipitation_mm:
       viable_min: 400.0
       optimal_min: 600.0
-      optimal_max: 1000.0
-      viable_max: 1400.0
+      optimal_max: 1200.0
+      viable_max: 1800.0
 
-    altitude_m:
-      viable_min: 0.0
-      optimal_min: 0.0
-      optimal_max: 2500.0
-      viable_max: 3400.0
+threshold_sources:
+  warmest_quarter_temp_c: >-
+    FAO Ecocrop, Zea mays L. s. mays: TMIN 10, TOPMN 18, TOPMX 33, TMAX 47 °C
+    (growing-season mean temperature), via Recocrop 0.4-2 (Hijmans, CRAN 2025).
+    Applied to WorldClim bio 10 (mean temperature of the warmest quarter):
+    Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a
+    3-month season, i.e. one quarter.
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Zea mays L. s. mays: RMIN 400, ROPMN 600, ROPMX 1200,
+    RMAX 1800 mm (annual rainfall), via Recocrop 0.4-2 (Hijmans, CRAN 2025).
 
 frost_threshold_c: 2.0
 precip_viable_min_mm: 400.0

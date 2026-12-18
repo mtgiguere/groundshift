@@ -7,6 +7,7 @@ import numpy as np
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
+from groundshift.core.envelope.climate_source import UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.worldclim_future_source import (
     DATASET,
@@ -127,6 +128,11 @@ def run_describe(args: argparse.Namespace) -> None:
         result = runner.run(profile, region, time_range)
     except GaezDataNotFoundError as exc:
         raise SystemExit(f"{exc}\nRun: python scripts/ingest/download_gaez.py")
+    except UnsupportedVariableError as exc:
+        raise SystemExit(
+            f"Climate source '{args.source}' does not provide a variable the "
+            f"{args.crop} profile scores: {exc}\nTry --source worldclim."
+        )
 
     score = result.suitability.score.values
     finite = score[~np.isnan(score)]

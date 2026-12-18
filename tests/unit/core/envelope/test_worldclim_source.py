@@ -99,3 +99,18 @@ def test_default_resolution_is_10m(worldclim_dir):
     source = WorldClimSource(worldclim_dir)
     result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
     assert isinstance(result, xr.DataArray)
+
+
+def test_warmest_quarter_temperature_is_bioclim_10(tmp_path):
+    # Mean temperature of the warmest quarter: the growing-season temperature
+    # for crops grown in one warm season, such as maize in a temperate climate.
+    _write_tif(tmp_path / f"wc2.1_{RESOLUTION}_bio_10.tif", fill_value=23.4)
+    result = _make_source(tmp_path).fetch("warmest_quarter_temp_c", REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(23.4)
+
+
+def test_unknown_variable_raises_unsupported_variable_error(worldclim_dir):
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    with pytest.raises(UnsupportedVariableError):
+        _make_source(worldclim_dir).fetch("unknown_var", REGION, TIME_RANGE)

@@ -3,7 +3,7 @@ from pathlib import Path
 import rioxarray
 import xarray as xr
 
-from groundshift.core.envelope.climate_source import ClimateDataSource
+from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.worldclim_source import WorldClimSource
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
@@ -11,6 +11,7 @@ from groundshift.models.time_range import TimeRange
 # Bioclim band for each climate variable (band N = WorldClim bio N).
 _BIOCLIM_BAND: dict[str, int] = {
     "mean_annual_temp_c": 1,
+    "warmest_quarter_temp_c": 10,
     "annual_precipitation_mm": 12,
 }
 
@@ -80,7 +81,7 @@ class WorldClimFutureSource(ClimateDataSource):
             return self._baseline.fetch(variable, region, time_range)
         if variable not in _BIOCLIM_BAND:
             known = sorted(_BIOCLIM_BAND.keys() | _STATIC_VARIABLES)
-            raise KeyError(f"'{variable}' — known variables: {known}")
+            raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
 
         if not time_range.scenario:
             raise ValueError("WorldClimFutureSource requires time_range.scenario (e.g. 'ssp245')")

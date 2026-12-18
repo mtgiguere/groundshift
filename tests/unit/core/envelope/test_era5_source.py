@@ -102,3 +102,13 @@ def test_fetch_missing_file_raises_file_not_found_error(tmp_path):
     source = _make_source(tmp_path)  # empty dir — no files written
     with pytest.raises(FileNotFoundError):
         source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
+
+
+def test_variable_era5_does_not_provide_raises_unsupported_variable_error(era5_dir):
+    # e.g. the maize profile's warmest-quarter temperature. The specific error
+    # lets the CLI say which source lacks which variable.
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    with pytest.raises(UnsupportedVariableError, match="warmest_quarter_temp_c"):
+        _make_source(era5_dir).fetch("warmest_quarter_temp_c", REGION, TIME_RANGE)
+    assert issubclass(UnsupportedVariableError, KeyError)

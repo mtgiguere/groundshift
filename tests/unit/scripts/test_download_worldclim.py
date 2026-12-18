@@ -24,11 +24,13 @@ def test_elev_url_points_to_ucdavis_for_10m_resolution():
 
 def test_expected_filenames_are_exactly_what_worldclim_source_needs():
     # WorldClimSource maps: mean_annual_temp_c → bio_1,
+    #                       warmest_quarter_temp_c → bio_10,
     #                       annual_precipitation_mm → bio_12,
     #                       altitude_m → elev
-    # The download must produce exactly these three files — no more, no less.
+    # The download must produce exactly these files — no more, no less.
     assert set(_expected_filenames("10m")) == {
         "wc2.1_10m_bio_1.tif",
+        "wc2.1_10m_bio_10.tif",
         "wc2.1_10m_bio_12.tif",
         "wc2.1_10m_elev.tif",
     }

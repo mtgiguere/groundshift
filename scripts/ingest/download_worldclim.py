@@ -38,10 +38,12 @@ def _elev_url(resolution: str) -> str:
 
 
 def _expected_filenames(resolution: str) -> list[str]:
-    # Exactly the three files WorldClimSource needs — bio_1 (mean annual temp),
-    # bio_12 (annual precipitation), and elev (altitude).
+    # Exactly the files WorldClimSource needs — bio_1 (mean annual temp),
+    # bio_10 (mean temp of the warmest quarter), bio_12 (annual precipitation),
+    # and elev (altitude).
     return [
         f"wc2.1_{resolution}_bio_1.tif",
+        f"wc2.1_{resolution}_bio_10.tif",
         f"wc2.1_{resolution}_bio_12.tif",
         f"wc2.1_{resolution}_elev.tif",
     ]
@@ -70,14 +72,12 @@ def download_worldclim(dest_dir: Path = DATA_DIR, resolution: str = "10m") -> No
     dest_dir.mkdir(parents=True, exist_ok=True)
     print(f"Downloading WorldClim v2.1 ({resolution}) -> {dest_dir}")
 
-    # Bio variables: the full zip contains all 19 bioclimatic variables;
-    # we extract only bio_1 and bio_12.
+    # Bio variables: the full zip contains all 19 bioclimatic variables; we
+    # extract only the ones WorldClimSource reads (taken from the same list the
+    # presence check uses, so the two cannot drift).
     _download_and_extract(
         url=_bio_url(resolution),
-        members=[
-            f"wc2.1_{resolution}_bio_1.tif",
-            f"wc2.1_{resolution}_bio_12.tif",
-        ],
+        members=[name for name in _expected_filenames(resolution) if "_bio_" in name],
         dest_dir=dest_dir,
     )
 
