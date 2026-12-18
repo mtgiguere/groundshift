@@ -48,9 +48,15 @@ class TestCooperativeInfraCompatibility:
 
 
 class TestPhenologyCompatibility:
-    def test_fires_for_all_profiles(self, profile, tmp_path):
-        plugin = PhenologyPlugin(tmp_path)
-        assert plugin.validate_config(profile) is True
+    def test_fires_exactly_for_profiles_with_annual_temperature_thresholds(self, profile, tmp_path):
+        # Phenology derives GDD from the annual temperature range, so it
+        # applies only where the profile has one.
+        has_annual_temp = "mean_annual_temp_c" in profile["climate_envelope"]["thresholds"]
+        assert PhenologyPlugin(tmp_path).validate_config(profile) is has_annual_temp
+
+    def test_does_not_fire_for_maize_which_scores_growing_season_temperature(self, tmp_path):
+        profile = yaml.safe_load((_PROFILES_DIR / "maize.yaml").read_text())
+        assert PhenologyPlugin(tmp_path).validate_config(profile) is False
 
 
 class TestLandTenureCompatibility:

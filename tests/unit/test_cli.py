@@ -384,6 +384,17 @@ class TestRunDescribe:
         assert "divergence" in out.lower()
         assert "trend" in out.lower()
 
+    def test_climate_source_lacking_a_profile_variable_raises_a_clear_system_exit(self):
+        # e.g. maize scores warmest-quarter temperature, which ERA5 does not provide.
+        from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+        with patch(
+            "groundshift.cli.DescribePhaseRunner.run",
+            side_effect=UnsupportedVariableError("'warmest_quarter_temp_c' — known variables: []"),
+        ):
+            with pytest.raises(SystemExit, match="era5.*warmest_quarter_temp_c"):
+                run_describe(self._args(crop="maize", source="era5"))
+
     # --- GAEZ v5 reference comparison ---
 
     def _run_with_comparison(self, comparison, **arg_overrides):

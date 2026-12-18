@@ -2,7 +2,7 @@ from pathlib import Path
 
 import xarray as xr
 
-from groundshift.core.envelope.climate_source import ClimateDataSource
+from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
@@ -33,7 +33,9 @@ class ERA5Source(ClimateDataSource):
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable not in _VARIABLE_MAP:
-            raise KeyError(f"'{variable}' — known variables: {sorted(_VARIABLE_MAP)}")
+            raise UnsupportedVariableError(
+                f"'{variable}' — known variables: {sorted(_VARIABLE_MAP)}"
+            )
 
         path = self._base_dir / _VARIABLE_MAP[variable]
         if not path.exists():

@@ -704,6 +704,12 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 
 **Model choice.** Users choose models with `--gcm`; several are averaged, and a cell missing in any model stays NaN rather than silently representing fewer models. The default is four of the five ISIMIP3b models FAO GAEZ v5 uses (IPSL-CM6A-LR, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL) plus MIROC6 in place of GFDL-ESM4, for which WorldClim publishes no usable files (no SSP2-4.5; precipitation only for SSP5-8.5). MIROC6 has about the same climate sensitivity (~2.6 °C) as GFDL-ESM4, so the set keeps its balance rather than tilting warm; a single model is not the default because models such as UKESM1-0-LL (~5.3 °C) run hot.
 
+### Climate variables and growing seasons
+
+Each crop profile chooses its own climate variables (see PLUGIN.md, "Crop Profile Specification"); sources map them to WorldClim bioclim bands. Annual means suit crops grown year-round with little seasonality; seasonal crops need growing-season variables. Maize scores `warmest_quarter_temp_c` (bio 10): FAO Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a 3-month season, i.e. one quarter.
+
+Plugins that assume a profile shape must check it in `validate_config` and opt out when it is absent, rather than fall back to defaults: `PhenologyPlugin` derives degree-days from the annual temperature range, so it does not score profiles without one (it used to score them against 0–50 °C defaults, which silently reported no stress).
+
 ### Provenance
 
 Every output that reports a result names the data and models that produced it: the CLI prints a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.

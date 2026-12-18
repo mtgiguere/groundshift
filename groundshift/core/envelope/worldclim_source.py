@@ -3,12 +3,13 @@ from pathlib import Path
 import rioxarray  # noqa: F401 — registers the .rio accessor on xr.DataArray
 import xarray as xr
 
-from groundshift.core.envelope.climate_source import ClimateDataSource
+from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
 _VARIABLE_MAP: dict[str, str] = {
     "mean_annual_temp_c": "bio_1",
+    "warmest_quarter_temp_c": "bio_10",
     "annual_precipitation_mm": "bio_12",
     "altitude_m": "elev",
 }
@@ -28,7 +29,9 @@ class WorldClimSource(ClimateDataSource):
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable not in _VARIABLE_MAP:
-            raise KeyError(f"'{variable}' — known variables: {sorted(_VARIABLE_MAP)}")
+            raise UnsupportedVariableError(
+                f"'{variable}' — known variables: {sorted(_VARIABLE_MAP)}"
+            )
 
         var_code = _VARIABLE_MAP[variable]
         path = self._base_dir / f"wc2.1_{self._resolution}_{var_code}.tif"

@@ -242,3 +242,19 @@ def test_default_models_are_four_gaez_v5_models_plus_miroc6():
         "MRI-ESM2-0",
         "UKESM1-0-LL",
     ]
+
+
+def test_warmest_quarter_temperature_is_bioclim_band_10(dirs):
+    future, baseline = dirs
+    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {10: 26.1})
+    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
+        "warmest_quarter_temp_c", REGION, _time_range()
+    )
+    assert float(result.mean()) == pytest.approx(26.1)
+
+
+def test_unknown_variable_raises_unsupported_variable_error(dirs):
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    with pytest.raises(UnsupportedVariableError):
+        _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch("soil_ph", REGION, _time_range())

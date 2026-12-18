@@ -385,9 +385,31 @@ climate_envelope:
       viable_max: 3000.0
 ```
 
-The threshold variable names (`mean_annual_temp_c`, `annual_precipitation_mm`, `altitude_m`)
-must match the variable names supported by the active `ClimateDataSource`. Both
-`WorldClimSource` and `ERA5Source` support exactly these three variables.
+The threshold variable names must match variables the active `ClimateDataSource` provides:
+
+| Variable | Meaning | WorldClim (baseline and CMIP6 future) | ERA5 |
+|---|---|---|---|
+| `mean_annual_temp_c` | Mean annual temperature | bio 1 | ✓ |
+| `warmest_quarter_temp_c` | Mean temperature of the warmest quarter | bio 10 | — |
+| `annual_precipitation_mm` | Annual precipitation | bio 12 | ✓ |
+| `altitude_m` | Elevation (does not change with climate) | elev | ✓ |
+
+A source asked for a variable it does not provide raises `UnsupportedVariableError`, and the CLI says which source lacks which variable.
+
+**Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize now scores `warmest_quarter_temp_c`.
+
+### Cite every threshold
+
+Every threshold variable needs an entry in `threshold_sources` saying where its numbers come from. The default source is FAO Ecocrop (available as a data table in the Recocrop R package, Hijmans). An organisation with better local data, or a profile for a specific cultivar, should write its own profile file citing its own source rather than editing a shared one.
+
+```yaml
+threshold_sources:
+  warmest_quarter_temp_c: >-
+    FAO Ecocrop, Zea mays L. s. mays: TMIN 10, TOPMN 18, TOPMX 33, TMAX 47 °C,
+    via Recocrop 0.4-2 (Hijmans, CRAN 2025). Applied to WorldClim bio 10: ...
+```
+
+Revised profiles are checked against their calibration anchors and the FAO GAEZ v5 comparison (`--gaez`) before and after the change.
 
 ### Calibration anchors
 

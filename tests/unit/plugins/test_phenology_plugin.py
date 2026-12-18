@@ -68,10 +68,30 @@ class TestMetadata:
 
 
 class TestValidateConfig:
-    def test_returns_true_for_any_crop_profile(self, tmp_path):
+    def test_applies_to_a_profile_with_annual_temperature_thresholds(self, tmp_path):
+        assert PhenologyPlugin(tmp_path).validate_config(_COFFEE_PROFILE) is True
+
+    def test_does_not_apply_without_annual_temperature_thresholds(self, tmp_path):
+        # GDD is derived from mean annual temperature thresholds. A profile
+        # without them (e.g. maize, which uses warmest-quarter temperature)
+        # cannot be evaluated; scoring it against default 0–50 °C bounds would
+        # silently report "no stress". Opt out instead.
         plugin = PhenologyPlugin(tmp_path)
-        for profile in [{"crop_id": "coffee_arabica"}, {"crop_id": "wheat"}, {}]:
-            assert plugin.validate_config(profile) is True
+        warmest_quarter_only = {
+            "crop_id": "maize",
+            "climate_envelope": {
+                "thresholds": {
+                    "warmest_quarter_temp_c": {
+                        "viable_min": 10.0,
+                        "optimal_min": 18.0,
+                        "optimal_max": 33.0,
+                        "viable_max": 47.0,
+                    }
+                }
+            },
+        }
+        for profile in [{}, {"crop_id": "wheat"}, warmest_quarter_only]:
+            assert plugin.validate_config(profile) is False
 
 
 class TestScore:

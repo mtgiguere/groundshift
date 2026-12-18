@@ -51,7 +51,10 @@ class PhenologyPlugin(GroundshiftPlugin):
         return _METADATA
 
     def validate_config(self, crop_profile: dict) -> bool:
-        return True
+        # GDD thresholds come from the profile's mean annual temperature range;
+        # without one, there is nothing to compare against, so do not score.
+        thresholds = crop_profile.get("climate_envelope", {}).get("thresholds", {})
+        return "mean_annual_temp_c" in thresholds
 
     def fetch_data(self, region: BoundingBox, time_range: TimeRange) -> LayerData:
         scenario = time_range.scenario or "ssp245"
