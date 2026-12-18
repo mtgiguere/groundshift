@@ -1,6 +1,7 @@
 crop_id: olive
 name: Olive
 scientific_name: Olea europaea
+gaez_crop_code: OLV  # FAO GAEZ v5 reference layer
 
 climate_envelope:
   thresholds:

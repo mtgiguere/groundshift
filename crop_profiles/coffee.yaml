@@ -1,6 +1,7 @@
 crop_id: coffee
 name: Coffee (Arabica)
 scientific_name: Coffea arabica
+gaez_crop_code: COF  # GAEZ v5 'best type': the better of arabica and robusta
 
 climate_envelope:
   thresholds:

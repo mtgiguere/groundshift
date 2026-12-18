@@ -108,6 +108,9 @@ groundshift/
 │   │   │   ├── divergence.py            # ✓ compute_divergence(SuitabilityResult, ndvi) → DivergenceResult
 │   │   │   ├── landsat_source.py        # ✓ LandsatSource — pre-computed OLS trend GeoTIFF (NDVI/year)
 │   │   │   └── change_detector.py       # Multi-temporal change detection — planned
+│   │   ├── reference/
+│   │   │   ├── gaez_source.py           # ✓ GaezSource — FAO GAEZ v5 suitability index (0–1), FAO's own file names
+│   │   │   └── gaez_comparison.py       # ✓ compare_with_gaez(SuitabilityResult, gaez) → GaezComparisonResult
 │   │   ├── opportunity/
 │   │   │   ├── gain_zone_detector.py    # ✓ GainZoneDetector — low current suitability + positive delta → mask
 │   │   │   ├── loss_zone_detector.py    # ✓ LossZoneDetector — high current suitability + negative delta → mask
@@ -742,6 +745,32 @@ The runner accepts `imagery_source: ImagerySource | None = None`. When absent, b
 
 ---
 
+## Reference Benchmark: FAO GAEZ v5
+
+FAO's Global Agro-Ecological Zones model (GAEZ v5, FAO & IIASA, CC BY 4.0) is the most widely used independent estimate of crop suitability. Groundshift uses it the way it uses NDVI: as **evidence to compare against, never as an input to the score**. Where the two agree, that supports the model; where they disagree, either Groundshift has found something GAEZ misses or there is a bug worth finding.
+
+```python
+class GaezSource:  # groundshift/core/reference/gaez_source.py
+    def __init__(self, base_dir, *, period="HP8100", climate="AGERA5",
+                 scenario="HIST", management="LRLM"): ...
+    def filename(self, crop_code: str) -> str: ...
+    def fetch(self, crop_code: str, region: BoundingBox) -> xr.DataArray: ...  # 0–1, NaN for nodata
+
+def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> GaezComparisonResult:
+```
+
+**Data choices.** The 5 arc-minute, all-land-in-grid-cell suitability index (mapset `RES05-SXX`), 1981–2000 AgERA5 baseline, low input, rain-fed (`LRLM`): the closest GAEZ setting to smallholder farming. Each constructor setting is one of GAEZ's own file-name dimensions, so a future projection is a settings change, not new code. Note that GAEZ v5 publishes low-input layers for the historical baseline only; its projections (2021–2100; SSP1-2.6, SSP3-7.0, SSP5-8.5) are high input only, and only SSP5-8.5 overlaps Groundshift's scenarios. Each crop profile names its GAEZ crop code in `gaez_crop_code`; profiles without one (wine grape) are skipped.
+
+**Alignment.** GAEZ's 5 arc-minute cells are averaged into each Groundshift cell (exactly 2 × 2 on the 10 arc-minute WorldClim grid). Averaging rather than interpolating keeps every value a real GAEZ value. NaN GAEZ cells are left out of a cell's average.
+
+**Statistics.** `GaezComparisonResult` holds the signed surface (Groundshift − GAEZ) and, over cells where both have a value, the Pearson r, mean difference, and mean absolute difference. The indices measure different things (climate-envelope fit vs. share of attainable yield), so r — whether they rank places the same way — is the main agreement measure.
+
+**Known differences to keep in mind.** Baseline periods differ (WorldClim 1970–2000 vs. GAEZ 1981–2000). GAEZ's coffee layer is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica.
+
+**Invariant if GAEZ ever feeds the score.** The design keeps a GAEZ scoring plugin cheap to add: a thin `GroundshiftPlugin` whose `fetch_data` wraps `GaezSource.fetch`. If that is ever built, the score passed to `compare_with_gaez` must be computed *without* that plugin, or the comparison partly measures GAEZ against itself. The guard belongs in the same change that adds the plugin.
+
+---
+
 ## Plugin Architecture
 
 See [PLUGIN.md](PLUGIN.md) for the full plugin development guide.
@@ -982,7 +1011,7 @@ GROUNDSHIFT_API_PORT=8000
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, CLI `groundshift run --phase describe --source --imagery`. | ✓ Functional |
+| Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --imagery --gaez`. | ✓ Functional |
 | Phase 2 — Predict | Complete. CMIP6Source + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5 scenarios, 2040/2060/2100 horizons, CLI `groundshift run --phase predict`. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Infrastructure and tenure context delivered via `CooperativeInfraPlugin` and `LandTenurePlugin`. | ✓ Functional |
 | API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |
