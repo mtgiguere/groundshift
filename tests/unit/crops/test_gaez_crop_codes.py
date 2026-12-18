@@ -20,7 +20,6 @@ PROFILES = Path(__file__).parents[3] / "crop_profiles"
         # robusta per cell. Our profiles are arabica, so expect disagreement in
         # hot lowlands where only robusta does well.
         ("coffee", "COF"),
-        ("coffee_arabica", "COF"),
         ("tea", "TEA"),
         ("cacao", "COC"),
         ("maize", "MZE"),

@@ -3,29 +3,41 @@ name: Coffee (Arabica)
 scientific_name: Coffea arabica
 gaez_crop_code: COF  # GAEZ v5 'best type': the better of arabica and robusta
 
+# Revised December 2026. Optimum bands come from the coffee literature; FAO
+# Ecocrop's arabica optimum (14-28 °C) is so broad that warming barely
+# registers. Viable limits, which that literature does not give, come from
+# Ecocrop. Altitude is no longer scored: it was an uncited stand-in for
+# temperature, which is scored directly.
 climate_envelope:
   thresholds:
     mean_annual_temp_c:
-      viable_min: 15.0
+      viable_min: 10.0
       optimal_min: 18.0
-      optimal_max: 24.0
-      viable_max: 30.0
+      optimal_max: 21.0
+      viable_max: 34.0
 
     annual_precipitation_mm:
-      viable_min: 1200.0
-      optimal_min: 1500.0
-      optimal_max: 2500.0
-      viable_max: 3000.0
+      viable_min: 750.0
+      optimal_min: 1200.0
+      optimal_max: 1800.0
+      viable_max: 4200.0
 
-    altitude_m:
-      viable_min: 600.0
-      optimal_min: 1000.0
-      optimal_max: 2000.0
-      viable_max: 3000.0
+threshold_sources:
+  mean_annual_temp_c: >-
+    Optimum 18-21 °C: Alègre (1959), as cited in DaMatta, Ronchi, Maestri &
+    Barros (2007), Ecophysiology of coffee growth and production, Braz. J.
+    Plant Physiol. 19(4), doi:10.1590/S1677-04202007000400014 (fruit quality
+    falls above 23 °C; growth largely depressed below 17-18 °C). Viable
+    10-34 °C: FAO Ecocrop, Coffea arabica L., TMIN and TMAX, via Recocrop 0.4-2
+    (Hijmans, CRAN 2025).
+  annual_precipitation_mm: >-
+    Optimum 1200-1800 mm: Alègre (1959), as cited in DaMatta et al. (2007),
+    doi:10.1590/S1677-04202007000400014. Viable 750-4200 mm: FAO Ecocrop,
+    Coffea arabica L., RMIN and RMAX, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
 
 frost_threshold_c: 0.0
-precip_viable_min_mm: 1200.0
-precip_optimal_min_mm: 1500.0
+precip_viable_min_mm: 750.0
+precip_optimal_min_mm: 1200.0
 heat_max_threshold_c: 30.0
 
 calibration_anchors:

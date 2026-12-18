@@ -178,8 +178,7 @@ groundshift/
 │   └── cli.py                           # ✓ run_describe + run_predict + run_prescribe; groundshift run --phase describe|predict|prescribe
 │
 ├── crop_profiles/
-│   ├── coffee_arabica.yaml              # ✓ Arabica thresholds, calibration anchors, plugin keys
-│   ├── coffee.yaml                      # ✓ Alias for arabica (default --crop coffee CLI argument)
+│   ├── coffee.yaml                      # ✓ Coffea arabica — literature optimum + Ecocrop limits, cited; Sidama/Huila/Pacific coast anchors
 │   ├── wine_grape.yaml                  # ✓ Vitis vinifera — Bordeaux/Mendoza/Guadalquivir anchors
 │   ├── olive.yaml                       # ✓ Olea europaea — Levant/Sfax/Jaén anchors
 │   ├── wheat.yaml                       # ✓ Triticum aestivum — Karacadağ/Punjab/Rajasthan anchors
@@ -707,6 +706,8 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 ### Climate variables and growing seasons
 
 Each crop profile chooses its own climate variables (see PLUGIN.md, "Crop Profile Specification"); sources map them to WorldClim bioclim bands. Annual means suit crops grown year-round with little seasonality; seasonal crops need growing-season variables. Maize scores `warmest_quarter_temp_c` (bio 10): FAO Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a 3-month season, i.e. one quarter.
+
+FAO Ecocrop is the default threshold source, but a crop-specific source wins where Ecocrop is too coarse, and each threshold cites its own. Coffee takes its optimum bands from the coffee literature (18–21 °C; Alègre 1959, as cited in DaMatta et al. 2007): Ecocrop's 14–28 °C arabica optimum is so broad that warming barely registered (about 1% of Ethiopia's current coffee area lost by 2100 under SSP5-8.5, against 26% with the literature optimum). Thresholds are not tuned to make calibration anchors pass: that would make the anchors circular.
 
 Plugins that assume a profile shape must check it in `validate_config` and opt out when it is absent, rather than fall back to defaults: `PhenologyPlugin` derives degree-days from the annual temperature range, so it does not score profiles without one (it used to score them against 0–50 °C defaults, which silently reported no stress).
 

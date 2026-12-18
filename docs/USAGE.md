@@ -48,8 +48,8 @@ Your technical partner will run Groundshift and share output that looks somethin
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  cells:   6017 scored, 655 viable (score > 0)
-  score:   min=0.000  mean=0.073  max=1.000
+  cells:   6017 scored, 2003 viable (score > 0)
+  score:   min=0.000  mean=0.193  max=1.000
 
   calibration anchors:
     [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
@@ -58,12 +58,12 @@ Groundshift — Describe phase
 
 Here is what each line means:
 
-- **cells: 6017 scored, 655 viable** — The region was divided into a grid. Of 6,017 cells, only 655 currently have climate conditions that can support coffee at all.
-- **score: mean=0.073** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
+- **cells: 6017 scored, 2003 viable** — The region was divided into a grid. Of 6,017 cells, only 2,003 currently have climate conditions that can support coffee at all.
+- **score: mean=0.193** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
 
-**Note (December 2026):** on real data this anchor currently scores 0.089 and raises an alert, as do most anchors. That points at a known limitation of the current crop profiles (annual-average climate) and at anchor boxes that include unsuitable lowland, not at a sudden change on the ground. Both are being worked on.
+**Note (December 2026):** on real data this anchor currently scores 0.484 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a third of its cells clear 0.70. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
 
 ---
 
@@ -88,9 +88,9 @@ A Predict phase run shows suitability under future climate scenarios:
 ```
 Groundshift — Predict phase
   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
-  [ssp245 / 2021-2040]  mean=0.090  viable=764 cells
-  [ssp245 / 2081-2100]  mean=0.098  viable=879 cells
-  [ssp585 / 2081-2100]  mean=0.103  viable=1080 cells
+  [ssp245 / 2021-2040]  mean=0.221  viable=2233 cells
+  [ssp245 / 2081-2100]  mean=0.221  viable=2363 cells
+  [ssp585 / 2081-2100]  mean=0.221  viable=2689 cells
 ```
 
 - **ssp245** — a moderate emissions scenario (current policies roughly maintained)
@@ -99,7 +99,7 @@ Groundshift — Predict phase
 - **The `climate:` line** says which climate data and models produced these numbers. Different models give different futures. If someone shows you a projection without this line, ask for it.
 - **The difference between ssp245 and ssp585** in the same period is the estimated effect of emissions choices on this crop in this region.
 
-**Caution (December 2026):** these coffee numbers are provisional. The crop profiles still use annual-average climate, which misses growing-season stress, and published studies project losses for Ethiopian coffee where this model shows gains. Ask your technical partner whether the profile for your crop has been revised before acting on a projection.
+**Read viable cells with care.** More viable cells in the future does not mean your farm gains. In this run, many of today's coffee areas lose suitability while cooler highlands elsewhere open up; the Prescribe phase's *loss zones* show where. Not every crop profile has been revised yet (coffee and maize have, December 2026): ask your technical partner whether yours has before acting on a projection.
 
 ---
 
@@ -259,8 +259,8 @@ This prints one line: the Pearson correlation `r` between the two surfaces, the 
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  cells:   6017 scored, 655 viable (score > 0)
-  score:   min=0.000  mean=0.073  max=1.000
+  cells:   6017 scored, 2003 viable (score > 0)
+  score:   min=0.000  mean=0.193  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
 ```
@@ -298,17 +298,17 @@ By default the climate is the mean of five CMIP6 models: four of the five FAO GA
 groundshift run --crop coffee --region ethiopia --phase predict --gcm MRI-ESM2-0 MIROC6
 ```
 
-Output (real run, December 2026; provisional, see the caution in Part 1):
+Output (real run, December 2026; see the note on viable cells in Part 1):
 
 ```
 climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
 
-[ssp245 / 2021-2040]  min=0.000  mean=0.090  max=1.000  viable=764 cells
-[ssp245 / 2041-2060]  min=0.000  mean=0.095  max=1.000  viable=815 cells
-[ssp245 / 2081-2100]  min=0.000  mean=0.098  max=1.000  viable=879 cells
-[ssp585 / 2021-2040]  min=0.000  mean=0.094  max=1.000  viable=802 cells
-[ssp585 / 2041-2060]  min=0.000  mean=0.102  max=1.000  viable=931 cells
-[ssp585 / 2081-2100]  min=0.000  mean=0.103  max=1.000  viable=1080 cells
+[ssp245 / 2021-2040]  min=0.000  mean=0.221  max=1.000  viable=2233 cells
+[ssp245 / 2041-2060]  min=0.000  mean=0.226  max=1.000  viable=2310 cells
+[ssp245 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2363 cells
+[ssp585 / 2021-2040]  min=0.000  mean=0.228  max=1.000  viable=2320 cells
+[ssp585 / 2041-2060]  min=0.000  mean=0.236  max=1.000  viable=2452 cells
+[ssp585 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2689 cells
 ```
 
 The `climate:` line is part of the result. Keep it with any number you quote: a projection from one hand-picked model can look very different from the default.
@@ -328,8 +328,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining= 479  losing=  10  mean_delta=+0.016
-[ssp585 / 2081-2100]  gaining= 708  losing= 291  mean_delta=+0.029
+[ssp245 / 2021-2040]  gaining=1462  losing= 647  mean_delta=+0.023
+[ssp585 / 2081-2100]  gaining=1597  losing=1092  mean_delta=+0.024
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -340,7 +340,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2021-2040]   178 cells  confidence=low
+[ssp245 / 2021-2040]   406 cells  confidence=low
 ```
 
 These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
@@ -349,7 +349,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   212 cells  confidence=low
+[ssp585 / 2081-2100]   927 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.
@@ -358,11 +358,11 @@ Currently viable cells projected to decline significantly. These are the priorit
 
 ```
 transition suggestions (crops with most similar climate envelopes):
-  1. tea                  overlap=0.71
-  2. maize                overlap=0.58
+  1. Tea                   overlap=0.73
+  2. Cacao                 overlap=0.59
 ```
 
-Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.71 means tea can grow in approximately 71% of the same climate range where coffee can grow. This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
+Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.73 means tea's viable climate range and coffee's overlap by about 73%. This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
 
 ---
 
@@ -373,7 +373,6 @@ The following crop profiles are included:
 | Crop | File | Calibration anchors |
 |---|---|---|
 | Coffee (Arabica) | `coffee.yaml` | Yirgacheffe/Sidama (origin), Colombia Huila (production), Central America Pacific (stress) |
-| Coffee (Arabica, explicit) | `coffee_arabica.yaml` | Same anchors |
 | Tea | `tea.yaml` | Darjeeling (origin), Kenya Highlands Kericho (production), Assam Brahmaputra (stress) |
 | Cacao | `cacao.yaml` | Côte d'Ivoire Southwest (origin), Ghana Ashanti (production), Central Sulawesi (stress) |
 | Maize | `maize.yaml` | Iowa Corn Belt (origin), Ethiopia Jimma/Wolega (production), NE Brazil Nordeste (stress) |
