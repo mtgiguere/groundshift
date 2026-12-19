@@ -147,3 +147,56 @@ def test_an_optimum_count_of_months_outside_a_year_is_refused(tmp_path: Path, bo
     path = _profile_file(tmp_path, "dry_months", bounds)
     with pytest.raises(ValueError, match="0 to 12"):
         load_profile_from_yaml(path)
+
+
+# --- growing_season (Ecocrop planting window)
+
+_SEASON_YAML = """
+crop_id: test
+climate_envelope:
+  growing_season:
+    method: ecocrop
+    crop_cycle_days: {min: 90, max: 250}
+    mean_temp_c: {viable_min: 5, optimal_min: 15, optimal_max: 23, viable_max: 27}
+    season_rain_mm: {viable_min: 300, optimal_min: 750, optimal_max: 900, viable_max: 1600}
+  thresholds: {}
+"""
+
+
+def _season_file(tmp_path, extra="threshold_sources:\n  growing_season: Ecocrop\n", season=None):
+    text = _SEASON_YAML if season is None else season
+    path = tmp_path / "test.yaml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
+def test_a_cited_growing_season_loads(tmp_path):
+    assert load_profile_from_yaml(_season_file(tmp_path))["climate_envelope"]["growing_season"]
+
+
+def test_a_growing_season_must_say_where_its_numbers_came_from(tmp_path):
+    with pytest.raises(ValueError, match="growing_season"):
+        load_profile_from_yaml(_season_file(tmp_path, extra=""))
+
+
+def test_growing_season_limits_out_of_order_are_refused(tmp_path):
+    bad = _SEASON_YAML.replace(
+        "optimal_min: 15, optimal_max: 23", "optimal_min: 23, optimal_max: 15"
+    )
+    with pytest.raises(ValueError, match="mean_temp_c.*out of order"):
+        load_profile_from_yaml(_season_file(tmp_path, season=bad))
+
+
+@pytest.mark.parametrize(
+    "cycle", ["{min: 250, max: 90}", "{min: 0, max: 90}", "{min: 90, max: 400}"]
+)
+def test_an_impossible_crop_cycle_is_refused(tmp_path, cycle):
+    bad = _SEASON_YAML.replace("{min: 90, max: 250}", cycle)
+    with pytest.raises(ValueError, match="crop_cycle_days"):
+        load_profile_from_yaml(_season_file(tmp_path, season=bad))
+
+
+def test_an_unknown_growing_season_method_is_refused(tmp_path):
+    bad = _SEASON_YAML.replace("method: ecocrop", "method: guesswork")
+    with pytest.raises(ValueError, match="method"):
+        load_profile_from_yaml(_season_file(tmp_path, season=bad))

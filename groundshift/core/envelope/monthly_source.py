@@ -65,6 +65,11 @@ class MonthlyClimateSource(ClimateDataSource):
             raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
         return self._calculators[variable].compute(self._monthly(region, time_range))
 
+    def compute(
+        self, calculator: Calculator, region: BoundingBox, time_range: TimeRange
+    ) -> xr.DataArray:
+        return calculator.compute(self._monthly(region, time_range))
+
     def _monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
         # A profile asks for several variables over one region and period;
         # read the 36 monthly grids once, not once per variable. A different

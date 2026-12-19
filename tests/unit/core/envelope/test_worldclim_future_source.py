@@ -332,3 +332,16 @@ def test_provenance_states_each_derived_variables_definition(dirs):
         "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0; "
         "dry_months: months without rain"
     )
+
+
+def test_a_crop_calculator_runs_per_model_before_models_are_averaged(dirs):
+    # Same rule as named variables: each model's warmest month, then the mean.
+    from groundshift.core.envelope.monthly import Calculator
+
+    jan_peak = [30.0] + [10.0] * 11
+    jul_peak = [10.0] * 6 + [30.0] + [10.0] * 5
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=jan_peak)
+    _write_model(dirs[0], "UKESM1-0-LL", tmax=jul_peak)
+    warmest = Calculator(lambda c: c.tmax.max("month"), "warmest month, for the test")
+    source = _make_source(*dirs, gcms=["MRI-ESM2-0", "UKESM1-0-LL"])
+    assert float(source.compute(warmest, REGION, _time_range()).mean()) == pytest.approx(30.0)
