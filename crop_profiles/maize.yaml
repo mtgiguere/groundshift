@@ -2,6 +2,7 @@ crop_id: maize
 name: Maize
 scientific_name: Zea mays
 gaez_crop_code: MZE  # FAO GAEZ v5 reference layer
+monfreda_crop: maize  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
 # Growing-season envelope (December 2026). Maize is grown in one warm season,
 # so annual mean temperature misjudged it: Iowa (8.6 °C annual mean, ~24 °C

@@ -169,3 +169,92 @@ def test_an_unknown_anchor_water_regime_is_refused():
             region=BoundingBox(min_lon=0, min_lat=0, max_lon=1, max_lat=1),
             water="flooded",
         )
+
+
+# ---------------------------------------------------------------------------
+# Judged where the crop is grown
+# ---------------------------------------------------------------------------
+
+
+def _scores(values) -> SuitabilityResult:
+    da = xr.DataArray(np.asarray(values, float), dims=["y", "x"], coords={"y": _LATS, "x": _LONS})
+    return SuitabilityResult(score=da, confidence=xr.full_like(da, 0.9))
+
+
+def _crop_area(hectares, quality=1.0, crop="grape"):
+    from groundshift.core.calibration.crop_area import CropArea
+
+    ha = xr.DataArray(np.asarray(hectares, float), dims=["y", "x"], coords={"y": _LATS, "x": _LONS})
+    q = xr.full_like(ha, quality).where(ha > 0)
+    return CropArea(crop=crop, hectares=ha, quality=q, source="test crop map")
+
+
+# Scores rise west to east; the whole box (all 25 cells) averages 0.5.
+_GRADIENT = np.tile([0.1, 0.3, 0.5, 0.7, 0.9], (5, 1))
+_BOX = (30.0, 0.0, 50.0, 20.0)
+
+
+class TestJudgedWhereTheCropIsGrown:
+    def test_the_score_is_weighted_by_harvested_area(self):
+        hectares = np.zeros((5, 5))
+        hectares[2, 3], hectares[2, 4] = 100.0, 300.0  # scores 0.7 and 0.9
+        result = score_anchors(
+            _scores(_GRADIENT),
+            [_anchor("production_reference", *_BOX)],
+            crop_area=_crop_area(hectares),
+        )[0]
+        assert result.score == pytest.approx((0.7 * 100 + 0.9 * 300) / 400)
+        assert not result.alert_triggered  # the whole box (0.5) would alert
+
+    def test_the_basis_names_the_area_crop_and_census_level(self):
+        hectares = np.zeros((5, 5))
+        hectares[2, 4] = 2500.0
+        result = score_anchors(
+            _scores(_GRADIENT),
+            [_anchor("production_reference", *_BOX)],
+            crop_area=_crop_area(hectares, quality=0.75),
+        )[0]
+        assert result.basis == (
+            "weighted by 2.5 thousand ha of grape (census mostly state or province)"
+        )
+
+    def test_national_statistics_alone_cannot_place_the_crop_so_the_whole_box_is_judged(self):
+        hectares = np.zeros((5, 5))
+        hectares[2, 4] = 2500.0
+        result = score_anchors(
+            _scores(_GRADIENT),
+            [_anchor("production_reference", *_BOX)],
+            crop_area=_crop_area(hectares, quality=0.25),
+        )[0]
+        assert result.score == pytest.approx(0.5)
+        assert result.basis == (
+            "whole box: the crop map has only national statistics for grape here, "
+            "so it cannot place the crop within the box"
+        )
+
+    def test_a_box_where_the_map_records_no_crop_is_judged_whole(self):
+        result = score_anchors(
+            _scores(_GRADIENT),
+            [_anchor("production_reference", *_BOX)],
+            crop_area=_crop_area(np.zeros((5, 5))),
+        )[0]
+        assert result.score == pytest.approx(0.5)
+        assert result.basis == "whole box: the crop map records no grape here"
+
+    def test_area_in_unscored_cells_does_not_count(self):
+        values = _GRADIENT.copy()
+        values[2, 4] = np.nan
+        hectares = np.zeros((5, 5))
+        hectares[2, 3], hectares[2, 4] = 100.0, 9999.0
+        result = score_anchors(
+            _scores(values),
+            [_anchor("production_reference", *_BOX)],
+            crop_area=_crop_area(hectares),
+        )[0]
+        assert result.score == pytest.approx(0.7)
+        assert "0.1 thousand ha" in result.basis
+
+    def test_without_a_crop_map_the_whole_box_is_judged_as_before(self):
+        result = score_anchors(_scores(_GRADIENT), [_anchor("production_reference", *_BOX)])[0]
+        assert result.score == pytest.approx(0.5)
+        assert result.basis == ""

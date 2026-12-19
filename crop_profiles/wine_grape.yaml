@@ -1,6 +1,7 @@
 crop_id: wine_grape
 name: Wine Grape
 scientific_name: Vitis vinifera
+monfreda_crop: grape  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
 # Revised December 2026. Temperature is Jones's growing-season temperature,
 # defined on WorldClim, in place of the annual mean; rainfall is FAO Ecocrop.
