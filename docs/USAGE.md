@@ -379,6 +379,30 @@ Overlap scores use Jaccard similarity on the viable climate ranges for each vari
 
 ---
 
+### Using Your Own Climate Data
+
+An organisation with better local data, such as a national meteorological service's gridded climate, can use it as the baseline. Put the 36 monthly GeoTIFFs (minimum and maximum temperature, and precipitation, one file per month) in a folder with a manifest:
+
+```yaml
+dataset: Example national gridded climate v2
+period: 1991-2020
+citation: Example Met Agency (2024), doi:...
+files:                      # relative to this file; {month} is 01..12
+  tmin: tmin_{month}.tif
+  tmax: tmax_{month}.tif
+  prec: prec_{month}.tif
+units:
+  temperature: degC         # or K
+  precipitation: mm/month   # or mm/day
+```
+
+```bash
+python -m groundshift.cli run --crop coffee --region ethiopia --phase describe \
+  --baseline path/to/manifest.yaml
+```
+
+Every field is required; the dataset, period and citation are printed with every result. The files may be on any grid and in any coordinate system (each needs one). They are averaged onto WorldClim's 10′ grid, so altitude, the CMIP6 projections, the GAEZ comparison and the calibration anchors line up cell for cell. Detail finer than 10′ (about 18 km) is averaged away for now. Cells the data does not cover are left out. After unit conversion the values are checked: Kelvin labelled as °C, minimum and maximum temperature swapped, or negative rainfall stop the run with the reason.
+
 ### Calculator Settings
 
 Variables that are not published ready-made, such as the number of dry months, are calculated from monthly climate. How they are calculated is set once for every crop in a run, in `climate_variables.yaml` at the repository root, and printed with every output:

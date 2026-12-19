@@ -625,6 +625,87 @@ class TestBaselineChoice:
             run_describe(args)
 
 
+_ORG_MANIFEST = """\
+dataset: Example national gridded climate v2
+period: 1991-2020
+citation: Example Met Agency (2024)
+files:
+  tmin: tmin_{month}.tif
+  tmax: tmax_{month}.tif
+  prec: prec_{month}.tif
+units:
+  temperature: degC
+  precipitation: mm/month
+"""
+
+
+class TestOwnDataBaseline:
+    """--baseline path/to/manifest.yaml: an organisation's own monthly climate."""
+
+    def _manifest(self, tmp_path, text=_ORG_MANIFEST):
+        path = tmp_path / "manifest.yaml"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def test_an_existing_manifest_is_accepted(self, tmp_path):
+        path = self._manifest(tmp_path)
+        assert build_arg_parser().parse_args(_describe_argv("--baseline", path)).baseline == path
+
+    def test_a_missing_manifest_is_refused(self, tmp_path):
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(_describe_argv("--baseline", str(tmp_path / "nope.yaml")))
+
+    def test_describe_scores_the_organisations_data_over_its_period(self, tmp_path):
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", self._manifest(tmp_path)))
+        with (
+            patch("groundshift.cli.DescribePhaseRunner") as runner_cls,
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            runner_cls.return_value.run.return_value = _fake_describe_result()
+            run_describe(args)
+        source = runner_cls.call_args.args[0]
+        provenance = source.provenance()
+        assert provenance.startswith("Example national gridded climate v2, 1991-2020 average")
+        assert "dry_months:" in provenance
+        assert "altitude from WorldClim 2.1 elevation" in provenance
+        time_range = runner_cls.return_value.run.call_args.args[2]
+        assert (time_range.start.year, time_range.end.year) == (1991, 2020)
+
+    def test_an_invalid_manifest_exits_with_the_reason(self, tmp_path):
+        path = self._manifest(tmp_path, _ORG_MANIFEST.replace("citation:", "source:"))
+        with pytest.raises(SystemExit, match="citation"):
+            run_describe(build_arg_parser().parse_args(_describe_argv("--baseline", path)))
+
+    def test_bad_data_exits_with_the_reason_in_describe(self, tmp_path):
+        from groundshift.core.envelope.manifest_provider import ManifestError
+
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", self._manifest(tmp_path)))
+        with (
+            patch(
+                "groundshift.cli.DescribePhaseRunner.run",
+                side_effect=ManifestError("tmin and tmax may be swapped"),
+            ),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            with pytest.raises(SystemExit, match="swapped"):
+                run_describe(args)
+
+    def test_bad_data_exits_with_the_reason_in_prescribe(self, tmp_path):
+        from groundshift.core.envelope.manifest_provider import ManifestError
+
+        args = TestRunPrescribe()._args()
+        args.baseline = self._manifest(tmp_path)
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch(
+                "groundshift.cli.DescribePhaseRunner.run",
+                side_effect=ManifestError("does not cover the region"),
+            ),
+        ):
+            with pytest.raises(SystemExit, match="does not cover"):
+                run_prescribe(args)
+
+
 class TestCalculatorSettings:
     """Derived variables (dry months) are computed with the settings file's
     definitions, the same for baseline and projections, and every output
