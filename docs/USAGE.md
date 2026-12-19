@@ -56,8 +56,11 @@ Groundshift — Describe phase
   score:   min=0.000  mean=0.101  max=1.000
 
   calibration anchors:
-    [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
-    [stress_reference] Central America Pacific Coast: n/a (outside region)
+    cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
+    [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
+      whole box: the crop map has only national statistics for coffee here, so it cannot place the crop within the box
+    [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
+    [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 ```
 
 Here is what each line means:
@@ -66,9 +69,11 @@ Here is what each line means:
 - **cells: 6015 scored, 1184 viable** — The region was divided into a grid. Of 6,015 cells, only 1,184 currently have climate conditions that can support coffee at all.
 - **score: mean=0.101** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
-- **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
+- **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
+- **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so.
+- **Yirgacheffe / Sidama: 0.320 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
 
-**Note (December 2026):** on real data this anchor currently scores 0.320 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: 15% of its cells clear 0.70. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). Since the coldest month was added, the coolest highland cells score lower too: 119 of the box's 432 cells have coldest-month nights below 10 °C, which Sys et al. rate moderately suitable for arabica. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** Sidama's box averages its highlands with the drier lowland around them: 15% of its cells clear 0.70. The crop map can't help here, because it has only national coffee statistics for Ethiopia. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). Since the coldest month was added, the coolest highland cells score lower too: 119 of the box's 432 cells have coldest-month nights below 10 °C, which Sys et al. rate moderately suitable for arabica. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
 
 ---
 
@@ -204,6 +209,9 @@ python scripts/ingest/download_cmip6_tasmin.py
 
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
+
+# Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
+python scripts/ingest/download_monfreda.py
 ```
 
 After downloading CMIP6 data, run the plugin data preparation script to derive files for the drought and heat stress plugins:
@@ -289,14 +297,18 @@ Groundshift — Describe phase
 - **divergence** — (climate suitability − satellite NDVI), normalized to the same 0–1 scale. Positive means the model predicts viability but satellites see weak vegetation — a potential emerging stress signal. Negative means satellites see strong vegetation the model underestimates — possible microclimate, variety adaptation, or a model gap to investigate.
 - **trend** — number of cells with declining and improving NDVI slope. `declining > improving` with a negative mean slope is an early stress signal that predates most model predictions.
 
-**Calibration anchor alerts** (illustrative numbers; on real data most anchors currently alert, see the note in Part 1):
+**Calibration anchors**, here for maize in Ethiopia, where the crop map has state-level census:
 
 ```
   calibration anchors:
-    [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
-    [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
-    [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
+    cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
+    [origin_center] Iowa — US Corn Belt: n/a (outside region)  (expected >= 0.70)
+    [production_reference] Ethiopia — Jimma / Wolega Highlands: 0.888  (expected >= 0.60)
+      weighted by 173.2 thousand ha of maize (census mostly state or province)
+    [stress_reference] Brazil — Nordeste Semi-Arid: n/a (outside region)  (stress reference — no floor)
 ```
+
+Jimma's whole box scores 0.54 and would alert. Weighted by where maize is actually harvested, it scores 0.89. Without the crop map (`python scripts/ingest/download_monfreda.py`), the `cells:` line says anchors were judged on the whole box.
 
 - `n/a (outside region)` — the anchor is not within the requested analysis region. Run a broader region to score it.
 - `*** ALERT ***` — score is below the role-based expected minimum. Record it. Investigate whether it reflects real climate change, data gap, or a modeling issue before raising an alarm to stakeholders.

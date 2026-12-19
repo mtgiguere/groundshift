@@ -2,6 +2,7 @@ crop_id: coffee
 name: Coffee (Arabica)
 scientific_name: Coffea arabica
 gaez_crop_code: COF  # GAEZ v5 'best type': the better of arabica and robusta
+monfreda_crop: coffee  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
 # Revised December 2026. Optimum bands come from the coffee literature; FAO
 # Ecocrop's arabica optimum (14-28 °C) is so broad that warming barely

@@ -1184,3 +1184,61 @@ class TestRunPrescribe:
         out = capsys.readouterr().out
         assert "Tea" in out
         assert "0.82" in out
+
+
+class TestAnchorCells:
+    """Anchors are judged where the crop is grown when the crop map is on disk."""
+
+    @staticmethod
+    def _write(path, value):
+        import rasterio
+        from rasterio.crs import CRS
+        from rasterio.transform import from_bounds
+
+        with rasterio.open(
+            path,
+            "w",
+            driver="GTiff",
+            height=12,
+            width=12,
+            count=1,
+            dtype="float32",
+            crs=CRS.from_epsg(4326),
+            transform=from_bounds(72.0, 27.0, 78.0, 33.0, 12, 12),
+        ) as dst:
+            dst.write(np.full((1, 12, 12), value, dtype="float32"))
+
+    @staticmethod
+    def _describe(capsys, crop_map_dir, crop="wheat"):
+        grid = xr.DataArray(
+            np.full((3, 3), 0.5),
+            dims=("y", "x"),
+            coords={"y": [32.0, 30.0, 28.0], "x": [73.0, 75.0, 77.0]},
+        )
+        result = DescribeResult(suitability=SuitabilityResult(score=grid, confidence=grid))
+        argv = ["run", "--crop", crop, "--region", "ethiopia", "--phase", "describe"]
+        argv += ["--water", "irrigated"]
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=result),
+            patch("groundshift.cli._MONFREDA_DIR", crop_map_dir),
+        ):
+            run_describe(build_arg_parser().parse_args(argv))
+        return capsys.readouterr().out
+
+    def test_with_the_crop_map_each_anchor_says_which_cells_it_stands_on(self, capsys, tmp_path):
+        self._write(tmp_path / "wheat_HarvestedAreaHectares.tif", 1000.0)
+        self._write(tmp_path / "wheat_DataQuality_HarvestedArea.tif", 1.0)
+        out = self._describe(capsys, tmp_path)
+        assert "    cells: where the crop is grown, from Monfreda et al. (2008)" in out
+        assert "Punjab — Pakistan / Northwest India: 0.500" in out
+        assert "      weighted by " in out and "thousand ha of wheat (census mostly county)" in out
+
+    def test_without_the_crop_map_anchors_are_judged_on_the_whole_box_and_it_says_how_to_fix(
+        self, capsys, tmp_path
+    ):
+        out = self._describe(capsys, tmp_path)
+        assert (
+            "    cells: whole box (crop map not downloaded: "
+            "python scripts/ingest/download_monfreda.py)"
+        ) in out
+        assert "Punjab — Pakistan / Northwest India: 0.500" in out

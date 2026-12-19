@@ -7,6 +7,11 @@ import numpy as np
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
+from groundshift.core.calibration.crop_area import (
+    CropArea,
+    CropAreaDataNotFoundError,
+    MonfredaSource,
+)
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
@@ -51,6 +56,7 @@ _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
+_MONFREDA_DIR = Path(__file__).parents[1] / "data" / "monfreda"
 
 _ERA5_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2024, 12, 31))
 
@@ -269,9 +275,13 @@ def run_describe(args: argparse.Namespace) -> None:
 
     anchors = load_anchors_from_profile(profile)
     if anchors:
-        anchor_scores = score_anchors(result.suitability, anchors, water_regime=args.water)
+        crop_area, cells = _crop_area(profile, result.suitability.score)
+        anchor_scores = score_anchors(
+            result.suitability, anchors, water_regime=args.water, crop_area=crop_area
+        )
         print()
         print("  calibration anchors:")
+        print(f"    cells: {cells}")
         for a in anchor_scores:
             if a.not_checked:
                 print(f"    [{a.anchor.role}] {a.anchor.name}: not judged ({a.not_checked})")
@@ -283,6 +293,29 @@ def run_describe(args: argparse.Namespace) -> None:
             else:
                 threshold_str = "  (stress reference — no floor)"
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
+            if a.basis:
+                print(f"      {a.basis}")
+
+
+def _crop_area(profile: dict, grid) -> tuple[CropArea | None, str]:
+    """The crop map on the score grid, and a line saying which cells anchors stand on."""
+    crop = profile.get("monfreda_crop")
+    if not crop:
+        return None, "whole box (the profile names no crop in the crop map)"
+    source = MonfredaSource(_MONFREDA_DIR)
+    try:
+        area = source.on_grid(crop, grid)
+    except CropAreaDataNotFoundError:
+        return (
+            None,
+            "whole box (crop map not downloaded: python scripts/ingest/download_monfreda.py)",
+        )
+    except ValueError as err:
+        return None, f"whole box ({err})"
+    return area, (
+        f"where the crop is grown, from {source.provenance()}; "
+        "the whole box where its census cannot place the crop"
+    )
 
 
 def future_source(gcms: list[str]) -> WorldClimFutureSource:

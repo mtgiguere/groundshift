@@ -125,6 +125,10 @@ python scripts/ingest/download_landsat.py --region ethiopia
 
 # FAO GAEZ v5 crop suitability (~10MB for all crops) — free, no account required (FAO public bucket)
 python scripts/ingest/download_gaez.py
+
+# Where crops are grown (Monfreda et al. 2008), so calibration anchors are judged on the crop's own cells
+# (~240MB download, ~60MB kept for the shipped crops); research, study or teaching use; never re-released
+python scripts/ingest/download_monfreda.py
 ```
 
 ### Run your first analysis
@@ -145,7 +149,9 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   score:   min=0.000  mean=0.101  max=1.000
 #
 #   calibration anchors:
+#     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
 #     [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
+#       whole box: the crop map has only national statistics for coffee here, so it cannot place the crop within the box
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 
@@ -340,6 +346,7 @@ Every output names the climate data that produced it: the `baseline:` line (Desc
 | Infrastructure locations | OpenStreetMap (Overpass API) | ODbL | ✓ Integrated |
 | Land tenure security | PRINDEX (Property Rights Index) | CC BY 4.0 | ✓ Integrated |
 | Crop suitability reference (benchmark only) | FAO GAEZ v5 (FAO & IIASA) | CC BY 4.0 | ✓ Integrated |
+| Where crops are grown (calibration anchors) | Monfreda, Ramankutty & Foley 2008 (EarthStat), via UC Davis | Research, study or teaching; no re-release without permission | ✓ Integrated |
 | Satellite imagery | Sentinel-2 (AWS Earth Search) | CC BY 4.0 | ✓ Integrated |
 | Historical NDVI trend | Landsat Collection 2 (AWS Earth Search) | Public domain | ✓ Integrated |
 | Soil properties | SoilGrids 250m (ISRIC) | CC BY 4.0 | Planned |

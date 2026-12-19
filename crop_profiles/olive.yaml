@@ -2,6 +2,7 @@ crop_id: olive
 name: Olive
 scientific_name: Olea europaea
 gaez_crop_code: OLV  # FAO GAEZ v5 reference layer
+monfreda_crop: olive  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
 climate_envelope:
   thresholds:

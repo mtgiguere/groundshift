@@ -175,7 +175,8 @@ groundshift/
 │   │
 │   ├── calibration/
 │   │   ├── anchor_loader.py             # ✓ load_anchors_from_profile(dict) → list[CalibrationAnchor]
-│   │   └── anchor_scorer.py             # ✓ score_anchors(result, anchors) → list[AnchorScore]
+│   │   ├── anchor_scorer.py             # ✓ score_anchors(result, anchors, crop_area=) → list[AnchorScore]
+│   │   └── crop_area.py                 # ✓ MonfredaSource, area_on_grid: anchors judged where the crop is grown
 │   │
 │   ├── regions/
 │   │   ├── __init__.py
@@ -500,6 +501,27 @@ When an `origin_center` or `production_reference` anchor scores below its expect
 That question is the most scientifically important one the platform can ask. A genuine decline in Ethiopia's suitability score is not a bug — it is one of the most significant findings the platform could produce. An anchor that never degrades in a warming world would be the real warning sign.
 
 `stress_reference` anchors (like Central America) work in reverse — consistently *high* scores there would trigger an alert, since the model should be detecting documented real-world stress.
+
+**Which cells an anchor is judged on.** An anchor's box is a rectangle around a growing region. Averaged whole, it also takes in mountains, desert and forest where the crop is not grown, so known-good places alerted for reasons that had nothing to do with the crop. For example, Mendoza's box takes in the Andes. Anchors are therefore judged where the crop is grown (`core/calibration/crop_area.py`). Each box cell is weighted by its harvested area in a crop map, put on the score grid: a coarser grid sums the map's cells, and a finer grid takes its share of the cell it sits in. Profiles name their crop in the map with `monfreda_crop`.
+
+The default map is Monfreda, Ramankutty & Foley (2008, *Global Biogeochem. Cycles* 22:GB1022): harvested area of 175 crops circa 2000 (census 1997–2003) on a 5′ grid, made by spreading census statistics over a cropland map. Its circa-2000 date sits close to the 1981–2000 baseline. It is chosen over SPAM 2010 (IFPRI, CC BY 4.0) because SPAM caps each crop's area at GAEZ v3.0's suitable area (Yu et al. 2020, *ESSD* 12:3545, Eq. 5). Weighting anchors by SPAM would partly grade the model against GAEZ's opinion. Monfreda's terms allow research, study and teaching, and forbid re-release without permission. Users download it themselves (`scripts/ingest/download_monfreda.py`, from the UC Davis copy over https), and it is never committed.
+
+Monfreda flags the census behind each cell: county, state, interpolated from census within 2°, or national. Where the area in a box comes mostly from national statistics (area-weighted quality below 0.5, the lowest subnational category), the map can only spread a country's total over its cropland. It cannot say where in the country the crop grows, so the anchor is judged on its whole box and says so. Without the map on disk, every anchor is judged on its whole box, and the output says how to get the map. The map does not split irrigated from rain-fed land, so an irrigated anchor is weighted by all of its crop's area.
+
+Measured on 1981–2000, each anchor on its own box (whole box → judged where grown):
+
+| Anchor | Census | Whole box → crop map |
+|---|---|---|
+| Mendoza (irrigated grape) | county | 0.53 → 0.79 |
+| Jimma (maize) | state | 0.54 → 0.89 |
+| Kericho (tea) | state | 0.65 → 0.68 |
+| Rajasthan (wheat, stress reference) | county | 0.27 → 0.42 |
+| Karacadağ (wheat) | state | 0.18 → 0.14 |
+| Bordeaux, Punjab, Iowa, Jaén, Guadalquivir, Nordeste | county | within 0.04 |
+| Sidama, Huila, Central America (coffee); Darjeeling, Assam (tea); all cacao; Levant (olive) | national | whole box, unchanged |
+| Sfax (olive) | county | 0.03 → 0.00 |
+
+Mendoza and Jimma now pass: their alerts came from the box, not the model. Sfax shows a gap in the map. Monfreda puts only 609 thousand ha of olives in all of Tunisia, and almost none between 34° and 35°N, where Sfax's dry-farmed groves are, probably because its cropland map does not count widely spaced trees on bare ground as cropland. Sfax alerts either way, because the rain-fed olive profile scores 200 mm of rain as the edge of viable.
 
 ---
 

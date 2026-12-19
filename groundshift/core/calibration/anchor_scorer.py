@@ -1,3 +1,10 @@
+import numpy as np
+
+from groundshift.core.calibration.crop_area import (
+    SUBNATIONAL_QUALITY,
+    CropArea,
+    census_label,
+)
 from groundshift.models.anchor_score import AnchorScore
 from groundshift.models.calibration_anchor import CalibrationAnchor
 from groundshift.models.suitability_result import SuitabilityResult
@@ -17,10 +24,36 @@ _NOT_CHECKED = {
 }
 
 
+def _judged_cells(score, confidence, area: CropArea, box) -> tuple[float, float, str]:
+    """Score and confidence weighted by harvested area, or the whole box and why."""
+    hectares = area.hectares.sel(x=box["x"], y=box["y"]).values
+    quality = area.quality.sel(x=box["x"], y=box["y"]).values
+    scored = np.isfinite(score) & (hectares > 0)
+    total = float(hectares[scored].sum())
+    whole = float(np.nanmean(score)), float(np.nanmean(confidence))
+    if total <= 0:
+        return (*whole, f"whole box: the crop map records no {area.crop} here")
+    census = float((hectares[scored] * quality[scored]).sum() / total)
+    if census < SUBNATIONAL_QUALITY:
+        return (
+            *whole,
+            f"whole box: the crop map has only national statistics for {area.crop} here, "
+            "so it cannot place the crop within the box",
+        )
+    w = hectares[scored]
+    return (
+        float((score[scored] * w).sum() / total),
+        float((confidence[scored] * w).sum() / total),
+        f"weighted by {total / 1000:.1f} thousand ha of {area.crop} "
+        f"(census mostly {census_label(census)})",
+    )
+
+
 def score_anchors(
     result: SuitabilityResult,
     anchors: list[CalibrationAnchor],
     water_regime: str = "rainfed",
+    crop_area: CropArea | None = None,
 ) -> list[AnchorScore]:
     """Clip the suitability surface to each anchor region and return mean scores.
 
@@ -30,6 +63,10 @@ def score_anchors(
 
     An anchor is judged only in runs of its own water regime: an irrigated
     production zone says nothing about rain-fed suitability, and the reverse.
+
+    With a crop map, an anchor is judged on the cells where its crop is grown,
+    weighted by harvested area, where the map's census can place the crop;
+    otherwise on the whole box, and the result says which and why.
     """
     scores = []
     for anchor in anchors:
@@ -46,6 +83,12 @@ def score_anchors(
 
         mean_score = float(clipped_score.mean(skipna=True))
         mean_conf = float(clipped_conf.mean(skipna=True))
+        basis = ""
+        if crop_area is not None and np.isfinite(clipped_score.values).any():
+            box = {"x": clipped_score.x, "y": clipped_score.y}
+            mean_score, mean_conf, basis = _judged_cells(
+                clipped_score.values, clipped_conf.values, crop_area, box
+            )
 
         expected_min = _EXPECTED_MIN[anchor.role]
         not_checked = ""
@@ -62,6 +105,7 @@ def score_anchors(
                 expected_min=expected_min,
                 alert_triggered=alert,
                 not_checked=not_checked,
+                basis=basis,
             )
         )
     return scores
