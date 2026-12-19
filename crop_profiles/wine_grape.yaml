@@ -2,36 +2,49 @@ crop_id: wine_grape
 name: Wine Grape
 scientific_name: Vitis vinifera
 
+# Revised December 2026. Temperature is Jones's growing-season temperature,
+# defined on WorldClim, in place of the annual mean; rainfall is FAO Ecocrop.
+# Altitude was dropped: it stood in for temperature, which is now scored directly.
 climate_envelope:
   thresholds:
-    mean_annual_temp_c:
-      viable_min: 10.0
-      optimal_min: 14.0
-      optimal_max: 20.0
-      viable_max: 25.0
+    growing_season_temp_c:
+      viable_min: 12.0
+      optimal_min: 13.0
+      optimal_max: 21.0
+      viable_max: 24.0
 
     annual_precipitation_mm:
-      viable_min: 300.0
-      optimal_min: 500.0
-      optimal_max: 800.0
-      viable_max: 1000.0
+      viable_min: 400.0
+      optimal_min: 700.0
+      optimal_max: 850.0
+      viable_max: 1200.0
 
-    altitude_m:
-      viable_min: 0.0
-      optimal_min: 50.0
-      optimal_max: 1200.0
-      viable_max: 1500.0
+threshold_sources:
+  growing_season_temp_c: >-
+    Jones, G.V. (2010) "Climate, grapes, and wine: structure and suitability in a
+    variable and changing climate", VIII International Terroir Congress (read
+    directly: https://ives-openscience.eu/wp-content/uploads/2023/03/Climate_Grape_Wine_Jones.pdf):
+    "the general bounds on climate suitability for viticulture are found between
+    12-22°C for the growing season" (Apr-Oct north, Oct-Apr south, from WorldClim);
+    "high quality wine production is more realistically limited to 13-21°C";
+    above 21 °C "mostly limited to fortified wines, table grapes and raisons (up to
+    24°C)". Optimum 13-21, viable 12 to 24. Growing-season temperature is the mean of
+    (Tmax+Tmin)/2 over those months (Jones, Duff & Hall, Table 1, "Updated analysis
+    of climate-viticulture structure and suitability in the western United States").
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Vitis vinifera (id 2160, read directly): rainfall optimal 700-850,
+    absolute 400-1200 mm a year. Like every Groundshift profile this is rain-fed:
+    irrigation is not modelled, so irrigated regions such as Mendoza (about 300 mm)
+    score 0 on rainfall although they grow grapes.
 
-# No source was recorded for these thresholds. They are scored, and every
-# output says they are uncited (see USAGE.md, "Caveats").
-uncited:
-  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+not_scored:
+  winter cold: >-
+    Ecocrop gives -20 °C as the killing temperature during rest, but monthly mean
+    minimums cannot show single cold nights, so winter kill is not scored.
 
 frost_threshold_c: -2.0
-precip_viable_min_mm: 300.0
-precip_optimal_min_mm: 500.0
+precip_viable_min_mm: 400.0
+precip_optimal_min_mm: 700.0
 heat_max_threshold_c: 35.0
 
 calibration_anchors:
