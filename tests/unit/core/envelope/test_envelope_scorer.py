@@ -74,3 +74,25 @@ def test_envelope_scorer_on_dataarray_applies_liebig_min_element_wise():
     assert float(result[0, 1]) == pytest.approx(0.0)
     assert float(result[1, 0]) == pytest.approx(0.0)
     assert float(result[1, 1]) == pytest.approx(0.5)
+
+
+def _grid(values, xs, ys):
+    return xr.DataArray(np.array(values, dtype=float), dims=("y", "x"), coords={"y": ys, "x": xs})
+
+
+def test_variables_on_different_grids_are_refused_not_silently_intersected():
+    # Plain xarray arithmetic keeps only the coordinates both grids share, so
+    # a 4 km layer against a 10′ layer would score an empty or patchy region
+    # without any error.
+    scorer = EnvelopeScorer({"temp": _TEMP, "rain": _RAIN})
+    temp = _grid([[21.0, 21.0]], xs=[0.0, 1.0], ys=[0.0])
+    rain = _grid([[2000.0, 2000.0]], xs=[0.5, 1.5], ys=[0.0])
+    with pytest.raises(ValueError, match="same grid"):
+        scorer.score({"temp": temp, "rain": rain})
+
+
+def test_variables_on_the_same_grid_score_cell_by_cell():
+    scorer = EnvelopeScorer({"temp": _TEMP, "rain": _RAIN})
+    temp = _grid([[21.0, 5.0]], xs=[0.0, 1.0], ys=[0.0])
+    rain = _grid([[2000.0, 2000.0]], xs=[0.0, 1.0], ys=[0.0])
+    np.testing.assert_array_equal(scorer.score({"temp": temp, "rain": rain}).values, [[1.0, 0.0]])
