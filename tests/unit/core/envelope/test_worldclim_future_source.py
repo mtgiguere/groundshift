@@ -345,3 +345,11 @@ def test_a_crop_calculator_runs_per_model_before_models_are_averaged(dirs):
     warmest = Calculator(lambda c: c.tmax.max("month"), "warmest month, for the test")
     source = _make_source(*dirs, gcms=["MRI-ESM2-0", "UKESM1-0-LL"])
     assert float(source.compute(warmest, REGION, _time_range()).mean()) == pytest.approx(30.0)
+
+
+def test_provenance_for_leaves_out_definitions_of_variables_not_scored(dirs):
+    source = _source_with_calculators(dirs, ["MRI-ESM2-0"])
+    assert source.provenance_for(["mean_annual_temp_c"]) == (
+        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0"
+    )
+    assert source.provenance_for(["dry_months"]) == source.provenance()

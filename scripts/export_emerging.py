@@ -16,6 +16,7 @@ from pathlib import Path
 from groundshift.cli import baseline_source, future_source
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
+from groundshift.core.envelope.climate_envelope import scored_variables
 from groundshift.core.envelope.worldclim_future_source import (
     DATASET,
     DEFAULT_GCMS,
@@ -108,7 +109,7 @@ def export_emerging(
         region_id,
         opportunity,
         gcms=gcms,
-        baseline=baseline.provenance(),
+        baseline=baseline.provenance_for(scored_variables(profile)),
         caveats=profile_caveats(profile, load_calculators()),
     )
     results_dir.mkdir(parents=True, exist_ok=True)

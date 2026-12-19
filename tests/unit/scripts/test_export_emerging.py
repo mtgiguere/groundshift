@@ -228,7 +228,11 @@ def test_export_uses_the_clis_default_baseline_and_calculators(tmp_path):
     time_range = describe_cls.return_value.run.call_args.args[2]
     assert f"{time_range.start.year}-{time_range.end.year}" == DEFAULT_BASELINE
     data = json.loads((tmp_path / "coffee_ethiopia.json").read_text())
-    assert data["baseline"] == source.provenance()
+    # Only the definitions of what coffee scores (no altitude, no growing season).
+    assert data["baseline"].startswith(f"{source.provenance().split(';')[0]};")
+    assert "; dry_months:" in data["baseline"]
+    assert "altitude" not in data["baseline"]
+    assert "growing_season_temp_c" not in data["baseline"]
 
 
 def test_result_carries_the_profiles_caveats():
