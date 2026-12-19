@@ -428,6 +428,18 @@ threshold_sources:
 
 Revised profiles are checked against their calibration anchors and the FAO GAEZ v5 comparison (`--gaez`) before and after the change.
 
+**When nobody has published a number.** A threshold without a source is allowed, but it must say so: list it under `uncited` with the reason instead of `threshold_sources`. A limit the crop is known to have but that the profile does not score goes under `not_scored`, with the reason. Both are printed with every result.
+
+```yaml
+uncited:
+  altitude_m: "unrevised profile: written in the first version with no recorded source"
+not_scored:
+  dry season: >-
+    no published viable maximum found that fits where cacao grows ...
+```
+
+The loader refuses a profile it cannot trust: a threshold with neither a citation nor an `uncited` reason (or both), an empty reason, thresholds out of order (viable_min <= optimal_min <= optimal_max <= viable_max), an optimum count of months outside 0–12, Fahrenheit, or negative rainfall. Values that are possible but unusual run with a caveat: an optimum outside the range the variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N). The rule is: refuse what can't be true, flag what might not be. Requiring every number would push people to invent plausible ones, which is worse than an honest blank.
+
 ### Calibration anchors
 
 Calibration anchors are permanent reference zones that the pipeline scores on every run

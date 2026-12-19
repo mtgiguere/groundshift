@@ -19,6 +19,13 @@ DEFAULT_SETTINGS_PATH = Path(__file__).parents[3] / "climate_variables.yaml"
 _ET0_METHODS = {
     "hargreaves": "ET0 by Hargreaves (FAO-56 Eq. 52)",
 }
+_ET0_CAVEATS = {
+    "hargreaves": (
+        "evaporation estimated from temperature only (Hargreaves), which FAO-56 says "
+        "tends to run high in humid climates and low in windy ones, so dry months "
+        "may be overcounted in humid places"
+    ),
+}
 
 
 def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator]:
@@ -52,6 +59,7 @@ def _dry_months(options: dict, path: Path) -> Calculator:
         partial(dry_months, fraction=fraction),
         f"months with {threshold}; {_ET0_METHODS[et0]}, "
         "extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)",
+        _ET0_CAVEATS[et0],
     )
 
 

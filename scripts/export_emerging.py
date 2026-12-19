@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 
 from groundshift.cli import baseline_source, future_source
+from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.worldclim_future_source import (
     DATASET,
     DEFAULT_GCMS,
@@ -44,12 +46,15 @@ def _build_result_data(
     *,
     gcms: list[str],
     baseline: str,
+    caveats: list[str] | None = None,
 ) -> dict:
     return {
         "crop_id": crop_id,
         "region": region_id,
         # Provenance: the current climate that change is measured from.
         "baseline": baseline,
+        # What might not be true about these zones (uncited limits, limits not scored).
+        "caveats": list(caveats or []),
         # Provenance: the climate data and models behind these zones.
         "climate": {"dataset": DATASET, "models": list(gcms)},
         "zones": [
@@ -96,7 +101,12 @@ def export_emerging(
     opportunity = GainZoneDetector().detect(describe_result, prescribe_result)
 
     data = _build_result_data(
-        crop_id, region_id, opportunity, gcms=gcms, baseline=baseline.provenance()
+        crop_id,
+        region_id,
+        opportunity,
+        gcms=gcms,
+        baseline=baseline.provenance(),
+        caveats=profile_caveats(profile, load_calculators()),
     )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)

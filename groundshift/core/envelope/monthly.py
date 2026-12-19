@@ -57,10 +57,12 @@ class MonthlyClimateProvider(ABC):
 
 @dataclass(frozen=True)
 class Calculator:
-    """One climate variable: how it is computed, and that definition in words."""
+    """One climate variable: how it is computed, that definition in words, and
+    any known weakness of the method, printed with results that score it."""
 
     compute: Callable[[MonthlyClimate], xr.DataArray]
     definition: str
+    caveat: str = ""
 
 
 def _warmest_quarter(climate: MonthlyClimate) -> xr.DataArray:
