@@ -33,6 +33,13 @@ _G = 9.80665  # m/s² — standard gravity for geopotential conversion
 # ---------------------------------------------------------------------------
 
 
+def _stamp_period(da: xr.DataArray, year_start: int, year_end: int) -> xr.DataArray:
+    # ERA5Source reports this period with every output (its provenance), so
+    # the files must say which years they average.
+    da.attrs["groundshift_period"] = f"{year_start}-{year_end}"
+    return da
+
+
 def _temp_cds_request(year_start: int, year_end: int) -> dict:
     return {
         "product_type": "monthly_averaged_reanalysis",
@@ -123,7 +130,9 @@ def download_era5(
     )
     ds_temp = xr.open_dataset(temp_raw)
     mean_temp = _kelvin_to_celsius(ds_temp["t2m"].mean(dim="time"))
-    mean_temp.to_netcdf(dest_dir / "era5_mean_annual_temp_c.nc")
+    _stamp_period(mean_temp, year_start, year_end).to_netcdf(
+        dest_dir / "era5_mean_annual_temp_c.nc"
+    )
     print(f"  -> {dest_dir / 'era5_mean_annual_temp_c.nc'}")
 
     # --- Precipitation ---
@@ -136,7 +145,9 @@ def download_era5(
     )
     ds_precip = xr.open_dataset(precip_raw)
     annual_precip = _precip_to_mm_per_year(ds_precip["tp"].mean(dim="time"))
-    annual_precip.to_netcdf(dest_dir / "era5_annual_precipitation_mm.nc")
+    _stamp_period(annual_precip, year_start, year_end).to_netcdf(
+        dest_dir / "era5_annual_precipitation_mm.nc"
+    )
     print(f"  -> {dest_dir / 'era5_annual_precipitation_mm.nc'}")
 
     # --- Elevation from geopotential (static field, no year range needed) ---

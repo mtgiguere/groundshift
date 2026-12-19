@@ -28,6 +28,9 @@ class WorldClimSource(ClimateDataSource):
         self._base_dir = Path(base_dir)
         self._resolution = resolution
 
+    def provenance(self) -> str:
+        return f"WorldClim 2.1 baseline climate, 1970-2000 average ({self._resolution})"
+
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable not in _VARIABLE_MAP:
             raise UnsupportedVariableError(

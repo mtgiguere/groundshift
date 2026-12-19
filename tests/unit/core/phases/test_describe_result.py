@@ -39,6 +39,9 @@ _CLIMATE_VALUES = {"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0
 
 
 class _ConstantClimateSource(ClimateDataSource):
+    def provenance(self) -> str:
+        return "synthetic test climate"
+
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         return xr.DataArray(np.full((4, 4), _CLIMATE_VALUES[variable]))
 

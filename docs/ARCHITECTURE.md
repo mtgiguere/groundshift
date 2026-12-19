@@ -95,7 +95,7 @@ groundshift/
 │   │   │   ├── climate_source.py        # ✓ ClimateDataSource ABC — fetch(variable, region, time_range)
 │   │   │   ├── climate_envelope.py      # ✓ compute_envelope(profile, source, region, time_range) → DataArray
 │   │   │   ├── worldclim_source.py      # ✓ WorldClimSource — file-backed ClimateDataSource, 1970-2000 baseline
-│   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, 2015-present
+│   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
 │   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource — WorldClim CMIP6 downscaled, user-chosen models averaged
 │   │   │   └── soil_matcher.py          # SoilGrids integration — planned
 │   │   ├── phases/
@@ -667,7 +667,7 @@ result        = scorer.run(envelope, region, time_range, profile)
 
 ### ClimateDataSource
 
-`ClimateDataSource` is an ABC that abstracts where climate variable grids come from. Any concrete implementation provides one method:
+`ClimateDataSource` is an ABC that abstracts where climate variable grids come from. Any concrete implementation provides two methods:
 
 ```python
 class ClimateDataSource(ABC):
@@ -679,14 +679,20 @@ class ClimateDataSource(ABC):
         time_range: TimeRange,
     ) -> xr.DataArray:
         """Return a DataArray of values for the named variable over the region."""
+
+    @abstractmethod
+    def provenance(self) -> str:
+        """Name the dataset and period (or models) behind every value fetched."""
 ```
+
+`provenance()` is required, not optional: a source that cannot say where its numbers come from cannot be used. Outputs print it (see Provenance).
 
 Implementations:
 
 | Implementation | Data | Phase | Status |
 |---|---|---|---|
 | `WorldClimSource` | Historical baseline climatology (1970–2000) | Describe | ✓ Complete |
-| `ERA5Source` | Recent observed climate (2015–present) | Describe | ✓ Complete |
+| `ERA5Source` | Recent observed climate; period chosen at download (2015–2024 by default) and recorded in the files | Describe | ✓ Complete |
 | `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled projections (SSP, 20-year period, chosen models averaged) | Predict, Prescribe | ✓ Complete |
 
 Each implementation clips to the requested `BoundingBox` and returns a DataArray with `y`/`x` dims. The pipeline is indifferent to which source is used — swap `WorldClimSource` for `WorldClimFutureSource` and the same `compute_envelope` call produces a projected suitability surface instead of a current one.
@@ -715,7 +721,13 @@ Plugins that assume a profile shape must check it in `validate_config` and opt o
 
 ### Provenance
 
-Every output that reports a result names the data and models that produced it: the CLI prints a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
+Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 baseline climate, 1970-2000 average (10m)") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
+
+Periods come from the data, never from assumptions: ERA5's averaging period is chosen at download, so `download_era5.py` records it in the files and `ERA5Source` reads it back (or says "period not recorded").
+
+**Units.** The engine works on any numbers, whatever their source, provided their units are unambiguous. Threshold variable names end in their unit (`_c` degrees Celsius, `_mm`, `_m`), and the profile loader refuses any other name, any temperature above 60 (almost certainly Fahrenheit) and negative rainfall. The temperature check is a backstop only: a cold crop's limits written in Fahrenheit below 60 cannot be told apart from Celsius, so the name's unit is what counts.
+
+**Defaults.** Users can choose models, sources and profiles; defaults follow a stated rule rather than "newest" or "most alarming": standard, openly published sources used by bodies such as FAO (Ecocrop, WorldClim, the GAEZ v5 climate models), overridden only by a quotable crop-specific source. A source's age is recorded in its citation, not used as a verdict.
 
 ---
 

@@ -267,3 +267,15 @@ def test_warmest_month_max_temperature_is_bioclim_band_5(dirs):
         "warmest_month_max_temp_c", REGION, _time_range()
     )
     assert float(result.mean()) == pytest.approx(33.7)
+
+
+def test_provenance_names_one_model(dirs):
+    assert _make_source(*dirs, gcms=["MRI-ESM2-0"]).provenance() == (
+        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0"
+    )
+
+
+def test_provenance_names_every_model_averaged(dirs):
+    assert _make_source(*dirs, gcms=["MRI-ESM2-0", "MIROC6"]).provenance() == (
+        "WorldClim 2.1 CMIP6 downscaled projections, mean of 2 models: MRI-ESM2-0, MIROC6"
+    )

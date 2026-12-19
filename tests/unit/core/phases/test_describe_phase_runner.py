@@ -37,6 +37,9 @@ _PROFILE = {
 
 
 class _ConstantSource(ClimateDataSource):
+    def provenance(self) -> str:
+        return "synthetic test climate"
+
     def __init__(self, values: dict[str, float]) -> None:
         self._values = values
 
@@ -199,6 +202,9 @@ _GRID = {"y": [9.5, 8.5, 7.5, 6.5], "x": [35.5, 36.5, 37.5, 38.5]}
 
 class _GriddedSource(ClimateDataSource):
     """Constant climate on a real lon/lat grid, so the GAEZ comparison can align by position."""
+
+    def provenance(self) -> str:
+        return "synthetic test climate"
 
     def __init__(self, values: dict[str, float]) -> None:
         self._values = values

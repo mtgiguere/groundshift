@@ -39,6 +39,9 @@ class _ConstantSource(ClimateDataSource):
     def __init__(self, values: dict[str, float]) -> None:
         self._values = values
 
+    def provenance(self) -> str:
+        return "synthetic test climate"
+
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         return xr.DataArray(np.full((4, 4), self._values[variable]))
 
