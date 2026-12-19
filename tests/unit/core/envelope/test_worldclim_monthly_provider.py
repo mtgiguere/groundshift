@@ -70,3 +70,40 @@ def test_provenance_names_dataset_period_and_resolution(tmp_path):
     assert _provider(tmp_path).provenance() == (
         "WorldClim 2.1 monthly climate normals, 1970-2000 average (10m)"
     )
+
+
+# --- A recent baseline built by download_worldclim_historical.py
+
+
+def _historical(base_dir: Path, period: str = "1981-2000"):
+    from groundshift.core.envelope.worldclim_monthly_provider import (
+        WorldClimHistoricalProvider,
+    )
+
+    return WorldClimHistoricalProvider(base_dir, period)
+
+
+def test_historical_reads_the_period_subdirectory(normals_dir, tmp_path):
+    period_dir = tmp_path / "1981-2000"
+    period_dir.mkdir()
+    for f in normals_dir.glob("wc2.1_*.tif"):
+        (period_dir / f.name).write_bytes(f.read_bytes())
+    climate = _historical(tmp_path).monthly(REGION)
+    assert float(climate.tmax.isel(month=0).mean()) == pytest.approx(21.0)
+
+
+def test_historical_names_dataset_and_period(tmp_path):
+    assert _historical(tmp_path, "2001-2020").provenance() == (
+        "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 2001-2020 average (10m)"
+    )
+
+
+def test_historical_missing_period_names_the_script_and_period(tmp_path):
+    expected = "download_worldclim_historical.py --period 2001-2020"
+    with pytest.raises(FileNotFoundError, match=expected):
+        _historical(tmp_path, "2001-2020").monthly(REGION)
+
+
+def test_historical_refuses_a_malformed_period(tmp_path):
+    with pytest.raises(ValueError, match="1960-2021"):
+        _historical(tmp_path, "1950-1980")

@@ -12,6 +12,10 @@ Requires the WorldClim baseline and one CMIP6 projection file on disk:
     python scripts/ingest/download_worldclim.py
     python scripts/ingest/download_worldclim_future.py \
         --gcm MRI-ESM2-0 --scenario ssp585 --horizon 2060
+Each profile also runs on the 1981-2000 baseline averaged from WorldClim's
+historical monthly weather, whose climate and elevation layers must line up
+with each other and with the projections:
+    python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 Skipped automatically when they are missing.
 """
 
@@ -21,8 +25,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
-from groundshift.core.envelope.worldclim_source import WorldClimSource
+from groundshift.core.envelope.worldclim_monthly_provider import WorldClimHistoricalProvider
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource, WorldClimSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
@@ -40,6 +46,8 @@ _PROFILES = sorted((_ROOT / "crop_profiles").glob("*.yaml"))
 # handling under test are the same for all of them.
 _GCM, _SCENARIO, _HORIZON = "MRI-ESM2-0", "ssp585", 2060
 _BASELINE_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
+_HISTORICAL_PERIOD = "1981-2000"
+_BASELINES = ["worldclim_normals", "historical_1981_2000"]
 
 # Ethiopian highlands and surrounding lowland: a mix of suitable and
 # unsuitable land for most crops, so scores vary.
@@ -55,11 +63,27 @@ def _skip_if_no_data() -> None:
         )
 
 
-@pytest.fixture(scope="module", params=_PROFILES, ids=lambda p: p.stem)
+def _baseline(kind: str):
+    if kind == "worldclim_normals":
+        return WorldClimSource(_BASELINE_DIR)
+    if not (_BASELINE_DIR / _HISTORICAL_PERIOD / "wc2.1_10m_prec_12.tif").exists():
+        pytest.skip(f"{_HISTORICAL_PERIOD} baseline not built — see this module's docstring")
+    return MonthlyClimateSource(
+        WorldClimHistoricalProvider(_BASELINE_DIR, _HISTORICAL_PERIOD),
+        static=WorldClimElevationSource(_BASELINE_DIR),
+    )
+
+
+@pytest.fixture(
+    scope="module",
+    params=[(p, b) for p in _PROFILES for b in _BASELINES],
+    ids=lambda param: f"{param[0].stem}-{param[1]}",
+)
 def phases(request):
     _skip_if_no_data()
-    profile = load_profile_from_yaml(request.param)
-    baseline = WorldClimSource(_BASELINE_DIR)
+    profile_path, baseline_kind = request.param
+    profile = load_profile_from_yaml(profile_path)
+    baseline = _baseline(baseline_kind)
     future = WorldClimFutureSource(_FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM])
     registry = PluginRegistry()
     described = DescribePhaseRunner(baseline, registry).run(profile, _REGION, _BASELINE_RANGE)

@@ -94,10 +94,10 @@ groundshift/
 │   │   │   ├── yaml_loader.py           # ✓ load_profile_from_yaml(Path) → dict — I/O boundary
 │   │   │   ├── climate_source.py        # ✓ ClimateDataSource ABC — fetch(variable, region, time_range)
 │   │   │   ├── climate_envelope.py      # ✓ compute_envelope(profile, source, region, time_range) → DataArray
-│   │   │   ├── worldclim_source.py      # ✓ WorldClimSource — file-backed ClimateDataSource, 1970-2000 baseline
+│   │   │   ├── worldclim_source.py      # ✓ WorldClimSource (1970-2000 published normals) + WorldClimElevationSource
 │   │   │   ├── monthly.py               # ✓ MonthlyClimate, MonthlyClimateProvider ABC, BIOCLIM calculators
 │   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
-│   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider — 1970-2000 monthly normals
+│   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider (1970-2000) + WorldClimHistoricalProvider (any period 1960-2021)
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
 │   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource — WorldClim CMIP6 downscaled, user-chosen models averaged
 │   │   │   └── soil_matcher.py          # SoilGrids integration — planned
@@ -204,7 +204,7 @@ groundshift/
 │   │   ├── regions/                     # ✓ test_resolver.py
 │   │   ├── api/                         # ✓ test_crops, test_regions, test_emerging, test_runs, test_packages, test_transitions, test_plugins
 │   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_cmip6, test_download_landsat, test_download_cmip6_tasmin, test_prepare_plugin_data, test_mutation_audit
-│   │   └── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --imagery
+│   │   └── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
 │   ├── integration/
 │   │   └── test_describe_phase_smoke.py # ✓ WorldClim + ERA5 + Sentinel-2 + Landsat smoke tests (skip if data absent)
 │   └── fixtures/                        # synthetic datasets — not yet written
@@ -232,7 +232,8 @@ groundshift/
 │   ├── mutation_audit.py                # ✓ random-sample operator-flip mutation tester (47 candidates, 11 target files)
 │   └── ingest/                          # One-time and scheduled ingestion
 │       ├── __init__.py
-│       ├── download_worldclim.py        # ✓ downloads WorldClim v2.1 base data to data/worldclim/10m/
+│       ├── download_worldclim.py        # ✓ downloads WorldClim v2.1 normals (bioclim + monthly) and elevation to data/worldclim/10m/
+│       ├── download_worldclim_historical.py # ✓ averages WorldClim historical monthly weather over a period (default 1981-2000) to data/worldclim/10m/<period>/
 │       ├── download_era5.py             # ✓ downloads ERA5 reanalysis to data/era5/ (requires cdsapi)
 │       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
 │       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled bioclim projections (free)
@@ -694,7 +695,8 @@ Implementations:
 
 | Implementation | Data | Phase | Status |
 |---|---|---|---|
-| `WorldClimSource` | Historical baseline climatology (1970–2000) | Describe | ✓ Complete |
+| `WorldClimSource` | WorldClim's published normals (1970–2000), `--baseline 1970-2000` | Describe, Prescribe | ✓ Complete |
+| `MonthlyClimateSource` + `WorldClimHistoricalProvider` | Any period within 1960–2021, averaged from WorldClim's historical monthly weather; default 1981–2000 | Describe, Prescribe | ✓ Complete |
 | `ERA5Source` | Recent observed climate; period chosen at download (2015–2024 by default) and recorded in the files | Describe | ✓ Complete |
 | `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled projections (SSP, 20-year period, chosen models averaged) | Predict, Prescribe | ✓ Complete |
 
@@ -716,13 +718,15 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 
 Some variables a crop needs, such as dry-season length or growing-season temperature, are not published ready-made, and users should be able to choose the period and dataset (for example a 1991–2020 baseline, or an organisation's own data). Both come from monthly climate:
 
-- A **provider** (`MonthlyClimateProvider`) supplies 12 months of minimum and maximum temperature and precipitation for one dataset and period, and names them in `provenance()`. `WorldClimNormalsProvider` reads WorldClim 2.1's 1970–2000 monthly normals.
+- A **provider** (`MonthlyClimateProvider`) supplies 12 months of minimum and maximum temperature and precipitation for one dataset and period, and names them in `provenance()`. `WorldClimNormalsProvider` reads WorldClim 2.1's 1970–2000 monthly normals; `WorldClimHistoricalProvider` reads any period within 1960–2021, averaged by `download_worldclim_historical.py` from WorldClim's historical monthly weather (CRU-TS 4.06 downscaled onto the same grid).
 - **Calculators** (`BIOCLIM` in `core/envelope/monthly.py`) turn the 12 months into the variables profiles score, each with its definition in words.
-- `MonthlyClimateSource` joins a provider and the calculators into an ordinary `ClimateDataSource`, so the envelope, plugins and phases do not change when either is swapped.
+- `MonthlyClimateSource` joins a provider and the calculators into an ordinary `ClimateDataSource`, so the envelope, plugins and phases do not change when either is swapped. Altitude does not depend on the period and comes from `WorldClimElevationSource`; only variables listed as static may come from there, so a 1970–2000 value can never stand in for another period's.
 
 The calculators reproduce WorldClim's published bio 1, 5, 10 and 12 exactly, checked on every 10′ land cell and kept as a real-data integration test. Two details matter: mean temperature is the mean of (tmin + tmax) / 2, not WorldClim's separately published monthly average, and quarters wrap around the year (December–January–February is a quarter); without the wrap the warmest quarter is off by up to 8 °C.
 
-Planned (agreed December 2026, following FAO GAEZ v5 where we had no better basis): recent baselines for GAEZ's periods 1981–2000 (default) and 2001–2020 from WorldClim's historical monthly data; monthly CMIP6 projections; FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
+**Baseline period.** "Current" defaults to 1981–2000, FAO GAEZ v5's historical period (where we had no better basis, we follow FAO's choice); `--baseline START-END` picks another. Averaged over 1970–2000, the historical monthly data matches WorldClim's published normals closely: for monthly maximum temperature, 90% of land cells agree within about 0.1 °C (mean difference −0.002 °C); in July, 0.09% of cells differ by more than 1 °C, and the worst cells, on coasts, by up to 15 °C. In Ethiopia, 1981–2000 mean annual temperature is 0.04 °C above 1970–2000 on average, and 2001–2020 is 0.5 °C above 1981–2000.
+
+Planned (agreed December 2026): monthly CMIP6 projections; FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
 
 ### Climate variables and growing seasons
 
@@ -736,7 +740,7 @@ Plugins that assume a profile shape must check it in `validate_config` and opt o
 
 ### Provenance
 
-Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 baseline climate, 1970-2000 average (10m)") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
+Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); …") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
 
 Periods come from the data, never from assumptions: ERA5's averaging period is chosen at download, so `download_era5.py` records it in the files and `ERA5Source` reads it back (or says "period not recorded").
 
@@ -818,7 +822,7 @@ def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> Gae
 
 **Statistics.** `GaezComparisonResult` holds the signed surface (Groundshift − GAEZ) and, over cells where both have a value, the Pearson r, mean difference, and mean absolute difference. The indices measure different things (climate-envelope fit vs. share of attainable yield), so r — whether they rank places the same way — is the main agreement measure.
 
-**Known differences to keep in mind.** Baseline periods differ (WorldClim 1970–2000 vs. GAEZ 1981–2000). GAEZ's coffee layer is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica.
+**Known differences to keep in mind.** By default both describe 1981–2000, but from different data (WorldClim's CRU-based monthly weather vs. GAEZ's AgERA5); with another `--baseline`, part of any difference is climate change between the periods. GAEZ's coffee layer is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica.
 
 **Invariant if GAEZ ever feeds the score.** The design keeps a GAEZ scoring plugin cheap to add: a thin `GroundshiftPlugin` whose `fetch_data` wraps `GaezSource.fetch`. If that is ever built, the score passed to `compare_with_gaez` must be computed *without* that plugin, or the comparison partly measures GAEZ against itself. The guard belongs in the same change that adds the plugin.
 
@@ -1064,7 +1068,7 @@ GROUNDSHIFT_API_PORT=8000
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --imagery --gaez`. | ✓ Functional |
+| Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --baseline --imagery --gaez`. | ✓ Functional |
 | Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections provisional until crop profiles move to growing-season variables. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Infrastructure and tenure context delivered via `CooperativeInfraPlugin` and `LandTenurePlugin`. | ✓ Functional |
 | API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |

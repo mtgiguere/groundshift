@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
+from groundshift.core.envelope.climate_source import UnsupportedVariableError
 from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate
 
 
@@ -136,4 +137,49 @@ def test_provenance_names_the_data_and_how_variables_were_computed():
     assert _source(_FakeProvider(SOUTHERN)).provenance() == (
         "Fake monthly climate, 1981-2000 average; "
         "variables computed with WorldClim's bioclim definitions"
+    )
+
+
+# --- Static variables (elevation) do not depend on the period
+
+
+class _FakeStatic:
+    def __init__(self) -> None:
+        self.requested: list[str] = []
+
+    def fetch(self, variable, region, time_range):
+        self.requested.append(variable)
+        return xr.DataArray(np.full((1, 1), 1800.0), dims=("y", "x"))
+
+    def provenance(self) -> str:
+        return "WorldClim 2.1 elevation"
+
+
+def _source_with_static(static):
+    from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+
+    return MonthlyClimateSource(_FakeProvider(SOUTHERN), static=static)
+
+
+def test_altitude_comes_from_the_static_source():
+    result = _source_with_static(_FakeStatic()).fetch("altitude_m", _region(), _time_range())
+    assert float(result.squeeze()) == pytest.approx(1800.0)
+
+
+def test_climate_variables_never_fall_back_to_the_static_source():
+    # A static source could serve 1970-2000 temperatures; mixing them into a
+    # 1981-2000 baseline would be silent and wrong.
+    static = _FakeStatic()
+    source = _source_with_static(static)
+    with pytest.raises(UnsupportedVariableError):
+        source.fetch("coldest_month_min_temp_c", _region(), _time_range())
+    source.fetch("mean_annual_temp_c", _region(), _time_range())
+    assert static.requested == []
+
+
+def test_provenance_names_the_static_source_when_there_is_one():
+    assert (
+        _source_with_static(_FakeStatic())
+        .provenance()
+        .endswith("; altitude from WorldClim 2.1 elevation")
     )

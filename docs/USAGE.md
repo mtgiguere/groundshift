@@ -48,9 +48,9 @@ Your technical partner will run Groundshift and share output that looks somethin
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
-  cells:   6017 scored, 2003 viable (score > 0)
-  score:   min=0.000  mean=0.193  max=1.000
+  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+  cells:   6015 scored, 1968 viable (score > 0)
+  score:   min=0.000  mean=0.188  max=1.000
 
   calibration anchors:
     [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
@@ -59,13 +59,13 @@ Groundshift — Describe phase
 
 Here is what each line means:
 
-- **baseline** — The climate data behind every number below. WorldClim's baseline is the 1970–2000 average, so "current" here means that period; today is already warmer. If someone shows you results without this line, ask for it.
-- **cells: 6017 scored, 2003 viable** — The region was divided into a grid. Of 6,017 cells, only 2,003 currently have climate conditions that can support coffee at all.
-- **score: mean=0.193** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
+- **baseline** — The climate data behind every number below, and the years it averages. By default "current" means 1981–2000, the same period FAO's GAEZ uses, so the two can be compared; today is already warmer. Your technical partner can choose a more recent period (for example 2001–2020). If someone shows you results without this line, ask for it.
+- **cells: 6015 scored, 1968 viable** — The region was divided into a grid. Of 6,015 cells, only 1,968 currently have climate conditions that can support coffee at all.
+- **score: mean=0.188** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
 
-**Note (December 2026):** on real data this anchor currently scores 0.484 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a third of its cells clear 0.70. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** on real data this anchor currently scores 0.480 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a third of its cells clear 0.70. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
 
 ---
 
@@ -167,8 +167,12 @@ pip install -e ".[dev]"
 You need at least **WorldClim** data to run the Describe phase. Everything else is optional and adds additional outputs.
 
 ```bash
-# WorldClim v2.1 — 1970–2000 baseline (~300 MB, free, no account required)
+# WorldClim v2.1 — 1970–2000 climate normals and elevation (~300 MB, free, no account required)
 python scripts/ingest/download_worldclim.py
+
+# The default baseline period, 1981–2000 (FAO GAEZ v5's historical period),
+# averaged from WorldClim's historical monthly weather (~1.2 GB download, ~75 MB kept)
+python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 ```
 
 Optional additions:
@@ -217,7 +221,13 @@ The Describe phase answers: **what is the current situation?**
 groundshift run --crop coffee --region ethiopia --phase describe
 ```
 
-Add `--source era5` to use ERA5 reanalysis (2015–present) instead of the WorldClim baseline:
+"Current" climate is the 1981–2000 average by default, the historical period FAO's GAEZ v5 uses. Choose another period with `--baseline START-END`, anywhere within 1960–2021. `1970-2000` uses WorldClim's published normals; any other period must first be built with `download_worldclim_historical.py --period START-END`. The `baseline:` line always names the period used.
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
+```
+
+Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim:
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase describe --source era5
@@ -250,7 +260,7 @@ groundshift run --crop coffee --region ethiopia --phase describe --gaez
 This prints one line: the Pearson correlation `r` between the two surfaces, the mean difference, and the mean absolute difference (difference = Groundshift − GAEZ, so positive means Groundshift is more optimistic). Read it this way:
 
 - **r is the main agreement measure.** The two indices measure different things: Groundshift scores climate-envelope fit, GAEZ scores the share of attainable yield. Their levels need not match, but where good and poor places are should.
-- **The comparison uses GAEZ's 1981–2000 baseline at low input, rain-fed**, the closest GAEZ setting to smallholder farming. GAEZ v5 publishes low-input results for the historical baseline only.
+- **The comparison uses GAEZ's 1981–2000 baseline at low input, rain-fed**, the closest GAEZ setting to smallholder farming. GAEZ v5 publishes low-input results for the historical baseline only. Groundshift's default baseline is the same period, so both describe the same years; with another `--baseline`, part of any difference is the change in climate between the periods.
 - **Expect some disagreement for coffee.** GAEZ v5's coffee layer is the better of arabica and robusta in each cell; Groundshift's profile is arabica. Hot lowlands where only robusta does well will show GAEZ as more optimistic.
 - **`r=n/a`** means the correlation is undefined, usually because one surface is the same everywhere (e.g. GAEZ rates the whole region unsuitable for olive).
 - Crops GAEZ v5 does not model (wine grape) print "GAEZ v5 has no layer for this crop".
@@ -261,9 +271,9 @@ This prints one line: the Pearson correlation `r` between the two surfaces, the 
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
-  cells:   6017 scored, 2003 viable (score > 0)
-  score:   min=0.000  mean=0.193  max=1.000
+  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+  cells:   6015 scored, 1968 viable (score > 0)
+  score:   min=0.000  mean=0.188  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
 ```
@@ -331,8 +341,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining=1462  losing= 647  mean_delta=+0.023
-[ssp585 / 2081-2100]  gaining=1597  losing=1092  mean_delta=+0.024
+[ssp245 / 2021-2040]  gaining=1469  losing= 646  mean_delta=+0.028
+[ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -343,7 +353,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2021-2040]   406 cells  confidence=low
+[ssp245 / 2021-2040]   457 cells  confidence=low
 ```
 
 These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
@@ -352,7 +362,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   927 cells  confidence=low
+[ssp585 / 2081-2100]   911 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.

@@ -89,7 +89,7 @@ def test_fetch_unknown_variable_raises_key_error(worldclim_dir):
 
 def test_fetch_missing_file_raises_file_not_found_error(tmp_path):
     source = _make_source(tmp_path)  # empty dir — no files written
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(FileNotFoundError, match="Run: python scripts/ingest/download_worldclim.py"):
         source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
 
 
@@ -130,3 +130,28 @@ def test_provenance_names_dataset_period_and_resolution(tmp_path):
     assert _make_source(tmp_path).provenance() == (
         "WorldClim 2.1 baseline climate, 1970-2000 average (10m)"
     )
+
+
+# --- Elevation alone, for monthly baselines of any period
+
+
+def _elevation(base_dir: Path):
+    from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
+
+    return WorldClimElevationSource(base_dir)
+
+
+def test_elevation_source_serves_altitude(worldclim_dir):
+    result = _elevation(worldclim_dir).fetch("altitude_m", REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(1200.0)
+
+
+def test_elevation_source_refuses_climate_variables(worldclim_dir):
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    with pytest.raises(UnsupportedVariableError):
+        _elevation(worldclim_dir).fetch("mean_annual_temp_c", REGION, TIME_RANGE)
+
+
+def test_elevation_source_provenance_names_no_climate_period(tmp_path):
+    assert _elevation(tmp_path).provenance() == "WorldClim 2.1 elevation (10m)"
