@@ -11,7 +11,7 @@ import pytest
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import UnsupportedVariableError
-from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate
+from groundshift.core.envelope.monthly import BIOCLIM, Calculator, MonthlyClimate
 
 
 def _monthly(values: list[float]) -> xr.DataArray:
@@ -212,4 +212,40 @@ def test_provenance_names_the_static_source_when_there_is_one():
         _source_with_static(_FakeStatic())
         .provenance()
         .endswith("; altitude from WorldClim 2.1 elevation")
+    )
+
+
+# --- Derived variables come from the run's calculator settings
+
+
+def _source_with(calculators):
+    from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+
+    return MonthlyClimateSource(_FakeProvider(SOUTHERN), calculators=calculators)
+
+
+_ALWAYS_THREE = {
+    **BIOCLIM,
+    "dry_months": Calculator(
+        lambda c: xr.full_like(c.prec.isel(month=0), 3.0), "months that are dry, for the test"
+    ),
+}
+
+
+def test_source_computes_a_derived_variable_from_the_calculators_it_is_given():
+    result = _source_with(_ALWAYS_THREE).fetch("dry_months", _region(), _time_range())
+    assert float(result.squeeze()) == 3.0
+
+
+def test_without_calculator_settings_only_bioclim_variables_are_known():
+    # No silent default definition: a derived variable needs the settings.
+    with pytest.raises(UnsupportedVariableError, match="dry_months"):
+        _source(_FakeProvider(SOUTHERN)).fetch("dry_months", _region(), _time_range())
+
+
+def test_provenance_states_each_derived_variables_definition():
+    assert _source_with(_ALWAYS_THREE).provenance() == (
+        "Fake monthly climate, 1981-2000 average; "
+        "variables computed with WorldClim's bioclim definitions; "
+        "dry_months: months that are dry, for the test"
     )

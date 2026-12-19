@@ -137,7 +137,7 @@ groundshift run --crop coffee --region ethiopia --phase describe
 # Groundshift — Describe phase
 #   crop:    coffee
 #   region:  ethiopia
-#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
 #   cells:   6015 scored, 1968 viable (score > 0)
 #   score:   min=0.000  mean=0.188  max=1.000
 #
@@ -179,7 +179,7 @@ groundshift run --crop coffee --region ethiopia --phase predict
 # Groundshift — Predict phase
 #   crop:    coffee
 #   region:  ethiopia
-#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #
 #   [ssp245 / 2021-2040]  min=0.000  mean=0.221  max=1.000  viable=2233 cells
 #   [ssp245 / 2041-2060]  min=0.000  mean=0.226  max=1.000  viable=2310 cells
@@ -199,8 +199,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 # Groundshift — Prescribe phase
 #   crop:    coffee
 #   region:  ethiopia
-#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
-#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
+#   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #
 #   [ssp245 / 2021-2040]  gaining=1469  losing= 648  mean_delta=+0.028
 #   [ssp245 / 2041-2060]  gaining=1488  losing= 761  mean_delta=+0.033

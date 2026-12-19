@@ -1,0 +1,17 @@
+# How derived climate variables are calculated: one file for every crop in a
+# run, so crops are scored on the same definitions and stay comparable. Each
+# definition is printed with the output.
+#
+# The bioclim variables (mean_annual_temp_c, warmest_month_max_temp_c,
+# warmest_quarter_temp_c, annual_precipitation_mm) are not settings: they
+# reproduce WorldClim's published layers exactly.
+
+# Months whose rainfall is below `fraction` of reference evapotranspiration.
+# fraction 0.5 is the threshold of FAO's agro-ecological zoning growing period
+# (FAO 1996, Agro-ecological zoning guidelines, Soils Bulletin 73: rains become
+# effective "once P is equal to, or exceeds, half ET").
+# et0: hargreaves is FAO-56 Eq. 52 (Allen et al. 1998), temperature only, so
+# the same method serves baselines and projections.
+dry_months:
+  et0: hargreaves
+  fraction: 0.5

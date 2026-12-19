@@ -566,7 +566,7 @@ class TestBaselineChoice:
             patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
         ):
             run_describe(args)
-        assert "  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)" in (
+        assert "  baseline: WorldClim 2.1 monthly climate normals, 1970-2000 average (10m)" in (
             capsys.readouterr().out
         )
 
@@ -623,6 +623,43 @@ class TestBaselineChoice:
         )
         with pytest.raises(SystemExit, match="--baseline applies to --source worldclim"):
             run_describe(args)
+
+
+class TestCalculatorSettings:
+    """Derived variables (dry months) are computed with the settings file's
+    definitions, the same for baseline and projections, and every output
+    states them."""
+
+    @pytest.mark.parametrize("period", ["1970-2000", "1981-2000"])
+    def test_every_worldclim_baseline_can_compute_dry_months(self, period):
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", period))
+        with (
+            patch("groundshift.cli.DescribePhaseRunner") as runner_cls,
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            runner_cls.return_value.run.return_value = _fake_describe_result()
+            run_describe(args)
+        source = runner_cls.call_args.args[0]
+        assert "dry_months: months with rainfall below 0.5 × ET0" in source.provenance()
+
+    def test_projections_use_the_same_calculators(self):
+        from groundshift.core.envelope.calculators import load_calculators
+
+        with patch("groundshift.cli.WorldClimFutureSource") as source_cls:
+            with patch(
+                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+            ):
+                run_predict(TestRunPredict()._args())
+        given = source_cls.call_args.kwargs["calculators"]
+        assert {n: c.definition for n, c in given.items()} == {
+            n: c.definition for n, c in load_calculators().items()
+        }
+
+    def test_predict_output_states_the_derived_definitions(self, capsys):
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(TestRunPredict()._args(gcm=["MIROC6"]))
+        out = capsys.readouterr().out
+        assert "1 model: MIROC6; dry_months: months with rainfall below 0.5 × ET0" in out
 
 
 class TestRunPredict:

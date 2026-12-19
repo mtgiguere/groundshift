@@ -1,13 +1,25 @@
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
-from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate, MonthlyClimateProvider
+from groundshift.core.envelope.monthly import (
+    BIOCLIM,
+    Calculator,
+    MonthlyClimate,
+    MonthlyClimateProvider,
+)
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
 # Variables that do not change with the climate period. Only these may come
 # from the static source: anything else would mix periods silently.
 STATIC_VARIABLES = frozenset({"altitude_m"})
+
+
+def derived_definitions(calculators: dict[str, Calculator]) -> str:
+    """'; name: definition' for each variable beyond bioclim, for provenance lines."""
+    return "".join(
+        f"; {name}: {calc.definition}" for name, calc in calculators.items() if name not in BIOCLIM
+    )
 
 
 class MonthlyClimateSource(ClimateDataSource):
@@ -20,18 +32,27 @@ class MonthlyClimateSource(ClimateDataSource):
 
     time_range goes to the provider: baselines ignore it, projections take
     their scenario and period from it. Static variables (altitude) come from `static`, when given.
+
+    `calculators` are the run's definitions (calculators.load_calculators);
+    without them only the bioclim variables are known, so a derived variable
+    is never computed with a definition nobody chose.
     """
 
     def __init__(
-        self, provider: MonthlyClimateProvider, static: ClimateDataSource | None = None
+        self,
+        provider: MonthlyClimateProvider,
+        static: ClimateDataSource | None = None,
+        calculators: dict[str, Calculator] | None = None,
     ) -> None:
         self._provider = provider
         self._static = static
+        self._calculators = dict(BIOCLIM if calculators is None else calculators)
         self._cached: tuple[tuple, MonthlyClimate] | None = None
 
     def provenance(self) -> str:
         definitions = "variables computed with WorldClim's bioclim definitions"
         text = f"{self._provider.provenance()}; {definitions}"
+        text += derived_definitions(self._calculators)
         if self._static is not None:
             text += f"; altitude from {self._static.provenance()}"
         return text
@@ -39,9 +60,10 @@ class MonthlyClimateSource(ClimateDataSource):
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES and self._static is not None:
             return self._static.fetch(variable, region, time_range)
-        if variable not in BIOCLIM:
-            raise UnsupportedVariableError(f"'{variable}' — known variables: {sorted(BIOCLIM)}")
-        return BIOCLIM[variable].compute(self._monthly(region, time_range))
+        if variable not in self._calculators:
+            known = sorted(self._calculators)
+            raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
+        return self._calculators[variable].compute(self._monthly(region, time_range))
 
     def _monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
         # A profile asks for several variables over one region and period;

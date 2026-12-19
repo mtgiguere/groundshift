@@ -97,6 +97,8 @@ groundshift/
 │   │   │   ├── worldclim_source.py      # ✓ WorldClimSource (1970-2000 published normals) + WorldClimElevationSource
 │   │   │   ├── monthly.py               # ✓ MonthlyClimate, MonthlyClimateProvider ABC, BIOCLIM calculators
 │   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
+│   │   │   ├── water_balance.py         # ✓ Extraterrestrial radiation, Hargreaves ET0 (FAO-56), dry months
+│   │   │   ├── calculators.py           # ✓ load_calculators — climate_variables.yaml: how derived variables are computed
 │   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider (1970-2000) + WorldClimHistoricalProvider (any period 1960-2021)
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
 │   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource + WorldClimCMIP6Provider — monthly CMIP6 projections, variables per model, models averaged
@@ -728,7 +730,15 @@ The calculators reproduce WorldClim's published bio 1, 5, 10 and 12 exactly, che
 
 **Baseline period.** "Current" defaults to 1981–2000, FAO GAEZ v5's historical period (where we had no better basis, we follow FAO's choice); `--baseline START-END` picks another. Averaged over 1970–2000, the historical monthly data matches WorldClim's published normals closely: for monthly maximum temperature, 90% of land cells agree within about 0.1 °C (mean difference −0.002 °C); in July, 0.09% of cells differ by more than 1 °C, and the worst cells, on coasts, by up to 15 °C. In Ethiopia, 1981–2000 mean annual temperature is 0.04 °C above 1970–2000 on average, and 2001–2020 is 0.5 °C above 1981–2000.
 
-Projections use the same calculators (see "Future climate" above). Planned (agreed December 2026): FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
+Projections use the same calculators (see "Future climate" above). Planned (agreed December 2026): a provider for an organisation's own data.
+
+**Derived variables and the settings file.** Variables beyond bioclim are defined in `climate_variables.yaml` (loaded by `core/envelope/calculators.py`), one file for every crop in a run so crops are scored on the same definitions. Every setting must be stated; sources given no settings know only the bioclim variables, so a derived variable is never computed with a definition nobody chose. Each derived definition is printed in the baseline and climate provenance lines.
+
+**Dry months** (`dry_months`, `core/envelope/water_balance.py`) counts the months whose rainfall is below half of reference evapotranspiration (ET0). The half-ET0 threshold is the one FAO's agro-ecological zoning uses for the growing period (FAO 1996, *Agro-ecological zoning guidelines*, Soils Bulletin 73: rains become effective "once P is equal to, or exceeds, half ET"); with no better basis we follow FAO. This is a count of dry months, not FAO's full length-of-growing-period procedure, which also requires runs of at least two moist months and adds a soil moisture reserve.
+
+ET0 is FAO-56's temperature-only Hargreaves equation (Allen et al. 1998, Eq. 52), with extraterrestrial radiation from FAO-56 Eqs. 21–25 on the 15th of each month, as FAO-56's Annex 2 tables are. This is a reasoned choice, not a tiebreak: projections carry only temperature and rainfall, and one method for baseline and projections keeps change measured on one definition. The radiation reproduces FAO-56's worked examples (unit tests). FAO-56 notes that Hargreaves tends to overpredict in humid conditions and underpredict in high wind, and that the radiation equations have limited validity in winter beyond 55° latitude. The count is sensitive to ET0: in Ethiopia, changing ET0 by 15% changes the count in about a third of cells, by about half a month on average, so any crop threshold on dry months should allow for that.
+
+On real data (1970–2000 normals) the seasons come out as expected: the Afar lowlands are dry all year; Mekelle is moist only in July–August; Jimma from March to October; southern Tanzania in its own summer (kept as an integration test). At Nazreth (Adama), 4 moist months give a growing period of 125 days by FAO's counting rule (15 days for the first moist month, 30 for each after, 20 for soil moisture); FAO's own example there, from average rainfall over 11 years with a different PET, gives 155. Projections are computed per model and then averaged, so a projected count can be fractional; the 5-model mean projects slightly fewer dry months in Ethiopia (−0.26 by 2041–2060 under SSP2-4.5, −0.63 by 2081–2100 under SSP5-8.5). No crop profile scores dry months yet: each needs a cited threshold first.
 
 ### Climate variables and growing seasons
 
