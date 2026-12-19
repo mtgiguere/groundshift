@@ -57,15 +57,18 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
                 raise FileNotFoundError(
                     f"WorldClim monthly file not found: {path}\nRun: {self._download_command()}"
                 )
-            da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
-            months.append(
-                da.rio.clip_box(
-                    minx=region.min_lon,
-                    miny=region.min_lat,
-                    maxx=region.max_lon,
-                    maxy=region.max_lat,
-                ).astype("float64")
-            )
+            with rioxarray.open_rasterio(path, masked=True) as src:
+                months.append(
+                    src.squeeze("band", drop=True)
+                    .rio.clip_box(
+                        minx=region.min_lon,
+                        miny=region.min_lat,
+                        maxx=region.max_lon,
+                        maxy=region.max_lat,
+                    )
+                    .astype("float64")
+                    .load()
+                )
         return xr.concat(months, dim="month").assign_coords(month=np.arange(1, 13))
 
 

@@ -102,15 +102,15 @@ class WorldClimCMIP6Provider(MonthlyClimateProvider):
                 f"WorldClim CMIP6 file not found: {path}\n"
                 "Run: python scripts/ingest/download_worldclim_future.py"
             )
-        da = rioxarray.open_rasterio(path, masked=True)
-        clipped = da.rio.clip_box(
-            minx=region.min_lon,
-            miny=region.min_lat,
-            maxx=region.max_lon,
-            maxy=region.max_lat,
-        )
-        months = clipped.rename(band="month").assign_coords(month=np.arange(1, 13))
-        return months.astype("float64")
+        with rioxarray.open_rasterio(path, masked=True) as da:
+            clipped = da.rio.clip_box(
+                minx=region.min_lon,
+                miny=region.min_lat,
+                maxx=region.max_lon,
+                maxy=region.max_lat,
+            )
+            months = clipped.rename(band="month").assign_coords(month=np.arange(1, 13))
+            return months.astype("float64").load()
 
 
 class WorldClimFutureSource(ClimateDataSource):

@@ -57,15 +57,14 @@ class ERA5Source(ClimateDataSource):
         if not path.exists():
             raise FileNotFoundError(f"ERA5 file not found: {path}")
 
-        ds = xr.open_dataset(path)
-        varname = list(ds.data_vars)[0]
-        da = ds[varname]
+        with xr.open_dataset(path) as ds:
+            da = ds[list(ds.data_vars)[0]]
 
-        # Normalize ERA5 coordinate names to the pipeline convention.
-        if "latitude" in da.coords:
-            da = da.rename({"latitude": "y", "longitude": "x"})
+            # Normalize ERA5 coordinate names to the pipeline convention.
+            if "latitude" in da.coords:
+                da = da.rename({"latitude": "y", "longitude": "x"})
 
-        return da.sel(
-            x=slice(region.min_lon, region.max_lon),
-            y=slice(region.max_lat, region.min_lat),
-        )
+            return da.sel(
+                x=slice(region.min_lon, region.max_lon),
+                y=slice(region.max_lat, region.min_lat),
+            ).load()

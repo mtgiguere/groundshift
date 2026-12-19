@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -72,3 +74,21 @@ def make_plugin():
         return _Plugin()
 
     return _factory
+
+
+@pytest.fixture(autouse=True)
+def _data_files_are_closed(tmp_path_factory):
+    """Every reader closes the files it opens.
+
+    A file left open is closed at interpreter shutdown, and on Windows that
+    printed a blank "Error in sys.excepthook" pair for each one at the end of
+    every CLI run. Readers load what they need and close the file; this checks
+    it after every test for files under pytest's temporary directory.
+    """
+    yield
+    from xarray.backends.file_manager import FILE_CACHE
+
+    base = Path(tmp_path_factory.getbasetemp()).name
+    left = [key for key in list(FILE_CACHE.keys()) if base in str(key)]
+    FILE_CACHE.clear()
+    assert not left, f"data files left open: {left}"

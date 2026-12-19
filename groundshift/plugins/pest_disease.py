@@ -10,6 +10,7 @@ from groundshift.models.plugin_metadata import PluginMetadata
 from groundshift.models.suitability_modifier import SuitabilityModifier
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.base import GroundshiftPlugin
+from groundshift.plugins.layer_io import read_layer
 
 _COMPATIBLE_CROPS = {"coffee", "coffee_arabica"}
 
@@ -49,15 +50,7 @@ class PestDiseasePlugin(GroundshiftPlugin):
         path = self._data_dir / f"pest_disease_clr_{scenario}_{horizon}.nc"
         if not path.exists():
             raise FileNotFoundError(f"Pest disease CLR data not found: {path}")
-        ds = xr.open_dataset(path)
-        varname = list(ds.data_vars)[0]
-        da = ds[varname]
-        if "lat" in da.coords:
-            da = da.rename({"lat": "y", "lon": "x"})
-        clipped = da.sel(
-            x=slice(region.min_lon, region.max_lon),
-            y=slice(region.max_lat, region.min_lat),
-        )
+        clipped = read_layer(path, region)
         return LayerData(
             plugin_id="pest_disease",
             region=region,

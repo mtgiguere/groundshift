@@ -10,6 +10,7 @@ from groundshift.models.plugin_metadata import PluginMetadata
 from groundshift.models.suitability_modifier import SuitabilityModifier
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.base import GroundshiftPlugin
+from groundshift.plugins.layer_io import read_layer
 
 _METADATA = PluginMetadata(
     plugin_id="cooperative_infra",
@@ -47,15 +48,7 @@ class CooperativeInfraPlugin(GroundshiftPlugin):
         path = self._data_dir / "cooperative_infra_access.nc"
         if not path.exists():
             raise FileNotFoundError(f"Cooperative infrastructure data not found: {path}")
-        ds = xr.open_dataset(path)
-        varname = list(ds.data_vars)[0]
-        da = ds[varname]
-        if "lat" in da.coords:
-            da = da.rename({"lat": "y", "lon": "x"})
-        clipped = da.sel(
-            x=slice(region.min_lon, region.max_lon),
-            y=slice(region.max_lat, region.min_lat),
-        )
+        clipped = read_layer(path, region)
         return LayerData(
             plugin_id="cooperative_infra",
             region=region,
