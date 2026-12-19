@@ -3,8 +3,8 @@
 # definition is printed with the output.
 #
 # The bioclim variables (mean_annual_temp_c, warmest_month_max_temp_c,
-# warmest_quarter_temp_c, annual_precipitation_mm) are not settings: they
-# reproduce WorldClim's published layers exactly.
+# coldest_month_min_temp_c, warmest_quarter_temp_c, annual_precipitation_mm)
+# are not settings: they reproduce WorldClim's published layers exactly.
 
 # Months whose rainfall is below `fraction` of reference evapotranspiration.
 # fraction 0.5 is the threshold of FAO's agro-ecological zoning growing period

@@ -124,6 +124,12 @@ def test_warmest_month_max_temperature_is_bioclim_5(tmp_path):
     assert float(result.mean()) == pytest.approx(31.2)
 
 
+def test_coldest_month_min_temperature_is_bioclim_6(tmp_path):
+    _write_tif(tmp_path / f"wc2.1_{RESOLUTION}_bio_6.tif", fill_value=3.5)
+    result = _make_source(tmp_path).fetch("coldest_month_min_temp_c", REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(3.5)
+
+
 def test_provenance_names_dataset_period_and_resolution(tmp_path):
     # Every output names the baseline that drove it. WorldClim 2.1's baseline
     # is the 1970-2000 average: decades older than "today".

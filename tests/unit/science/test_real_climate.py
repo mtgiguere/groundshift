@@ -51,10 +51,6 @@ def test_winter_wheat_country_scores_low_as_the_wheat_profile_declares(score):
     assert score("wheat", "kansas") < 0.5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="coffee does not score frost (declared under not_scored in coffee.yaml)",
-)
 @pytest.mark.parametrize("place", ["bordeaux", "pampas"])
 def test_coffee_is_unsuitable_where_winters_bring_frost(score, place):
     assert score("coffee", place) < 0.05

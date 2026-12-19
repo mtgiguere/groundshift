@@ -23,6 +23,12 @@ climate_envelope:
       viable_max: 4200.0
 
     # Months with rainfall below half of ET0 (climate_variables.yaml).
+    coldest_month_min_temp_c:
+      viable_min: 4.0
+      optimal_min: 10.0
+      optimal_max: 19.0
+      viable_max: 23.0
+
     dry_months:
       viable_min: -2.0
       optimal_min: 1.0
@@ -30,6 +36,20 @@ climate_envelope:
       viable_max: 7.0
 
 threshold_sources:
+  coldest_month_min_temp_c: >-
+    Sys, van Ranst, Debaveye & Beernaert (1993), Land Evaluation Part III, as tabled
+    in Grüter, Trachsel, Laube & Jaisli (2022), PLoS ONE 17(1):e0261976, Table 1
+    (read directly from the article PDF), "Mean minimum temperature of coldest month
+    (˚C)": S1 10-19, S2 7-10 and 19-21, S3 4-7 and 21-23, N < 4 and > 23. Optimum =
+    S1; the score reaches 0 at the N boundaries (4 and 23 °C) and falls linearly
+    between, so S2 scores 0.5-1 and S3 0-0.5. Scored on WorldClim bio 6 (the lowest
+    monthly minimum), as Grüter et al. use bio 6. The cold side is frost: before
+    this, Bordeaux scored 0.35 and the Argentine Pampas 0.55 (WorldClim 1981-2000);
+    now 0.00 and 0.01. The warm side is arabica's need for cool nights. GAEZ v5's
+    coffee layer is the better of arabica and robusta; in Colombia it rates cells
+    whose coldest-month nights stay above 21 °C higher than the cooler ones (0.29
+    against 0.19), so correlation there falls (r 0.199 -> 0.013) while Ethiopia's
+    rises (0.562 -> 0.569); the mean difference shrinks in all three regions.
   mean_annual_temp_c: >-
     Optimum 18-21 °C: Alègre (1959), as cited in DaMatta, Ronchi, Maestri &
     Barros (2007), Ecophysiology of coffee growth and production, Braz. J.
@@ -55,13 +75,6 @@ threshold_sources:
     stimulating flowering (Haarer 1958, as cited in DaMatta & Ramalho 2006,
     Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves, which
     overpredicts in humid climates (FAO-56), so counts can run high there.
-
-not_scored:
-  frost: >-
-    the profile scores annual mean temperature, which does not see winter frost:
-    frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35
-    and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a
-    coldest-month calculator; until then, treat scores where winters freeze with care.
 
 frost_threshold_c: 0.0
 precip_viable_min_mm: 750.0
