@@ -134,9 +134,12 @@ def _baseline_period(text: str) -> str:
     return text
 
 
-def _baseline(args: argparse.Namespace) -> tuple[ClimateDataSource, TimeRange]:
-    """The current-climate source and period for a WorldClim run."""
-    period = args.baseline or DEFAULT_BASELINE
+def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeRange]:
+    """The current-climate source and period: a WorldClim period or a manifest path.
+
+    Shared with scripts (export_emerging.py) so every output uses one baseline.
+    """
+    period = period or DEFAULT_BASELINE
     elevation = WorldClimElevationSource(_WORLDCLIM_DIR)
     provider: MonthlyClimateProvider
     if _is_manifest(period):
@@ -181,7 +184,7 @@ def run_describe(args: argparse.Namespace) -> None:
         source = ERA5Source(_ERA5_DIR)
         time_range = _ERA5_TIME_RANGE
     else:
-        source, time_range = _baseline(args)
+        source, time_range = baseline_source(args.baseline)
     active_imagery = set(args.imagery or [])
     imagery_source = Sentinel2Source(_SENTINEL2_DIR) if "sentinel2" in active_imagery else None
     landsat_source = LandsatSource(_LANDSAT_DIR) if "landsat" in active_imagery else None
@@ -259,10 +262,10 @@ def run_describe(args: argparse.Namespace) -> None:
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
 
 
-def _future_source(args: argparse.Namespace) -> WorldClimFutureSource:
-    # Same calculator settings as the baseline, so change is measured on one definition.
+def future_source(gcms: list[str]) -> WorldClimFutureSource:
+    """WorldClim CMIP6 projections, with the same calculator settings as the baseline."""
     return WorldClimFutureSource(
-        _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=args.gcm, calculators=load_calculators()
+        _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms, calculators=load_calculators()
     )
 
 
@@ -303,7 +306,7 @@ def run_predict(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
-    future = _future_source(args)
+    future = future_source(args.gcm)
     runner = PredictPhaseRunner(
         future,
         build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -351,8 +354,8 @@ def run_prescribe(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
-    baseline, baseline_range = _baseline(args)
-    future = _future_source(args)
+    baseline, baseline_range = baseline_source(args.baseline)
+    future = future_source(args.gcm)
 
     try:
         describe_result = DescribePhaseRunner(

@@ -5,7 +5,7 @@ import yaml
 
 # Threshold variable names end in their unit, so any data source and any
 # profile can be checked against each other.
-_UNIT_SUFFIXES = ("_c", "_mm", "_m")
+_UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months")
 
 # No crop threshold for air temperature is plausible above this (the hottest
 # air temperature ever recorded is about 57 °C). A larger value is almost

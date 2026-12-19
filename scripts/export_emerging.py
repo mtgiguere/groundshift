@@ -13,13 +13,12 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from groundshift.cli import baseline_source, future_source
 from groundshift.core.envelope.worldclim_future_source import (
     DATASET,
     DEFAULT_GCMS,
-    WorldClimFutureSource,
     period_label,
 )
-from groundshift.core.envelope.worldclim_source import WorldClimSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.core.phases.describe import DescribePhaseRunner
@@ -31,22 +30,26 @@ from groundshift.plugins.registry import PluginRegistry
 from groundshift.regions.resolver import UnknownRegionError, resolve_region
 
 _PROFILES_DIR = Path(__file__).parent.parent / "crop_profiles"
-_WORLDCLIM_DIR = Path(__file__).parent.parent / "data" / "worldclim" / "10m"
-_WORLDCLIM_FUTURE_DIR = Path(__file__).parent.parent / "data" / "worldclim" / "future"
 _DEFAULT_RESULTS_DIR = Path(__file__).parent.parent / "data" / "results" / "emerging"
 
-_WORLDCLIM_TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
 _CMIP6_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2100, 12, 31))
 _CMIP6_SCENARIOS = ["ssp245", "ssp585"]
 _CMIP6_HORIZONS = [2040, 2060, 2100]
 
 
 def _build_result_data(
-    crop_id: str, region_id: str, opportunity: OpportunityZoneResult, *, gcms: list[str]
+    crop_id: str,
+    region_id: str,
+    opportunity: OpportunityZoneResult,
+    *,
+    gcms: list[str],
+    baseline: str,
 ) -> dict:
     return {
         "crop_id": crop_id,
         "region": region_id,
+        # Provenance: the current climate that change is measured from.
+        "baseline": baseline,
         # Provenance: the climate data and models behind these zones.
         "climate": {"dataset": DATASET, "models": list(gcms)},
         "zones": [
@@ -75,12 +78,15 @@ def export_emerging(
     region = resolve_region(region_id)
     profile = load_profile_from_yaml(_PROFILES_DIR / f"{crop_id}.yaml")
 
-    describe_result = DescribePhaseRunner(WorldClimSource(_WORLDCLIM_DIR), PluginRegistry()).run(
-        profile, region, _WORLDCLIM_TIME_RANGE
+    # The CLI's default baseline and calculator settings, so the API serves
+    # what `groundshift run` prints.
+    baseline, baseline_range = baseline_source()
+    describe_result = DescribePhaseRunner(baseline, PluginRegistry()).run(
+        profile, region, baseline_range
     )
 
     predict_result = PredictPhaseRunner(
-        WorldClimFutureSource(_WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms),
+        future_source(gcms),
         PluginRegistry(),
         scenarios=_CMIP6_SCENARIOS,
         horizons=_CMIP6_HORIZONS,
@@ -89,7 +95,9 @@ def export_emerging(
     prescribe_result = PrescribePhaseRunner().run(describe_result, predict_result)
     opportunity = GainZoneDetector().detect(describe_result, prescribe_result)
 
-    data = _build_result_data(crop_id, region_id, opportunity, gcms=gcms)
+    data = _build_result_data(
+        crop_id, region_id, opportunity, gcms=gcms, baseline=baseline.provenance()
+    )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)
     path.write_text(json.dumps(data, indent=2))

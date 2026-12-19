@@ -25,10 +25,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
-from groundshift.core.envelope.worldclim_monthly_provider import WorldClimHistoricalProvider
-from groundshift.core.envelope.worldclim_source import WorldClimElevationSource, WorldClimSource
+from groundshift.core.envelope.worldclim_monthly_provider import (
+    WorldClimHistoricalProvider,
+    WorldClimNormalsProvider,
+)
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
@@ -65,12 +69,13 @@ def _skip_if_no_data() -> None:
 
 def _baseline(kind: str):
     if kind == "worldclim_normals":
-        return WorldClimSource(_BASELINE_DIR)
-    if not (_BASELINE_DIR / _HISTORICAL_PERIOD / "wc2.1_10m_prec_12.tif").exists():
-        pytest.skip(f"{_HISTORICAL_PERIOD} baseline not built — see this module's docstring")
+        provider = WorldClimNormalsProvider(_BASELINE_DIR)
+    else:
+        if not (_BASELINE_DIR / _HISTORICAL_PERIOD / "wc2.1_10m_prec_12.tif").exists():
+            pytest.skip(f"{_HISTORICAL_PERIOD} baseline not built — see this module's docstring")
+        provider = WorldClimHistoricalProvider(_BASELINE_DIR, _HISTORICAL_PERIOD)
     return MonthlyClimateSource(
-        WorldClimHistoricalProvider(_BASELINE_DIR, _HISTORICAL_PERIOD),
-        static=WorldClimElevationSource(_BASELINE_DIR),
+        provider, static=WorldClimElevationSource(_BASELINE_DIR), calculators=load_calculators()
     )
 
 
@@ -84,7 +89,9 @@ def phases(request):
     profile_path, baseline_kind = request.param
     profile = load_profile_from_yaml(profile_path)
     baseline = _baseline(baseline_kind)
-    future = WorldClimFutureSource(_FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM])
+    future = WorldClimFutureSource(
+        _FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM], calculators=load_calculators()
+    )
     registry = PluginRegistry()
     described = DescribePhaseRunner(baseline, registry).run(profile, _REGION, _BASELINE_RANGE)
     predicted = PredictPhaseRunner(future, registry, [_SCENARIO], [_HORIZON]).run(

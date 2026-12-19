@@ -33,11 +33,11 @@ def _profile_file(tmp_path: Path, variable: str, bounds: tuple[str, str, str, st
 
 def test_variable_names_must_state_their_unit(tmp_path: Path):
     # Engines work on any numbers, but only if the unit is unambiguous:
-    # names end in _c (degrees Celsius), _mm or _m.
+    # names end in _c (degrees Celsius), _mm, _m or _months.
     import pytest
 
     path = _profile_file(tmp_path, "mean_annual_temp", ("10", "18", "21", "34"))
-    with pytest.raises(ValueError, match="mean_annual_temp.*_c, _mm, _m"):
+    with pytest.raises(ValueError, match="mean_annual_temp.*_c, _mm, _m, _months"):
         load_profile_from_yaml(path)
 
 
@@ -61,3 +61,10 @@ def test_negative_rainfall_is_refused(tmp_path: Path):
     path = _profile_file(tmp_path, "annual_precipitation_mm", ("-100", "600", "1200", "1800"))
     with pytest.raises(ValueError, match="annual_precipitation_mm"):
         load_profile_from_yaml(path)
+
+
+def test_a_count_of_months_is_a_unit(tmp_path: Path):
+    # dry_months: a coffee trapezoid reaches below 0 because the source rates
+    # 0 dry months moderately suitable (see coffee.yaml).
+    path = _profile_file(tmp_path, "dry_months", ("-2", "1", "4", "7"))
+    assert load_profile_from_yaml(path)["crop_id"] == "crop"

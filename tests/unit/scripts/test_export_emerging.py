@@ -24,63 +24,89 @@ GCMS = ["MRI-ESM2-0", "MIROC6"]
 
 class TestBuildResultData:
     def test_crop_id_matches_input(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["crop_id"] == "coffee"
 
     def test_region_matches_input(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["region"] == "ethiopia"
 
     def test_zones_is_list(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert isinstance(data["zones"], list)
 
     def test_zone_count_matches_opportunity_zones(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert len(data["zones"]) == 2
 
     def test_zone_has_required_fields(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         zone = data["zones"][0]
         for key in ("scenario", "horizon_year", "cell_count", "confidence"):
             assert key in zone
 
     def test_cell_count_is_python_int(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert isinstance(data["zones"][0]["cell_count"], int)
 
     def test_cell_count_correct_for_first_zone(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][0]["cell_count"] == 3
 
     def test_cell_count_correct_for_second_zone(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][1]["cell_count"] == 1
 
     def test_scenario_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][0]["scenario"] == "ssp245"
         assert data["zones"][1]["scenario"] == "ssp585"
 
     def test_horizon_year_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][0]["horizon_year"] == 2040
         assert data["zones"][1]["horizon_year"] == 2100
 
     def test_result_names_the_climate_data_and_models_that_drove_it(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="Some baseline"
+        )
         assert data["climate"] == {
             "dataset": "WorldClim 2.1 CMIP6 downscaled projections",
             "models": ["MRI-ESM2-0", "MIROC6"],
         }
 
     def test_each_zone_names_its_20_year_period(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][0]["period"] == "2021-2040"
         assert data["zones"][1]["period"] == "2081-2100"
 
     def test_confidence_preserved(self):
-        data = _build_result_data("coffee", "ethiopia", _fake_opportunity(), gcms=GCMS)
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
         assert data["zones"][0]["confidence"] == "low"
 
 
@@ -157,3 +183,49 @@ class TestExportWritesFile:
         assert data["crop_id"] == "coffee"
         assert data["region"] == "ethiopia"
         assert isinstance(data["zones"], list)
+
+
+def test_result_names_the_baseline_it_measured_change_from():
+    data = _build_result_data(
+        "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="WorldClim ... 1981-2000"
+    )
+    assert data["baseline"] == "WorldClim ... 1981-2000"
+
+
+def test_export_uses_the_clis_default_baseline_and_calculators(tmp_path):
+    # The same baseline as `groundshift run` (1981-2000, with the run's
+    # calculator settings), so the API serves what the CLI prints.
+    from unittest.mock import patch
+
+    from groundshift.cli import DEFAULT_BASELINE
+    from groundshift.models.describe_result import DescribeResult
+    from groundshift.models.predict_result import PredictProjection, PredictResult
+    from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
+    from groundshift.models.suitability_result import SuitabilityResult
+    from scripts.export_emerging import export_emerging
+
+    score = xr.DataArray(np.array([[0.1, 0.8]]))
+    suitability = SuitabilityResult(score=score, confidence=score)
+    prescribe = PrescribeResult(
+        change_projections=[ChangeProjection("ssp245", 2040, xr.DataArray(np.array([[0.2, -0.1]])))]
+    )
+    with (
+        patch("scripts.export_emerging.DescribePhaseRunner") as describe_cls,
+        patch(
+            "scripts.export_emerging.PredictPhaseRunner.run",
+            return_value=PredictResult(
+                projections=[PredictProjection("ssp245", 2040, suitability)]
+            ),
+        ),
+        patch("scripts.export_emerging.PrescribePhaseRunner.run", return_value=prescribe),
+    ):
+        describe_cls.return_value.run.return_value = DescribeResult(suitability=suitability)
+        export_emerging("coffee", "ethiopia", results_dir=tmp_path)
+
+    source = describe_cls.call_args.args[0]
+    assert f"{DEFAULT_BASELINE} average" in source.provenance()
+    assert "dry_months:" in source.provenance()
+    time_range = describe_cls.return_value.run.call_args.args[2]
+    assert f"{time_range.start.year}-{time_range.end.year}" == DEFAULT_BASELINE
+    data = json.loads((tmp_path / "coffee_ethiopia.json").read_text())
+    assert data["baseline"] == source.provenance()

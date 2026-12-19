@@ -138,11 +138,11 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   crop:    coffee
 #   region:  ethiopia
 #   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
-#   cells:   6015 scored, 1968 viable (score > 0)
-#   score:   min=0.000  mean=0.188  max=1.000
+#   cells:   6015 scored, 1225 viable (score > 0)
+#   score:   min=0.000  mean=0.108  max=1.000
 #
 #   calibration anchors:
-#     [origin_center] Yirgacheffe / Sidama: 0.480  (expected >= 0.70)  *** ALERT ***
+#     [origin_center] Yirgacheffe / Sidama: 0.386  (expected >= 0.70)  *** ALERT ***
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 
@@ -166,10 +166,12 @@ groundshift run --crop coffee --region ethiopia --phase describe --imagery lands
 groundshift run --crop coffee --region ethiopia --phase describe --gaez
 
 # Additional output line (real run, default baseline):
-#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.573  mean diff=+0.171  mean |diff|=0.173  (6015 cells; diff = Groundshift - GAEZ)
+#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.562  mean diff=+0.091  mean |diff|=0.099  (6015 cells; diff = Groundshift - GAEZ)
 
-# Use ERA5 reanalysis instead of WorldClim baseline
-groundshift run --crop coffee --region ethiopia --phase describe --source era5
+# Use ERA5 reanalysis instead of WorldClim baseline. ERA5 carries annual temperature,
+# rainfall and altitude only, so it serves profiles that score just those (e.g. cacao);
+# coffee, maize and tea need a WorldClim baseline
+groundshift run --crop cacao --region ethiopia --phase describe --source era5
 
 # Predict future suitability under both SSP scenarios for three 20-year periods
 # (requires download_worldclim_future.py). Choose models with --gcm MODEL [MODEL ...]
@@ -181,12 +183,12 @@ groundshift run --crop coffee --region ethiopia --phase predict
 #   region:  ethiopia
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #
-#   [ssp245 / 2021-2040]  min=0.000  mean=0.221  max=1.000  viable=2233 cells
-#   [ssp245 / 2041-2060]  min=0.000  mean=0.226  max=1.000  viable=2310 cells
-#   [ssp245 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2363 cells
-#   [ssp585 / 2021-2040]  min=0.000  mean=0.228  max=1.000  viable=2320 cells
-#   [ssp585 / 2041-2060]  min=0.000  mean=0.236  max=1.000  viable=2452 cells
-#   [ssp585 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2689 cells
+#   [ssp245 / 2021-2040]  min=0.000  mean=0.116  max=1.000  viable=1413 cells
+#   [ssp245 / 2041-2060]  min=0.000  mean=0.119  max=1.000  viable=1422 cells
+#   [ssp245 / 2081-2100]  min=0.000  mean=0.117  max=1.000  viable=1474 cells
+#   [ssp585 / 2021-2040]  min=0.000  mean=0.119  max=1.000  viable=1437 cells
+#   [ssp585 / 2041-2060]  min=0.000  mean=0.124  max=1.000  viable=1504 cells
+#   [ssp585 / 2081-2100]  min=0.000  mean=0.118  max=1.000  viable=1566 cells
 #
 # More viable cells does not mean coffee gains: today's growing areas lose
 # suitability while cooler highlands open up (see Prescribe's loss zones).
@@ -202,28 +204,28 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #
-#   [ssp245 / 2021-2040]  gaining=1469  losing= 648  mean_delta=+0.028
-#   [ssp245 / 2041-2060]  gaining=1488  losing= 761  mean_delta=+0.033
-#   [ssp245 / 2081-2100]  gaining=1464  losing= 888  mean_delta=+0.028
-#   [ssp585 / 2021-2040]  gaining=1551  losing= 670  mean_delta=+0.035
-#   [ssp585 / 2041-2060]  gaining=1601  losing= 818  mean_delta=+0.043
-#   [ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
+#   [ssp245 / 2021-2040]  gaining= 557  losing= 372  mean_delta=+0.005
+#   [ssp245 / 2041-2060]  gaining= 604  losing= 416  mean_delta=+0.008
+#   [ssp245 / 2081-2100]  gaining= 644  losing= 506  mean_delta=+0.006
+#   [ssp585 / 2021-2040]  gaining= 616  losing= 389  mean_delta=+0.008
+#   [ssp585 / 2041-2060]  gaining= 729  losing= 403  mean_delta=+0.013
+#   [ssp585 / 2081-2100]  gaining= 889  losing= 600  mean_delta=+0.007
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
-#   [ssp245 / 2021-2040]   457 cells  confidence=low
-#   [ssp245 / 2041-2060]   636 cells  confidence=low
-#   [ssp245 / 2081-2100]   643 cells  confidence=low
-#   [ssp585 / 2021-2040]   619 cells  confidence=low
-#   [ssp585 / 2041-2060]   753 cells  confidence=low
-#   [ssp585 / 2081-2100]   812 cells  confidence=low
+#   [ssp245 / 2021-2040]   122 cells  confidence=low
+#   [ssp245 / 2041-2060]   172 cells  confidence=low
+#   [ssp245 / 2081-2100]   199 cells  confidence=low
+#   [ssp585 / 2021-2040]   164 cells  confidence=low
+#   [ssp585 / 2041-2060]   249 cells  confidence=low
+#   [ssp585 / 2081-2100]   305 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
-#   [ssp245 / 2021-2040]     0 cells  confidence=low
-#   [ssp245 / 2041-2060]   457 cells  confidence=low
-#   [ssp245 / 2081-2100]   647 cells  confidence=low
-#   [ssp585 / 2021-2040]     0 cells  confidence=low
-#   [ssp585 / 2041-2060]   528 cells  confidence=low
-#   [ssp585 / 2081-2100]   910 cells  confidence=low
+#   [ssp245 / 2021-2040]    83 cells  confidence=low
+#   [ssp245 / 2041-2060]   243 cells  confidence=low
+#   [ssp245 / 2081-2100]   297 cells  confidence=low
+#   [ssp585 / 2021-2040]    66 cells  confidence=low
+#   [ssp585 / 2041-2060]   253 cells  confidence=low
+#   [ssp585 / 2081-2100]   454 cells  confidence=low
 ```
 
 ### Run tests
@@ -304,7 +306,7 @@ Groundshift's outputs are only as good as its crop profiles, and the current pro
 
 - **Annual-average climate misses growing-season stress.** Unrevised crop profiles still score mean annual temperature, annual precipitation and altitude. That works poorly for crops grown in one season of a strongly seasonal climate. Maize has been revised (December 2026): it now scores warmest-quarter temperature with FAO Ecocrop thresholds, and Iowa went from 0.00 to 1.00 (GAEZ v5: 0.82). The other profiles follow crop by crop, each threshold cited.
 - **Annual rainfall misses drought timing.** Maize's semi-arid stress reference (Brazil's Nordeste) scores 0.98 because its annual total falls in the optimal band; its real limit is erratic, short rains. Growing-season rainfall and the drought plugin are the planned fix.
-- **"Current" means 1981–2000 by default.** That is FAO GAEZ v5's historical period, chosen so results compare directly with GAEZ. The climate has moved since then, so some of the change Predict projects may already have happened. In Ethiopia, 2001–2020 is 0.5 °C warmer and 47 mm wetter than 1981–2000 on average. Coffee suitability rises in the cool highlands (by 0.08 on average above 2000 m), while half of the cells suitable in 1981–2000 score lower. Every output prints its baseline so this is never hidden; `--baseline 2001-2020` (or any period up to 2021) gives the more recent picture. The crop-revision figures below were measured on the 1970–2000 baseline.
+- **"Current" means 1981–2000 by default.** That is FAO GAEZ v5's historical period, chosen so results compare directly with GAEZ. The climate has moved since then, so some of the change Predict projects may already have happened. In Ethiopia, 2001–2020 is 0.5 °C warmer and 47 mm wetter than 1981–2000 on average. With its dry season scored, coffee suitability changes little on average (−0.002 above 2000 m), while 27% of the cells suitable in 1981–2000 score lower. Every output prints its baseline so this is never hidden; `--baseline 2001-2020` (or any period up to 2021) gives the more recent picture. The crop-revision figures below were measured on the 1970–2000 baseline.
 - **No CO₂ effect.** The climate envelope scores temperature and rainfall only. Higher CO₂ (about 425 ppm in 2026) can change how crops respond to heat and drought; some experiments suggest it helps coffee tolerate heat. Groundshift does not model this.
 - **Calibration anchors flag the problem.** On real data, 13 of the 14 origin and production anchors currently raise an alert. Some point at the limitation above; others at anchor boxes that average in unsuitable terrain, or at irrigated reference regions a rain-fed envelope cannot score.
 - **Projections are provisional until a crop's profile is revised.** Revised so far (December 2026): maize, coffee (optimum from the coffee literature, viable limits from FAO Ecocrop) and tea (the same, plus a cited heat limit on the warmest month's maximum temperature). With the revised coffee profile, today's Ethiopian coffee areas lose suitability while cooler highlands gain it, which matches the direction of published work (Moat et al. 2017, *Nature Plants*). The old profile showed almost no loss. For tea, the heat limit puts 20–55% of East Africa's current tea area at risk by 2041–2100, depending on scenario; Ecocrop's thresholds alone showed none. For other crops, treat Predict and Prescribe output as a test of the pipeline, not a finding.

@@ -30,11 +30,11 @@ def test_coffee_is_the_only_arabica_profile():
     assert not (_PROFILES_DIR / "coffee_arabica.yaml").exists()
 
 
-def test_coffee_scores_annual_temperature_and_precipitation_only():
-    # Arabica is a perennial of low-seasonality highlands: annual means fit.
-    # Altitude was an uncited stand-in for temperature; scoring both would
-    # count the same limit twice.
-    assert set(THRESHOLDS) == {"mean_annual_temp_c", "annual_precipitation_mm"}
+def test_coffee_scores_annual_temperature_precipitation_and_dry_season():
+    # Arabica is a perennial of low-seasonality highlands: annual means fit,
+    # plus the dry season that triggers flowering. Altitude was an uncited
+    # stand-in for temperature; scoring both would count the same limit twice.
+    assert set(THRESHOLDS) == {"mean_annual_temp_c", "annual_precipitation_mm", "dry_months"}
 
 
 def test_temperature_optimum_from_literature_viable_limits_from_ecocrop():
@@ -49,7 +49,21 @@ def test_precipitation_optimum_from_literature_viable_limits_from_ecocrop():
     assert _trapezoid("annual_precipitation_mm") == (750.0, 1200.0, 1800.0, 4200.0)
 
 
-@pytest.mark.parametrize("variable", sorted(THRESHOLDS))
+def test_dry_season_follows_the_sys_classes_with_the_same_dry_month_definition():
+    # Grüter et al. 2022 (PLoS ONE), from Sys et al. 1993: dry months are
+    # months with P < ½ PET, as climate_variables.yaml computes them.
+    # S1 1-4, S2 0-1 and 4-5, S3 5-6, N > 6. Optimum = S1; the score falls one
+    # third per month, so 0 and 5 (S2) score 0.67, 6 (S3) 0.33 and 7 (N) 0.
+    assert _trapezoid("dry_months") == (-2.0, 1.0, 4.0, 7.0)
+
+
+def test_dry_season_citation_names_the_classes_and_the_definition():
+    citation = PROFILE["threshold_sources"]["dry_months"]
+    for text in ("Grüter", "Sys", "P < ½ PET", "S1 1-4", "Haarer"):
+        assert text in citation
+
+
+@pytest.mark.parametrize("variable", ["mean_annual_temp_c", "annual_precipitation_mm"])
 def test_every_threshold_cites_both_its_sources(variable):
     citation = PROFILE["threshold_sources"][variable]
     assert "DaMatta" in citation
