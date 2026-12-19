@@ -38,13 +38,15 @@ def _check_growing_season(profile: dict) -> None:
     if not 1 <= low <= high <= 366:
         raise ValueError("growing_season: crop_cycle_days must have 1 <= min <= max <= 366 days.")
     for limits in ("mean_temp_c", "season_rain_mm"):
+        if limits == "season_rain_mm" and not season.get(limits):
+            continue  # optional: rainfall may be scored as a threshold instead
         values = [float((season.get(limits) or {})[key]) for key in _ORDER]
         if values != sorted(values):
             raise ValueError(
                 f"growing_season: '{limits}' is out of order: it must rise "
                 "viable_min <= optimal_min <= optimal_max <= viable_max."
             )
-    if min(float(v) for v in season["season_rain_mm"].values()) < 0:
+    if min(float(v) for v in (season.get("season_rain_mm") or {0: 0}).values()) < 0:
         raise ValueError("growing_season: season_rain_mm cannot be negative.")
     cited = profile.get("threshold_sources") or {}
     if not str(cited.get("growing_season") or "").strip() and "growing_season" not in (

@@ -10,6 +10,7 @@ from groundshift.core.calibration.anchor_scorer import score_anchors
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
@@ -272,7 +273,11 @@ def future_source(gcms: list[str]) -> WorldClimFutureSource:
 
 
 def _print_caveats(profile: dict) -> None:
-    # What might not be true, said with every result (core/envelope/caveats.py).
+    # How a growing season is scored, then what might not be true, said with
+    # every result (core/envelope/ecocrop.py, core/envelope/caveats.py).
+    season = profile["climate_envelope"].get("growing_season")
+    if season:
+        print(f"  growing season: {EcocropSeason.from_profile(season).calculator().definition}")
     caveats = profile_caveats(profile, load_calculators())
     if not caveats:
         print("  caveats: none")

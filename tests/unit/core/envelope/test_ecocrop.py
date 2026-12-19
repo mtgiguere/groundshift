@@ -123,3 +123,13 @@ def test_the_calculator_names_the_method_and_its_settings():
     assert "Ecocrop" in calculator.definition and "Recocrop" in calculator.definition
     assert "120-day" in calculator.definition
     assert "monthly mean minimum" in calculator.caveat
+
+
+def test_season_rainfall_is_optional():
+    # Recocrop scores whichever predictors it is given; a profile may score
+    # rainfall another way (e.g. as annual rainfall, as Ecocrop labels it).
+    no_rain = {k: v for k, v in WHEAT.items() if k != "season_rain_mm"}
+    season = EcocropSeason.from_profile(no_rain)
+    assert season.monthly_rain_mm is None
+    assert _score(season, _climate(18, 0)) == 1.0
+    assert "rainfall" not in season.calculator().definition

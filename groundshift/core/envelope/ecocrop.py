@@ -67,7 +67,7 @@ class EcocropSeason:
     cycle_min_days: int
     cycle_max_days: int
     mean_temp_c: tuple[float, float, float, float]
-    season_rain_mm: tuple[float, float, float, float]
+    season_rain_mm: tuple[float, float, float, float] | None = None
     killing_temp_c: float | None = None
 
     @classmethod
@@ -80,7 +80,11 @@ class EcocropSeason:
             cycle_min_days=int(cycle["min"]),
             cycle_max_days=int(cycle["max"]),
             mean_temp_c=tuple(float(block["mean_temp_c"][k]) for k in _ORDER),
-            season_rain_mm=tuple(float(block["season_rain_mm"][k]) for k in _ORDER),
+            season_rain_mm=(
+                tuple(float(block["season_rain_mm"][k]) for k in _ORDER)
+                if block.get("season_rain_mm")
+                else None
+            ),
             killing_temp_c=None if killing is None else float(killing),
         )
 
@@ -90,7 +94,9 @@ class EcocropSeason:
         return _HALF_MONTH_DAYS * round(days / _HALF_MONTH_DAYS)
 
     @property
-    def monthly_rain_mm(self) -> tuple[int, int, int, int]:
+    def monthly_rain_mm(self) -> tuple[int, int, int, int] | None:
+        if self.season_rain_mm is None:
+            return None
         mean = (self.cycle_min_days + self.cycle_max_days) / 2
         wide, narrow = (
             (mean + 30, mean - 30) if self.cycle_max_days > self.cycle_min_days else (mean, mean)
@@ -103,11 +109,9 @@ class EcocropSeason:
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
         tavg = climate.tavg.transpose("month", ...)
         steps = [_trapezoid(half_months(tavg.values), self.mean_temp_c)]
-        steps.append(
-            _trapezoid(
-                half_months(climate.prec.transpose("month", ...).values), self.monthly_rain_mm
-            )
-        )
+        if self.monthly_rain_mm is not None:
+            prec = half_months(climate.prec.transpose("month", ...).values)
+            steps.append(_trapezoid(prec, self.monthly_rain_mm))
         if self.killing_temp_c is not None:
             k = self.killing_temp_c
             tmin = half_months(climate.tmin.transpose("month", ...).values)
@@ -119,12 +123,14 @@ class EcocropSeason:
         return template.copy(data=best)
 
     def calculator(self) -> Calculator:
-        rain = "/".join(str(r) for r in self.monthly_rain_mm)
         definition = (
             f"FAO Ecocrop planting-window score (Recocrop, Hijmans): best {self.duration_days}-day "
             f"season, every half-month within mean temperature "
-            f"{'/'.join(f'{t:g}' for t in self.mean_temp_c)} °C and monthly rainfall {rain} mm"
+            f"{'/'.join(f'{t:g}' for t in self.mean_temp_c)} °C"
         )
+        if self.monthly_rain_mm is not None:
+            rain = "/".join(str(r) for r in self.monthly_rain_mm)
+            definition += f" and monthly rainfall {rain} mm"
         caveat = ""
         if self.killing_temp_c is not None:
             definition += f", minimum temperature above {self.killing_temp_c:g} °C"

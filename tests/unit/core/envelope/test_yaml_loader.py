@@ -200,3 +200,8 @@ def test_an_unknown_growing_season_method_is_refused(tmp_path):
     bad = _SEASON_YAML.replace("method: ecocrop", "method: guesswork")
     with pytest.raises(ValueError, match="method"):
         load_profile_from_yaml(_season_file(tmp_path, season=bad))
+
+
+def test_a_growing_season_without_season_rainfall_loads(tmp_path):
+    text = "\n".join(line for line in _SEASON_YAML.splitlines() if "season_rain_mm" not in line)
+    assert load_profile_from_yaml(_season_file(tmp_path, season=text + "\n"))
