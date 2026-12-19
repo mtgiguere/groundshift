@@ -7,6 +7,7 @@ import xarray as xr
 
 from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
 from groundshift.models.bounding_box import BoundingBox
+from groundshift.models.time_range import TimeRange
 
 # WorldClim's historical monthly weather (CRU-TS 4.06) covers these years.
 HISTORICAL_FIRST_YEAR, HISTORICAL_LAST_YEAR = 1960, 2021
@@ -41,7 +42,7 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
     def _download_command(self) -> str:
         return "python scripts/ingest/download_worldclim.py"
 
-    def monthly(self, region: BoundingBox) -> MonthlyClimate:
+    def monthly(self, region: BoundingBox, time_range: TimeRange | None = None) -> MonthlyClimate:
         return MonthlyClimate(
             tmin=self._read("tmin", region),
             tmax=self._read("tmax", region),

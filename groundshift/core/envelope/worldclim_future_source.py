@@ -1,23 +1,21 @@
 from pathlib import Path
 
+import numpy as np
 import rioxarray
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
-from groundshift.core.envelope.worldclim_source import WorldClimSource
+from groundshift.core.envelope.monthly import (
+    BIOCLIM,
+    MonthlyClimate,
+    MonthlyClimateProvider,
+)
+from groundshift.core.envelope.monthly_source import STATIC_VARIABLES, MonthlyClimateSource
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
-# Bioclim band for each climate variable (band N = WorldClim bio N).
-_BIOCLIM_BAND: dict[str, int] = {
-    "mean_annual_temp_c": 1,
-    "warmest_month_max_temp_c": 5,
-    "warmest_quarter_temp_c": 10,
-    "annual_precipitation_mm": 12,
-}
-
-# Variables that do not change with climate, read from the WorldClim baseline.
-_STATIC_VARIABLES = frozenset({"altitude_m"})
+_MONTHLY_VARIABLES = ("tmin", "tmax", "prec")
 
 # How outputs name this data, so every projection says what drove it.
 DATASET = "WorldClim 2.1 CMIP6 downscaled projections"
@@ -60,71 +58,99 @@ def describe_models(gcms: list[str]) -> str:
     return f"{DATASET}, mean of {len(gcms)} models: {', '.join(gcms)}"
 
 
-class WorldClimFutureSource(ClimateDataSource):
-    """ClimateDataSource backed by WorldClim 2.1 CMIP6 downscaled bioclim projections.
-
-    WorldClim bias-corrects and downscales each CMIP6 model onto the same 10
-    arc-minute grid as its 1970–2000 baseline, so future and current scores
-    line up cell for cell.
+class WorldClimCMIP6Provider(MonthlyClimateProvider):
+    """One CMIP6 model's monthly projections, as downscaled by WorldClim 2.1.
 
     Files keep WorldClim's names:
-    future_dir/wc2.1_10m_bioc_{gcm}_{scenario}_{period}.tif, 19 bands (bio 1–19).
-
-    time_range.scenario (e.g. "ssp245") and time_range.horizon_year (the end
-    year of a 20-year period: 2040, 2060, 2080 or 2100) are required. With
-    several models, the result is their mean; a cell missing in any model is
-    NaN. Elevation comes from the baseline (baseline_dir), since it does not
-    change with climate.
+    future_dir/wc2.1_10m_{tmin|tmax|prec}_{gcm}_{scenario}_{period}.tif,
+    12 bands (band N = month N). time_range.scenario and
+    time_range.horizon_year choose the file.
     """
 
-    def __init__(self, future_dir: Path, baseline_dir: Path, *, gcms: list[str]) -> None:
-        if not gcms:
-            raise ValueError("WorldClimFutureSource needs at least one climate model (gcms).")
+    def __init__(self, future_dir: Path, gcm: str) -> None:
         self._future_dir = Path(future_dir)
-        self._baseline = WorldClimSource(baseline_dir)
-        self._gcms = list(gcms)
+        self._gcm = gcm
 
     def provenance(self) -> str:
-        return describe_models(self._gcms)
+        return f"{DATASET}, 1 model: {self._gcm}"
 
-    def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
-        if variable in _STATIC_VARIABLES:
-            return self._baseline.fetch(variable, region, time_range)
-        if variable not in _BIOCLIM_BAND:
-            known = sorted(_BIOCLIM_BAND.keys() | _STATIC_VARIABLES)
-            raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
+    def filenames(self, scenario: str, horizon_year: int) -> list[str]:
+        period = period_label(horizon_year)
+        return [
+            f"wc2.1_10m_{variable}_{self._gcm}_{scenario}_{period}.tif"
+            for variable in _MONTHLY_VARIABLES
+        ]
 
-        if not time_range.scenario:
+    def monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
+        if not time_range or not time_range.scenario:
             raise ValueError("WorldClimFutureSource requires time_range.scenario (e.g. 'ssp245')")
         if not time_range.horizon_year:
             raise ValueError("WorldClimFutureSource requires time_range.horizon_year")
-        per_model = [
-            self._read_band(
-                self.filename(gcm, time_range.scenario, time_range.horizon_year),
-                _BIOCLIM_BAND[variable],
-                region,
-            )
-            for gcm in self._gcms
-        ]
-        # skipna=False: a cell missing in any model stays NaN rather than
-        # silently representing fewer models than were asked for.
-        return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
+        names = self.filenames(time_range.scenario, time_range.horizon_year)
+        tmin, tmax, prec = (self._read(name, region) for name in names)
+        return MonthlyClimate(tmin=tmin, tmax=tmax, prec=prec)
 
-    def filename(self, gcm: str, scenario: str, horizon_year: int) -> str:
-        """WorldClim's file name for one model, scenario and period."""
-        return f"wc2.1_10m_bioc_{gcm}_{scenario}_{period_label(horizon_year)}.tif"
-
-    def _read_band(self, filename: str, band: int, region: BoundingBox) -> xr.DataArray:
+    def _read(self, filename: str, region: BoundingBox) -> xr.DataArray:
         path = self._future_dir / filename
         if not path.exists():
             raise FileNotFoundError(
                 f"WorldClim CMIP6 file not found: {path}\n"
                 "Run: python scripts/ingest/download_worldclim_future.py"
             )
-        da = rioxarray.open_rasterio(path, masked=True).sel(band=band, drop=True)
-        return da.rio.clip_box(
+        da = rioxarray.open_rasterio(path, masked=True)
+        clipped = da.rio.clip_box(
             minx=region.min_lon,
             miny=region.min_lat,
             maxx=region.max_lon,
             maxy=region.max_lat,
         )
+        months = clipped.rename(band="month").assign_coords(month=np.arange(1, 13))
+        return months.astype("float64")
+
+
+class WorldClimFutureSource(ClimateDataSource):
+    """ClimateDataSource backed by WorldClim 2.1 CMIP6 downscaled monthly projections.
+
+    WorldClim bias-corrects and downscales each CMIP6 model onto the same 10
+    arc-minute grid as its baseline, so future and current scores line up
+    cell for cell. Variables are computed from each model's months with the
+    same calculators as the baseline (core/envelope/monthly.py), then
+    averaged across models; this reproduces WorldClim's own future bioclim
+    layers, which are rounded to 0.1.
+
+    Computing per model before averaging matters for variables such as the
+    warmest quarter: averaging the months first would blend models whose
+    seasons differ into a climate none of them projects.
+
+    time_range.scenario (e.g. "ssp245") and time_range.horizon_year (the end
+    year of a 20-year period: 2040, 2060, 2080 or 2100) are required. A cell
+    missing in any model is NaN. Elevation comes from the baseline
+    (baseline_dir), since it does not change with climate.
+    """
+
+    def __init__(self, future_dir: Path, baseline_dir: Path, *, gcms: list[str]) -> None:
+        if not gcms:
+            raise ValueError("WorldClimFutureSource needs at least one climate model (gcms).")
+        self._future_dir = Path(future_dir)
+        self._gcms = list(gcms)
+        self._providers = {gcm: WorldClimCMIP6Provider(future_dir, gcm) for gcm in self._gcms}
+        self._models = {gcm: MonthlyClimateSource(p) for gcm, p in self._providers.items()}
+        self._elevation = WorldClimElevationSource(baseline_dir)
+
+    def provenance(self) -> str:
+        return describe_models(self._gcms)
+
+    def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        if variable in STATIC_VARIABLES:
+            return self._elevation.fetch(variable, region, time_range)
+        if variable not in BIOCLIM:
+            known = sorted(BIOCLIM.keys() | STATIC_VARIABLES)
+            raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
+        per_model = [model.fetch(variable, region, time_range) for model in self._models.values()]
+        # skipna=False: a cell missing in any model stays NaN rather than
+        # silently representing fewer models than were asked for.
+        return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
+
+    def filenames(self, gcm: str, scenario: str, horizon_year: int) -> list[str]:
+        """WorldClim's file names for one model, scenario and period."""
+        return WorldClimCMIP6Provider(self._future_dir, gcm).filenames(scenario, horizon_year)

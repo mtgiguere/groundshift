@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import xarray as xr
 
 from groundshift.models.bounding_box import BoundingBox
+from groundshift.models.time_range import TimeRange
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,14 @@ class MonthlyClimate:
 
 
 class MonthlyClimateProvider(ABC):
-    """Where monthly climate comes from: one dataset, one period."""
+    """Where monthly climate comes from: one dataset and its period.
+
+    A baseline provider has one fixed period and ignores time_range; a
+    projection provider reads its scenario and horizon from it.
+    """
 
     @abstractmethod
-    def monthly(self, region: BoundingBox) -> MonthlyClimate:
+    def monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
         """Return the 12 monthly grids over the region."""
 
     @abstractmethod

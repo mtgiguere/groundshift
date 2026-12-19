@@ -1,8 +1,10 @@
 """
-Tests for WorldClimFutureSource: WorldClim 2.1 CMIP6 downscaled bioclim projections.
+Tests for WorldClimFutureSource: WorldClim 2.1 CMIP6 downscaled monthly projections.
 
-Synthetic 19-band GeoTIFFs use WorldClim's own file names
-(wc2.1_10m_bioc_{GCM}_{ssp}_{period}.tif) and band layout (band N = bio N).
+Synthetic 12-band GeoTIFFs use WorldClim's own file names
+(wc2.1_10m_{tmin|tmax|prec}_{GCM}_{ssp}_{period}.tif), band N = month N.
+Variables are computed from the months with the same calculators as the
+baseline, per model, then averaged across models.
 """
 
 from datetime import datetime
@@ -21,6 +23,8 @@ from groundshift.models.time_range import TimeRange
 
 REGION = BoundingBox(min_lon=35.0, min_lat=3.0, max_lon=42.0, max_lat=15.0)
 
+FLAT = [20.0] * 12
+
 
 def _time_range(scenario: str | None = "ssp245", horizon_year: int | None = 2060) -> TimeRange:
     return TimeRange(
@@ -31,17 +35,10 @@ def _time_range(scenario: str | None = "ssp245", horizon_year: int | None = 2060
     )
 
 
-def _write_bioc(path: Path, band_values: dict[int, float] | None = None, nan_cols: int = 0) -> None:
-    """Write a 19-band bioclim GeoTIFF over lon 30–50, lat -5–20.
-
-    Band N holds band_values.get(N, N * 10.0) everywhere, so each band is identifiable.
-    The first nan_cols columns are NaN (WorldClim's nodata, e.g. ocean).
-    """
-    band_values = band_values or {}
+def _write_12(path: Path, months: list[float], nan_cols: int = 0) -> None:
+    """Write a 12-band GeoTIFF over lon 30–50, lat -5–20; band N holds months[N-1]."""
     height, width = 25, 20
-    data = np.stack(
-        [np.full((height, width), band_values.get(n, n * 10.0), "float32") for n in range(1, 20)]
-    )
+    data = np.stack([np.full((height, width), v, "float32") for v in months])
     data[:, :, :nan_cols] = np.nan
     with rasterio.open(
         path,
@@ -49,13 +46,28 @@ def _write_bioc(path: Path, band_values: dict[int, float] | None = None, nan_col
         driver="GTiff",
         height=height,
         width=width,
-        count=19,
+        count=12,
         dtype="float32",
         crs=CRS.from_epsg(4326),
         transform=from_bounds(30.0, -5.0, 50.0, 20.0, width, height),
         nodata=np.nan,
     ) as dst:
         dst.write(data)
+
+
+def _write_model(
+    future: Path,
+    gcm: str,
+    *,
+    tmin: list[float] = FLAT,
+    tmax: list[float] = FLAT,
+    prec: list[float] = FLAT,
+    ssp: str = "ssp245",
+    period: str = "2041-2060",
+    nan_cols: int = 0,
+) -> None:
+    for variable, months in (("tmin", tmin), ("tmax", tmax), ("prec", prec)):
+        _write_12(future / f"wc2.1_10m_{variable}_{gcm}_{ssp}_{period}.tif", months, nan_cols)
 
 
 def _write_elevation(baseline_dir: Path, value: float) -> None:
@@ -74,10 +86,6 @@ def _write_elevation(baseline_dir: Path, value: float) -> None:
         dst.write(np.full((1, height, width), value, "float32"))
 
 
-def _bioc_name(gcm: str, ssp: str = "ssp245", period: str = "2041-2060") -> str:
-    return f"wc2.1_10m_bioc_{gcm}_{ssp}_{period}.tif"
-
-
 @pytest.fixture
 def dirs(tmp_path: Path) -> tuple[Path, Path]:
     future = tmp_path / "future"
@@ -91,6 +99,11 @@ def _make_source(future: Path, baseline: Path, gcms: list[str]):
     from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
 
     return WorldClimFutureSource(future, baseline, gcms=gcms)
+
+
+def _fetch(dirs, gcms, variable, time_range=None) -> float:
+    result = _make_source(*dirs, gcms=gcms).fetch(variable, REGION, time_range or _time_range())
+    return float(result.mean())
 
 
 # --- degenerate and invalid input -------------------------------------------
@@ -145,55 +158,66 @@ def test_is_a_climate_data_source(dirs):
     assert isinstance(_make_source(*dirs, gcms=["MRI-ESM2-0"]), ClimateDataSource)
 
 
-def test_mean_annual_temperature_is_bioclim_band_1(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {1: 23.5})
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "mean_annual_temp_c", REGION, _time_range()
-    )
-    assert float(result.mean()) == pytest.approx(23.5)
+def test_mean_annual_temperature_is_the_mean_of_monthly_midpoints(dirs):
+    _write_model(dirs[0], "MRI-ESM2-0", tmin=[15.0] * 12, tmax=[32.0] * 12)
+    assert _fetch(dirs, ["MRI-ESM2-0"], "mean_annual_temp_c") == pytest.approx(23.5)
 
 
-def test_annual_precipitation_is_bioclim_band_12(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {12: 1450.0})
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "annual_precipitation_mm", REGION, _time_range()
-    )
-    assert float(result.mean()) == pytest.approx(1450.0)
+def test_annual_precipitation_is_the_sum_of_the_months(dirs):
+    _write_model(dirs[0], "MRI-ESM2-0", prec=[100.0] * 6 + [50.0] * 6)
+    assert _fetch(dirs, ["MRI-ESM2-0"], "annual_precipitation_mm") == pytest.approx(900.0)
+
+
+def test_warmest_month_max_is_the_highest_monthly_maximum(dirs):
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=[30.0] * 11 + [33.7])
+    assert _fetch(dirs, ["MRI-ESM2-0"], "warmest_month_max_temp_c") == pytest.approx(33.7)
+
+
+def test_warmest_quarter_wraps_around_the_year(dirs):
+    # Warmest in Dec-Jan-Feb: only found if quarters wrap from December.
+    warm_summer_south = [26.0, 26.0] + [10.0] * 9 + [26.0]
+    _write_model(dirs[0], "MRI-ESM2-0", tmin=warm_summer_south, tmax=warm_summer_south)
+    assert _fetch(dirs, ["MRI-ESM2-0"], "warmest_quarter_temp_c") == pytest.approx(26.0)
 
 
 def test_horizon_year_selects_the_period_ending_that_year(dirs):
     # 2100 → 2081–2100. Values differ per file so a wrong period cannot pass.
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0", "ssp585", "2041-2060"), {1: 20.0})
-    _write_bioc(future / _bioc_name("MRI-ESM2-0", "ssp585", "2081-2100"), {1: 25.0})
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "mean_annual_temp_c", REGION, _time_range("ssp585", 2100)
-    )
-    assert float(result.mean()) == pytest.approx(25.0)
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=[20.0] * 12, ssp="ssp585", period="2041-2060")
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=[25.0] * 12, ssp="ssp585", period="2081-2100")
+    result = _fetch(dirs, ["MRI-ESM2-0"], "warmest_month_max_temp_c", _time_range("ssp585", 2100))
+    assert result == pytest.approx(25.0)
 
 
 def test_several_models_are_averaged(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {1: 20.0})
-    _write_bioc(future / _bioc_name("UKESM1-0-LL"), {1: 24.0})
-    result = _make_source(future, baseline, ["MRI-ESM2-0", "UKESM1-0-LL"]).fetch(
-        "mean_annual_temp_c", REGION, _time_range()
-    )
-    assert float(result.mean()) == pytest.approx(22.0)
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=[20.0] * 12)
+    _write_model(dirs[0], "UKESM1-0-LL", tmax=[24.0] * 12)
+    result = _fetch(dirs, ["MRI-ESM2-0", "UKESM1-0-LL"], "warmest_month_max_temp_c")
+    assert result == pytest.approx(22.0)
+
+
+def test_each_model_computes_its_variables_before_models_are_averaged(dirs):
+    # One model peaks in January, the other in July. Each model's warmest
+    # month is 30 °C, so the ensemble's is 30 °C. Averaging the months first
+    # would flatten both peaks into 20 °C and report a warmest month that no
+    # model projects.
+    jan_peak = [30.0] + [10.0] * 11
+    jul_peak = [10.0] * 6 + [30.0] + [10.0] * 5
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=jan_peak)
+    _write_model(dirs[0], "UKESM1-0-LL", tmax=jul_peak)
+    result = _fetch(dirs, ["MRI-ESM2-0", "UKESM1-0-LL"], "warmest_month_max_temp_c")
+    assert result == pytest.approx(30.0)
 
 
 def test_nodata_is_nan_and_a_cell_missing_in_any_model_stays_nan(dirs):
     # If one model has no value, averaging the others would quietly change
     # which models the cell represents. Keep it NaN instead.
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {1: 20.0}, nan_cols=10)
-    _write_bioc(future / _bioc_name("UKESM1-0-LL"), {1: 24.0})
-    result = _make_source(future, baseline, ["MRI-ESM2-0", "UKESM1-0-LL"]).fetch(
-        "mean_annual_temp_c", REGION, _time_range()
+    _write_model(dirs[0], "MRI-ESM2-0", tmax=[20.0] * 12, nan_cols=10)
+    _write_model(dirs[0], "UKESM1-0-LL", tmax=[24.0] * 12)
+    values = (
+        _make_source(*dirs, gcms=["MRI-ESM2-0", "UKESM1-0-LL"])
+        .fetch("warmest_month_max_temp_c", REGION, _time_range())
+        .values
     )
-    values = result.values
     assert np.isnan(values).any()
     assert np.nanmin(values) == pytest.approx(22.0)
 
@@ -201,18 +225,14 @@ def test_nodata_is_nan_and_a_cell_missing_in_any_model_stays_nan(dirs):
 def test_altitude_comes_from_the_baseline_and_ignores_scenario(dirs):
     # Elevation does not change with climate; it is read from WorldClim's
     # baseline elevation file, so no future file is needed for it.
-    future, baseline = dirs
-    _write_elevation(baseline, 1650.0)
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "altitude_m", REGION, _time_range("ssp585", 2100)
-    )
-    assert float(result.mean()) == pytest.approx(1650.0)
+    _write_elevation(dirs[1], 1650.0)
+    result = _fetch(dirs, ["MRI-ESM2-0"], "altitude_m", _time_range("ssp585", 2100))
+    assert result == pytest.approx(1650.0)
 
 
 def test_fetch_clips_to_region_with_y_x_dims(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"))
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
+    _write_model(dirs[0], "MRI-ESM2-0")
+    result = _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch(
         "mean_annual_temp_c", REGION, _time_range()
     )
     assert isinstance(result, xr.DataArray)
@@ -226,11 +246,13 @@ def test_fetch_clips_to_region_with_y_x_dims(dirs):
 # --- shared names (ingest and CLI use these, so they cannot drift) ------------
 
 
-def test_filename_is_the_worldclim_file_the_source_reads(dirs):
+def test_filenames_are_the_worldclim_files_the_source_reads(dirs):
     source = _make_source(*dirs, gcms=["MRI-ESM2-0"])
-    assert source.filename("MRI-ESM2-0", "ssp585", 2100) == (
-        "wc2.1_10m_bioc_MRI-ESM2-0_ssp585_2081-2100.tif"
-    )
+    assert source.filenames("MRI-ESM2-0", "ssp585", 2100) == [
+        "wc2.1_10m_tmin_MRI-ESM2-0_ssp585_2081-2100.tif",
+        "wc2.1_10m_tmax_MRI-ESM2-0_ssp585_2081-2100.tif",
+        "wc2.1_10m_prec_MRI-ESM2-0_ssp585_2081-2100.tif",
+    ]
 
 
 def test_default_models_are_four_gaez_v5_models_plus_miroc6():
@@ -250,29 +272,11 @@ def test_default_models_are_four_gaez_v5_models_plus_miroc6():
     ]
 
 
-def test_warmest_quarter_temperature_is_bioclim_band_10(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {10: 26.1})
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "warmest_quarter_temp_c", REGION, _time_range()
-    )
-    assert float(result.mean()) == pytest.approx(26.1)
-
-
 def test_unknown_variable_raises_unsupported_variable_error(dirs):
     from groundshift.core.envelope.climate_source import UnsupportedVariableError
 
     with pytest.raises(UnsupportedVariableError):
         _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch("soil_ph", REGION, _time_range())
-
-
-def test_warmest_month_max_temperature_is_bioclim_band_5(dirs):
-    future, baseline = dirs
-    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {5: 33.7})
-    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
-        "warmest_month_max_temp_c", REGION, _time_range()
-    )
-    assert float(result.mean()) == pytest.approx(33.7)
 
 
 def test_provenance_names_one_model(dirs):

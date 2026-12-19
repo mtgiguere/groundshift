@@ -113,7 +113,7 @@ python scripts/ingest/download_era5.py
 # Sentinel-2 NDVI composite — free, no account required (uses AWS Earth Search)
 python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 
-# CMIP6 projections, downscaled by WorldClim — free, no account required (~1 GB for the defaults)
+# CMIP6 monthly projections, downscaled by WorldClim — free, no account required (~1.6 GB for the defaults)
 python scripts/ingest/download_worldclim_future.py
 
 # Raw CMIP6 (Pangeo/Google Cloud) — only needed to derive drought/heat plugin data
@@ -202,11 +202,11 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
 #
-#   [ssp245 / 2021-2040]  gaining=1469  losing= 646  mean_delta=+0.028
-#   [ssp245 / 2041-2060]  gaining=1488  losing= 762  mean_delta=+0.033
+#   [ssp245 / 2021-2040]  gaining=1469  losing= 648  mean_delta=+0.028
+#   [ssp245 / 2041-2060]  gaining=1488  losing= 761  mean_delta=+0.033
 #   [ssp245 / 2081-2100]  gaining=1464  losing= 888  mean_delta=+0.028
-#   [ssp585 / 2021-2040]  gaining=1551  losing= 671  mean_delta=+0.035
-#   [ssp585 / 2041-2060]  gaining=1600  losing= 819  mean_delta=+0.043
+#   [ssp585 / 2021-2040]  gaining=1551  losing= 670  mean_delta=+0.035
+#   [ssp585 / 2041-2060]  gaining=1601  losing= 818  mean_delta=+0.043
 #   [ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
@@ -215,15 +215,15 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   [ssp245 / 2081-2100]   643 cells  confidence=low
 #   [ssp585 / 2021-2040]   619 cells  confidence=low
 #   [ssp585 / 2041-2060]   753 cells  confidence=low
-#   [ssp585 / 2081-2100]   806 cells  confidence=low
+#   [ssp585 / 2081-2100]   812 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
 #   [ssp245 / 2021-2040]     0 cells  confidence=low
 #   [ssp245 / 2041-2060]   457 cells  confidence=low
-#   [ssp245 / 2081-2100]   648 cells  confidence=low
+#   [ssp245 / 2081-2100]   647 cells  confidence=low
 #   [ssp585 / 2021-2040]     0 cells  confidence=low
 #   [ssp585 / 2041-2060]   528 cells  confidence=low
-#   [ssp585 / 2081-2100]   911 cells  confidence=low
+#   [ssp585 / 2081-2100]   910 cells  confidence=low
 ```
 
 ### Run tests

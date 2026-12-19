@@ -56,8 +56,8 @@ _REGION = BoundingBox(min_lon=35.0, min_lat=5.0, max_lon=40.0, max_lat=10.0)
 
 def _skip_if_no_data() -> None:
     source = WorldClimFutureSource(_FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM])
-    future_file = _FUTURE_DIR / source.filename(_GCM, _SCENARIO, _HORIZON)
-    if not any(_BASELINE_DIR.glob("*.tif")) or not future_file.exists():
+    future_files = [_FUTURE_DIR / n for n in source.filenames(_GCM, _SCENARIO, _HORIZON)]
+    if not any(_BASELINE_DIR.glob("*.tif")) or not all(f.exists() for f in future_files):
         pytest.skip(
             "WorldClim baseline or CMIP6 projection not on disk — see this module's docstring"
         )
