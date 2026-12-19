@@ -47,8 +47,10 @@ def test_irrigation_does_not_fix_heat(score):
     assert score("wine_grape", "sahara", water="irrigated") < 0.05
 
 
-def test_winter_wheat_country_scores_low_as_the_wheat_profile_declares(score):
-    assert score("wheat", "kansas") < 0.5
+def test_kansas_winter_wheat_country_suits_wheat(score):
+    # Kansas's summers are too hot for a spring season; its winter wheat passes
+    # GAEZ v4's dormancy, cold-kill and vernalization test.
+    assert score("wheat", "kansas") > 0.5
 
 
 @pytest.mark.parametrize("place", ["bordeaux", "pampas"])

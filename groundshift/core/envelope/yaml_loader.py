@@ -21,6 +21,7 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_order(profile)
     _check_provenance(profile)
     _check_growing_season(profile)
+    _check_winter_season(profile)
     _check_anchors(profile)
     return profile
 
@@ -71,6 +72,56 @@ def _check_growing_season(profile: dict) -> None:
     ):
         raise ValueError(
             "'growing_season' has no citation in threshold_sources and no reason "
+            "under uncited: say where the numbers came from, or that nobody knows."
+        )
+
+
+def _check_winter_season(profile: dict) -> None:
+    """A GAEZ winter season (core/envelope/winter.py) that can be true."""
+    season = (profile.get("climate_envelope") or {}).get("winter_season")
+    if not season:
+        return
+    if season.get("method") != "gaez_winter":
+        raise ValueError(
+            f"winter_season: method '{season.get('method')}' is unknown; "
+            "the method is 'gaez_winter'."
+        )
+    if not 1 <= int(season["dormancy_max_days"]) <= 365:
+        raise ValueError("winter_season: dormancy_max_days must be 1 to 365.")
+    kill = season["cold_kill_c"]
+    if float(kill["continental"]) > float(kill["oceanic"]):
+        raise ValueError(
+            "winter_season: cold_kill_c continental must be at or below oceanic "
+            "(continental winters are survived colder in GAEZ)."
+        )
+    vern = season["vernalization"]
+    if not float(vern["tvn"]) < float(vern["tvopt"]) < float(vern["tvx"]):
+        raise ValueError("winter_season: vernalization needs tvn < tvopt < tvx.")
+    if not 0 <= float(vern["vd0"]) < float(vern["vd100"]):
+        raise ValueError("winter_season: vernalization needs 0 <= vd0 < vd100.")
+    if int(vern["after_days"]) < 0:
+        raise ValueError("winter_season: vernalization after_days cannot be negative.")
+    cycles = season.get("cycles") or []
+    if not cycles:
+        raise ValueError("winter_season: give at least one crop cycle.")
+    for cycle in cycles:
+        pre, post = int(cycle["pre_days"]), int(cycle["post_days"])
+        if pre < 1 or post < 1 or pre + post > 365:
+            raise ValueError(
+                "winter_season: each cycle needs pre_days, post_days >= 1, together <= 365."
+            )
+        heat = [float(v) for v in cycle["heat_units"]]
+        if len(heat) != 4 or heat != sorted(heat) or heat[0] == heat[1] or heat[2] == heat[3]:
+            raise ValueError(
+                "winter_season: heat_units must be four rising numbers: range low, "
+                "optimum low, optimum high, range high (the range wider than the optimum)."
+            )
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get("winter_season") or "").strip() and "winter_season" not in (
+        profile.get("uncited") or {}
+    ):
+        raise ValueError(
+            "'winter_season' has no citation in threshold_sources and no reason "
             "under uncited: say where the numbers came from, or that nobody knows."
         )
 

@@ -56,8 +56,47 @@ def test_places_wheat_cannot_grow_score_near_zero(score, bbox):
     assert score(bbox) < 0.05
 
 
+_WINTER_BELTS = {
+    "Kansas": (-99.5, 37.5, -98.0, 39.0),
+    "Poltava, Ukraine": (33.0, 49.0, 35.0, 50.0),
+    "Henan, North China Plain": (113.0, 34.0, 115.0, 35.0),
+    "Montana": (-111.0, 47.0, -108.0, 48.5),
+}
+
+
+@pytest.fixture(scope="module")
+def winter_test():
+    """GAEZ v4's winter-wheat test alone, on WorldClim 1981-2000."""
+    from groundshift.cli import baseline_source
+    from groundshift.core.envelope.winter import WinterSeason
+
+    source, time_range = baseline_source()
+    block = load_profile_from_yaml(_PROFILE)["climate_envelope"]["winter_season"]
+    calculator = WinterSeason.from_profile(block).calculator()
+
+    def _score(bbox):
+        region = BoundingBox(min_lon=bbox[0], min_lat=bbox[1], max_lon=bbox[2], max_lat=bbox[3])
+        return float(source.compute(calculator, region, time_range).mean())
+
+    return _score
+
+
 @pytest.mark.integration
-def test_winter_wheat_country_scores_low_as_the_profile_declares(score):
-    # Kansas: listed under not_scored (winter wheat). If this starts passing
-    # 0.5, winter wheat is being modelled and the declaration must change.
-    assert score((-99.5, 37.5, -98.0, 39.0)) < 0.5
+@pytest.mark.parametrize("place", sorted(_WINTER_BELTS))
+def test_winter_wheat_belts_pass_the_winter_test(winter_test, place):
+    assert winter_test(_WINTER_BELTS[place]) > 0.9
+
+
+@pytest.mark.integration
+def test_siberian_winters_are_too_long_for_winter_wheat(winter_test):
+    assert winter_test((100.0, 60.0, 110.0, 65.0)) < 0.05
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("place", ["Kansas", "Henan, North China Plain"])
+def test_winter_wheat_belts_with_enough_rain_score_well(score, place):
+    # Kansas's summers are too hot for a spring season; with winter wheat it
+    # scores well. Drier belts (Montana about 380 mm a year, Poltava about 520)
+    # pass the winter test but are held down by annual rainfall (Ecocrop's
+    # optimum 750-900 mm).
+    assert score(_WINTER_BELTS[place]) > 0.5

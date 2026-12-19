@@ -96,8 +96,34 @@ def test_wheat_scores_ecocrops_planting_window_and_annual_rainfall():
         assert "Ecocrop" in profile["threshold_sources"][key]
     assert "Recocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
     assert not profile.get("uncited")
-    assert "winter wheat" in profile["not_scored"]
+    assert "winter wheat" not in profile["not_scored"]
     assert "35" in profile["not_scored"]["heat at grain filling"]
+
+
+def test_wheat_scores_winter_wheat_by_gaez_v4s_hibernating_crop_test():
+    # GAEZ v4 Model Documentation (FAO & IIASA 2021): Table A4-3.2 note,
+    # Table A4-4.1 (winter wheat 5/15/-1, VD0 10, VD100 45), Table A4-1.3.
+    profile = load_profile_from_yaml(_PROFILES_DIR / "wheat.yaml")
+    winter = profile["climate_envelope"]["winter_season"]
+    assert winter["method"] == "gaez_winter"
+    assert winter["dormancy_below_c"] == 5.0 and winter["dormancy_max_days"] == 200
+    assert winter["cold_kill_c"] == {"oceanic": -8.0, "continental": -11.0}
+    assert winter["vernalization"] == {
+        "tvn": -1.0,
+        "tvopt": 5.0,
+        "tvx": 15.0,
+        "vd0": 10.0,
+        "vd100": 45.0,
+        "after_days": 60,
+    }
+    assert [(c["pre_days"], c["post_days"], c["heat_units"]) for c in winter["cycles"]] == [
+        (35, 105, [1300, 1400, 2050, 2300]),
+        (40, 120, [1400, 1500, 2200, 2500]),
+        (45, 135, [1500, 1600, 2350, 2700]),
+        (50, 150, [1600, 1700, 2500, 2900]),
+    ]
+    source = profile["threshold_sources"]["winter_season"]
+    assert "GAEZ" in source and "10.4060/cb4744en" in source and "RR-02-002" in source
 
 
 @pytest.mark.parametrize(
