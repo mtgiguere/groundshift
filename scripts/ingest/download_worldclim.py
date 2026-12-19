@@ -50,8 +50,26 @@ def _expected_filenames(resolution: str) -> list[str]:
     ]
 
 
+_MONTHLY_VARIABLES = ("tmin", "tmax", "prec")
+
+
+def _monthly_url(variable: str, resolution: str) -> str:
+    return f"{_BASE_URL}/wc2.1_{resolution}_{variable}.zip"
+
+
+def _monthly_filenames(resolution: str) -> list[str]:
+    # Monthly normals WorldClimNormalsProvider reads: minimum and maximum
+    # temperature and precipitation for each month of 1970-2000.
+    return [
+        f"wc2.1_{resolution}_{variable}_{month:02d}.tif"
+        for variable in _MONTHLY_VARIABLES
+        for month in range(1, 13)
+    ]
+
+
 def _all_files_present(dest_dir: Path, resolution: str) -> bool:
-    return all((dest_dir / name).exists() for name in _expected_filenames(resolution))
+    names = _expected_filenames(resolution) + _monthly_filenames(resolution)
+    return all((dest_dir / name).exists() for name in names)
 
 
 def _download_and_extract(url: str, members: list[str], dest_dir: Path) -> None:
@@ -88,6 +106,14 @@ def download_worldclim(dest_dir: Path = DATA_DIR, resolution: str = "10m") -> No
         members=[f"wc2.1_{resolution}_elev.tif"],
         dest_dir=dest_dir,
     )
+
+    # Monthly normals: one zip per variable, 12 files each.
+    for variable in _MONTHLY_VARIABLES:
+        _download_and_extract(
+            url=_monthly_url(variable, resolution),
+            members=[n for n in _monthly_filenames(resolution) if f"_{variable}_" in n],
+            dest_dir=dest_dir,
+        )
 
     print("Done.")
 

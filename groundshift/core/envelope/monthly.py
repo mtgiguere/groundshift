@@ -1,0 +1,86 @@
+"""Climate variables computed from monthly climate, whatever dataset it comes from.
+
+A provider (WorldClim normals, a recent period, a projection, an organisation's
+own data) supplies 12 months of minimum and maximum temperature and rainfall;
+the calculators here turn them into the variables crop profiles score. The
+bioclim definitions reproduce WorldClim's published layers exactly, checked on
+every 10′ land cell: mean temperature is the mean of (tmin + tmax) / 2, and a
+quarter is any three consecutive months, wrapping from December to January.
+"""
+
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import xarray as xr
+
+from groundshift.models.bounding_box import BoundingBox
+
+
+@dataclass(frozen=True)
+class MonthlyClimate:
+    """Monthly minimum and maximum temperature (°C) and precipitation (mm).
+
+    Each is a DataArray with a 12-step "month" dimension plus y/x.
+    """
+
+    tmin: xr.DataArray
+    tmax: xr.DataArray
+    prec: xr.DataArray
+
+    def __post_init__(self) -> None:
+        for name in ("tmin", "tmax", "prec"):
+            if getattr(self, name).sizes.get("month") != 12:
+                raise ValueError(f"MonthlyClimate.{name} must have 12 months.")
+
+    @property
+    def tavg(self) -> xr.DataArray:
+        return (self.tmin + self.tmax) / 2
+
+
+class MonthlyClimateProvider(ABC):
+    """Where monthly climate comes from: one dataset, one period."""
+
+    @abstractmethod
+    def monthly(self, region: BoundingBox) -> MonthlyClimate:
+        """Return the 12 monthly grids over the region."""
+
+    @abstractmethod
+    def provenance(self) -> str:
+        """Name the dataset, period and resolution, for every output."""
+
+
+@dataclass(frozen=True)
+class Calculator:
+    """One climate variable: how it is computed, and that definition in words."""
+
+    compute: Callable[[MonthlyClimate], xr.DataArray]
+    definition: str
+
+
+def _warmest_quarter(climate: MonthlyClimate) -> xr.DataArray:
+    tavg = climate.tavg
+    wrapped = xr.concat([tavg, tavg.isel(month=[0, 1])], dim="month")
+    quarters = wrapped.rolling(month=3).mean().isel(month=slice(2, None))
+    return quarters.max("month", skipna=False)
+
+
+BIOCLIM: dict[str, Calculator] = {
+    "mean_annual_temp_c": Calculator(
+        lambda c: c.tavg.mean("month", skipna=False),
+        "bio 1: mean of the monthly (tmin + tmax) / 2",
+    ),
+    "warmest_month_max_temp_c": Calculator(
+        lambda c: c.tmax.max("month", skipna=False),
+        "bio 5: highest monthly maximum temperature",
+    ),
+    "warmest_quarter_temp_c": Calculator(
+        _warmest_quarter,
+        "bio 10: mean (tmin + tmax) / 2 of the warmest three consecutive months, "
+        "wrapping December to January",
+    ),
+    "annual_precipitation_mm": Calculator(
+        lambda c: c.prec.sum("month", skipna=False),
+        "bio 12: sum of monthly precipitation",
+    ),
+}

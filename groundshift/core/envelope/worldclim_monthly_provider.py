@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import numpy as np
+import rioxarray
+import xarray as xr
+
+from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
+from groundshift.models.bounding_box import BoundingBox
+
+
+class WorldClimNormalsProvider(MonthlyClimateProvider):
+    """WorldClim 2.1 monthly climate normals: the 1970-2000 average of each month.
+
+    Files: base_dir/wc2.1_{resolution}_{tmin|tmax|prec}_{01..12}.tif, as
+    downloaded by scripts/ingest/download_worldclim.py. Fill values become NaN.
+    """
+
+    def __init__(self, base_dir: Path, resolution: str = "10m") -> None:
+        self._base_dir = Path(base_dir)
+        self._resolution = resolution
+
+    def provenance(self) -> str:
+        return f"WorldClim 2.1 monthly climate normals, 1970-2000 average ({self._resolution})"
+
+    def monthly(self, region: BoundingBox) -> MonthlyClimate:
+        return MonthlyClimate(
+            tmin=self._read("tmin", region),
+            tmax=self._read("tmax", region),
+            prec=self._read("prec", region),
+        )
+
+    def _read(self, variable: str, region: BoundingBox) -> xr.DataArray:
+        months = []
+        for month in range(1, 13):
+            path = self._base_dir / f"wc2.1_{self._resolution}_{variable}_{month:02d}.tif"
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"WorldClim monthly file not found: {path}\n"
+                    "Run: python scripts/ingest/download_worldclim.py"
+                )
+            da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
+            months.append(
+                da.rio.clip_box(
+                    minx=region.min_lon,
+                    miny=region.min_lat,
+                    maxx=region.max_lon,
+                    maxy=region.max_lat,
+                ).astype("float64")
+            )
+        return xr.concat(months, dim="month").assign_coords(month=np.arange(1, 13))

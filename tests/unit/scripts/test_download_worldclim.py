@@ -5,6 +5,8 @@ from scripts.ingest.download_worldclim import (
     _bio_url,
     _elev_url,
     _expected_filenames,
+    _monthly_filenames,
+    _monthly_url,
 )
 
 
@@ -38,8 +40,30 @@ def test_expected_filenames_are_exactly_what_worldclim_source_needs():
     }
 
 
+def test_monthly_url_points_to_the_variables_zip():
+    assert _monthly_url("tmin", "10m") == (
+        "https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_tmin.zip"
+    )
+
+
+def test_monthly_filenames_are_twelve_months_of_tmin_tmax_and_prec():
+    # What WorldClimNormalsProvider reads.
+    names = _monthly_filenames("10m")
+    assert len(names) == 36
+    assert "wc2.1_10m_tmin_01.tif" in names
+    assert "wc2.1_10m_tmax_07.tif" in names
+    assert "wc2.1_10m_prec_12.tif" in names
+
+
+def test_all_files_present_is_false_when_a_monthly_file_is_missing(tmp_path: Path):
+    for name in _expected_filenames("10m") + _monthly_filenames("10m"):
+        (tmp_path / name).touch()
+    (tmp_path / "wc2.1_10m_prec_06.tif").unlink()
+    assert not _all_files_present(tmp_path, "10m")
+
+
 def test_all_files_present_returns_true_when_all_exist(tmp_path: Path):
-    for name in _expected_filenames("10m"):
+    for name in _expected_filenames("10m") + _monthly_filenames("10m"):
         (tmp_path / name).touch()
     assert _all_files_present(tmp_path, "10m")
 
