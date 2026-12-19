@@ -289,3 +289,46 @@ def test_provenance_names_every_model_averaged(dirs):
     assert _make_source(*dirs, gcms=["MRI-ESM2-0", "MIROC6"]).provenance() == (
         "WorldClim 2.1 CMIP6 downscaled projections, mean of 2 models: MRI-ESM2-0, MIROC6"
     )
+
+
+# --- derived variables from the run's calculator settings -------------------
+
+
+def _rainless_months():
+    from groundshift.core.envelope.monthly import BIOCLIM, Calculator
+
+    return {
+        **BIOCLIM,
+        "dry_months": Calculator(
+            lambda c: (c.prec < 1).sum("month").astype("float64"), "months without rain"
+        ),
+    }
+
+
+def _source_with_calculators(dirs, gcms):
+    from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
+
+    return WorldClimFutureSource(*dirs, gcms=gcms, calculators=_rainless_months())
+
+
+def test_derived_variables_are_computed_per_model_then_averaged(dirs):
+    _write_model(dirs[0], "MRI-ESM2-0", prec=[0.0] * 12)
+    _write_model(dirs[0], "UKESM1-0-LL", prec=[20.0] * 12)
+    source = _source_with_calculators(dirs, ["MRI-ESM2-0", "UKESM1-0-LL"])
+    result = source.fetch("dry_months", REGION, _time_range())
+    assert float(result.mean()) == pytest.approx(6.0)
+
+
+def test_without_calculator_settings_a_derived_variable_is_unsupported(dirs):
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    _write_model(dirs[0], "MRI-ESM2-0")
+    with pytest.raises(UnsupportedVariableError, match="dry_months"):
+        _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch("dry_months", REGION, _time_range())
+
+
+def test_provenance_states_each_derived_variables_definition(dirs):
+    assert _source_with_calculators(dirs, ["MRI-ESM2-0"]).provenance() == (
+        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0; "
+        "dry_months: months without rain"
+    )

@@ -7,10 +7,15 @@ import xarray as xr
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
+    Calculator,
     MonthlyClimate,
     MonthlyClimateProvider,
 )
-from groundshift.core.envelope.monthly_source import STATIC_VARIABLES, MonthlyClimateSource
+from groundshift.core.envelope.monthly_source import (
+    STATIC_VARIABLES,
+    MonthlyClimateSource,
+    derived_definitions,
+)
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
@@ -128,23 +133,34 @@ class WorldClimFutureSource(ClimateDataSource):
     (baseline_dir), since it does not change with climate.
     """
 
-    def __init__(self, future_dir: Path, baseline_dir: Path, *, gcms: list[str]) -> None:
+    def __init__(
+        self,
+        future_dir: Path,
+        baseline_dir: Path,
+        *,
+        gcms: list[str],
+        calculators: dict[str, Calculator] | None = None,
+    ) -> None:
         if not gcms:
             raise ValueError("WorldClimFutureSource needs at least one climate model (gcms).")
         self._future_dir = Path(future_dir)
         self._gcms = list(gcms)
         self._providers = {gcm: WorldClimCMIP6Provider(future_dir, gcm) for gcm in self._gcms}
-        self._models = {gcm: MonthlyClimateSource(p) for gcm, p in self._providers.items()}
+        self._calculators = dict(BIOCLIM if calculators is None else calculators)
+        self._models = {
+            gcm: MonthlyClimateSource(p, calculators=self._calculators)
+            for gcm, p in self._providers.items()
+        }
         self._elevation = WorldClimElevationSource(baseline_dir)
 
     def provenance(self) -> str:
-        return describe_models(self._gcms)
+        return describe_models(self._gcms) + derived_definitions(self._calculators)
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES:
             return self._elevation.fetch(variable, region, time_range)
-        if variable not in BIOCLIM:
-            known = sorted(BIOCLIM.keys() | STATIC_VARIABLES)
+        if variable not in self._calculators:
+            known = sorted(self._calculators.keys() | STATIC_VARIABLES)
             raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
         per_model = [model.fetch(variable, region, time_range) for model in self._models.values()]
         # skipna=False: a cell missing in any model stays NaN rather than

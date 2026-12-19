@@ -48,7 +48,7 @@ Your technical partner will run Groundshift and share output that looks somethin
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
   cells:   6015 scored, 1968 viable (score > 0)
   score:   min=0.000  mean=0.188  max=1.000
 
@@ -89,7 +89,7 @@ A Predict phase run shows suitability under future climate scenarios:
 
 ```
 Groundshift — Predict phase
-  climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+  climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   [ssp245 / 2021-2040]  mean=0.221  viable=2233 cells
   [ssp245 / 2081-2100]  mean=0.221  viable=2363 cells
   [ssp585 / 2081-2100]  mean=0.221  viable=2689 cells
@@ -271,7 +271,7 @@ This prints one line: the Pearson correlation `r` between the two surfaces, the 
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
-  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
   cells:   6015 scored, 1968 viable (score > 0)
   score:   min=0.000  mean=0.188  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
@@ -314,7 +314,7 @@ groundshift run --crop coffee --region ethiopia --phase predict --gcm MRI-ESM2-0
 Output (real run, December 2026; see the note on viable cells in Part 1):
 
 ```
-climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
+climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 
 [ssp245 / 2021-2040]  min=0.000  mean=0.221  max=1.000  viable=2233 cells
 [ssp245 / 2041-2060]  min=0.000  mean=0.226  max=1.000  viable=2310 cells
@@ -378,6 +378,18 @@ transition suggestions (crops with most similar climate envelopes):
 Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
 
 ---
+
+### Calculator Settings
+
+Variables that are not published ready-made, such as the number of dry months, are calculated from monthly climate. How they are calculated is set once for every crop in a run, in `climate_variables.yaml` at the repository root, and printed with every output:
+
+```yaml
+dry_months:
+  et0: hargreaves   # FAO-56 Eq. 52, temperature only, so baselines and projections match
+  fraction: 0.5     # a month is dry when rainfall < fraction × ET0
+```
+
+`fraction: 0.5` is the threshold FAO's agro-ecological zoning uses for the growing period (FAO 1996, Soils Bulletin 73). Every setting must be stated; a missing or unknown one stops the run rather than falling back to a default. The bioclim variables (annual temperature and rainfall, warmest month and quarter) are not settings: they reproduce WorldClim's published layers.
 
 ### Available Crops
 

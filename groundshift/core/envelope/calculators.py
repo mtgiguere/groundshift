@@ -1,0 +1,58 @@
+"""Load the calculator settings: how derived climate variables are computed.
+
+One file serves every crop in a run (climate_variables.yaml at the repository
+root), so crops are scored on the same definitions. Every setting must be
+stated: a missing one is an error, not a silent default. The bioclim variables
+are fixed, since they reproduce WorldClim's published layers.
+"""
+
+from functools import partial
+from pathlib import Path
+
+import yaml
+
+from groundshift.core.envelope.monthly import BIOCLIM, Calculator
+from groundshift.core.envelope.water_balance import dry_months
+
+DEFAULT_SETTINGS_PATH = Path(__file__).parents[3] / "climate_variables.yaml"
+
+_ET0_METHODS = {
+    "hargreaves": "ET0 by Hargreaves (FAO-56 Eq. 52)",
+}
+
+
+def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator]:
+    """The bioclim calculators plus the derived ones the settings file defines."""
+    with open(path, encoding="utf-8") as f:
+        settings = yaml.safe_load(f) or {}
+    calculators = dict(BIOCLIM)
+    for name, options in settings.items():
+        if name in BIOCLIM:
+            raise ValueError(
+                f"{path}: '{name}' reproduces WorldClim's published layer and is not a setting."
+            )
+        if name not in _BUILDERS:
+            raise ValueError(f"{path}: unknown variable '{name}'; known: {sorted(_BUILDERS)}")
+        calculators[name] = _BUILDERS[name](options or {}, path)
+    return calculators
+
+
+def _dry_months(options: dict, path: Path) -> Calculator:
+    et0 = options.get("et0")
+    if et0 not in _ET0_METHODS:
+        known = sorted(_ET0_METHODS)
+        raise ValueError(f"{path}: dry_months.et0 must be one of {known}, got {et0!r}")
+    fraction = options.get("fraction")
+    if isinstance(fraction, bool) or not isinstance(fraction, int | float) or fraction <= 0:
+        raise ValueError(f"{path}: dry_months.fraction must be a positive number, got {fraction!r}")
+    threshold = f"rainfall below {fraction} × ET0"
+    if fraction == 0.5:
+        threshold += " (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73)"
+    return Calculator(
+        partial(dry_months, fraction=fraction),
+        f"months with {threshold}; {_ET0_METHODS[et0]}, "
+        "extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)",
+    )
+
+
+_BUILDERS = {"dry_months": _dry_months}

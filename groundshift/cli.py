@@ -7,20 +7,21 @@ import numpy as np
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
+from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
     WorldClimFutureSource,
-    describe_models,
     period_label,
 )
 from groundshift.core.envelope.worldclim_monthly_provider import (
     WorldClimHistoricalProvider,
+    WorldClimNormalsProvider,
     parse_period,
 )
-from groundshift.core.envelope.worldclim_source import WorldClimElevationSource, WorldClimSource
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
@@ -128,10 +129,13 @@ def _baseline(args: argparse.Namespace) -> tuple[ClimateDataSource, TimeRange]:
     start, end = parse_period(period)
     time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
     if period == _WORLDCLIM_NORMALS_PERIOD:
-        return WorldClimSource(_WORLDCLIM_DIR), time_range
+        provider = WorldClimNormalsProvider(_WORLDCLIM_DIR)
+    else:
+        provider = WorldClimHistoricalProvider(_WORLDCLIM_DIR, period)
     source = MonthlyClimateSource(
-        WorldClimHistoricalProvider(_WORLDCLIM_DIR, period),
+        provider,
         static=WorldClimElevationSource(_WORLDCLIM_DIR),
+        calculators=load_calculators(),
     )
     return source, time_range
 
@@ -236,13 +240,16 @@ def run_describe(args: argparse.Namespace) -> None:
 
 
 def _future_source(args: argparse.Namespace) -> WorldClimFutureSource:
-    return WorldClimFutureSource(_WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=args.gcm)
+    # Same calculator settings as the baseline, so change is measured on one definition.
+    return WorldClimFutureSource(
+        _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=args.gcm, calculators=load_calculators()
+    )
 
 
-def _climate_provenance(gcms: list[str]) -> str:
+def _climate_provenance(source: ClimateDataSource) -> str:
     # Every projection names the models that drove it (see ARCHITECTURE.md,
     # "Provenance"), so a hand-picked model cannot pass as the default.
-    return f"  climate: {describe_models(gcms)}"
+    return f"  climate: {source.provenance()}"
 
 
 def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
@@ -276,8 +283,9 @@ def run_predict(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
+    future = _future_source(args)
     runner = PredictPhaseRunner(
-        _future_source(args),
+        future,
         build_plugin_registry(_PLUGIN_DATA_DIR),
         scenarios=_CMIP6_SCENARIOS,
         horizons=_CMIP6_HORIZONS,
@@ -294,7 +302,7 @@ def run_predict(args: argparse.Namespace) -> None:
     print("Groundshift — Predict phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
-    print(_climate_provenance(args.gcm))
+    print(_climate_provenance(future))
     print()
 
     for proj in result.projections:
@@ -324,13 +332,14 @@ def run_prescribe(args: argparse.Namespace) -> None:
 
     profile = load_profile_from_yaml(profile_path)
     baseline, baseline_range = _baseline(args)
+    future = _future_source(args)
 
     try:
         describe_result = DescribePhaseRunner(
             baseline, build_plugin_registry(_PLUGIN_DATA_DIR)
         ).run(profile, region, baseline_range)
         predict_result = PredictPhaseRunner(
-            _future_source(args),
+            future,
             build_plugin_registry(_PLUGIN_DATA_DIR),
             scenarios=_CMIP6_SCENARIOS,
             horizons=_CMIP6_HORIZONS,
@@ -354,7 +363,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance()}")
-    print(_climate_provenance(args.gcm))
+    print(_climate_provenance(future))
     print()
 
     for proj in result.change_projections:
