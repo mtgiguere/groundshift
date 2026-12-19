@@ -41,7 +41,10 @@ class WorldClimSource(ClimateDataSource):
         path = self._base_dir / f"wc2.1_{self._resolution}_{var_code}.tif"
 
         if not path.exists():
-            raise FileNotFoundError(f"WorldClim file not found: {path}")
+            raise FileNotFoundError(
+                f"WorldClim file not found: {path}\n"
+                "Run: python scripts/ingest/download_worldclim.py"
+            )
 
         da = xr.open_dataarray(path, engine="rasterio").squeeze("band", drop=True)
         return da.rio.clip_box(
@@ -50,3 +53,22 @@ class WorldClimSource(ClimateDataSource):
             maxx=region.max_lon,
             maxy=region.max_lat,
         )
+
+
+class WorldClimElevationSource(WorldClimSource):
+    """WorldClim 2.1 elevation alone.
+
+    Elevation does not change with the climate period, so a baseline of any
+    period can take altitude from here. Climate variables are refused, so a
+    1970-2000 value can never stand in for another period's.
+    """
+
+    def provenance(self) -> str:
+        return f"WorldClim 2.1 elevation ({self._resolution})"
+
+    def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        if variable != "altitude_m":
+            raise UnsupportedVariableError(
+                f"'{variable}' — WorldClim elevation serves altitude_m only"
+            )
+        return super().fetch(variable, region, time_range)

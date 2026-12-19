@@ -117,7 +117,10 @@ class WorldClimFutureSource(ClimateDataSource):
     def _read_band(self, filename: str, band: int, region: BoundingBox) -> xr.DataArray:
         path = self._future_dir / filename
         if not path.exists():
-            raise FileNotFoundError(f"WorldClim CMIP6 file not found: {path}")
+            raise FileNotFoundError(
+                f"WorldClim CMIP6 file not found: {path}\n"
+                "Run: python scripts/ingest/download_worldclim_future.py"
+            )
         da = rioxarray.open_rasterio(path, masked=True).sel(band=band, drop=True)
         return da.rio.clip_box(
             minx=region.min_lon,

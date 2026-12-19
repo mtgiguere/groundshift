@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import numpy as np
@@ -6,6 +7,21 @@ import xarray as xr
 
 from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
 from groundshift.models.bounding_box import BoundingBox
+
+# WorldClim's historical monthly weather (CRU-TS 4.06) covers these years.
+HISTORICAL_FIRST_YEAR, HISTORICAL_LAST_YEAR = 1960, 2021
+
+
+def parse_period(period: str) -> tuple[int, int]:
+    """'1981-2000' -> (1981, 2000), within the years the historical data covers."""
+    match = re.fullmatch(r"(\d{4})-(\d{4})", period)
+    start, end = (int(match[1]), int(match[2])) if match else (0, 0)
+    if not match or not (HISTORICAL_FIRST_YEAR <= start <= end <= HISTORICAL_LAST_YEAR):
+        raise ValueError(
+            f"Period '{period}' must be START-END within "
+            f"{HISTORICAL_FIRST_YEAR}-{HISTORICAL_LAST_YEAR}, e.g. 1981-2000."
+        )
+    return start, end
 
 
 class WorldClimNormalsProvider(MonthlyClimateProvider):
@@ -16,11 +32,14 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
     """
 
     def __init__(self, base_dir: Path, resolution: str = "10m") -> None:
-        self._base_dir = Path(base_dir)
+        self._dir = Path(base_dir)
         self._resolution = resolution
 
     def provenance(self) -> str:
         return f"WorldClim 2.1 monthly climate normals, 1970-2000 average ({self._resolution})"
+
+    def _download_command(self) -> str:
+        return "python scripts/ingest/download_worldclim.py"
 
     def monthly(self, region: BoundingBox) -> MonthlyClimate:
         return MonthlyClimate(
@@ -32,11 +51,10 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
     def _read(self, variable: str, region: BoundingBox) -> xr.DataArray:
         months = []
         for month in range(1, 13):
-            path = self._base_dir / f"wc2.1_{self._resolution}_{variable}_{month:02d}.tif"
+            path = self._dir / f"wc2.1_{self._resolution}_{variable}_{month:02d}.tif"
             if not path.exists():
                 raise FileNotFoundError(
-                    f"WorldClim monthly file not found: {path}\n"
-                    "Run: python scripts/ingest/download_worldclim.py"
+                    f"WorldClim monthly file not found: {path}\nRun: {self._download_command()}"
                 )
             da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
             months.append(
@@ -48,3 +66,28 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
                 ).astype("float64")
             )
         return xr.concat(months, dim="month").assign_coords(month=np.arange(1, 13))
+
+
+class WorldClimHistoricalProvider(WorldClimNormalsProvider):
+    """Any period of 1960-2021, averaged from WorldClim's historical monthly weather.
+
+    Reads base_dir/<period>/, written by
+    scripts/ingest/download_worldclim_historical.py. The data is CRU-TS 4.06
+    downscaled onto WorldClim's grid; over 1970-2000, 90% of land cells agree
+    with WorldClim's published normals within about 0.1 °C. Defaults
+    follow FAO GAEZ v5's historical periods, 1981-2000 and 2001-2020.
+    """
+
+    def __init__(self, base_dir: Path, period: str, resolution: str = "10m") -> None:
+        parse_period(period)
+        super().__init__(Path(base_dir) / period, resolution)
+        self._period = period
+
+    def provenance(self) -> str:
+        return (
+            "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), "
+            f"{self._period} average ({self._resolution})"
+        )
+
+    def _download_command(self) -> str:
+        return f"python scripts/ingest/download_worldclim_historical.py --period {self._period}"

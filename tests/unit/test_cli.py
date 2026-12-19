@@ -514,9 +514,10 @@ class TestBaselineProvenance:
             patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
         ):
             run_describe(args)
-        assert "  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)" in (
-            capsys.readouterr().out
-        )
+        assert (
+            "  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), "
+            "1981-2000 average (10m)"
+        ) in capsys.readouterr().out
 
     def test_prescribe_names_the_baseline_it_measures_change_from(self, capsys):
         with (
@@ -528,9 +529,100 @@ class TestBaselineProvenance:
             ),
         ):
             run_prescribe(TestRunPrescribe()._args())
+        assert (
+            "  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), "
+            "1981-2000 average (10m)"
+        ) in capsys.readouterr().out
+
+
+def _describe_argv(*extra: str) -> list[str]:
+    return ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe", *extra]
+
+
+class TestBaselineChoice:
+    """--baseline picks the period the current climate is averaged over.
+
+    Default 1981-2000, GAEZ v5's historical period (FAO's choice, followed
+    where we had no better basis); 1970-2000 is WorldClim's published normals.
+    """
+
+    def test_default_is_none_so_each_source_can_resolve_its_own(self):
+        assert build_arg_parser().parse_args(_describe_argv()).baseline is None
+
+    @pytest.mark.parametrize("period", ["1970-2000", "1981-2000", "2001-2020", "1991-2020"])
+    def test_periods_within_the_data_are_accepted(self, period):
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", period))
+        assert args.baseline == period
+
+    @pytest.mark.parametrize("period", ["1950-1980", "2001-2025", "recent"])
+    def test_periods_outside_the_data_are_refused(self, period):
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(_describe_argv("--baseline", period))
+
+    def test_1970_2000_is_worldclims_published_normals(self, capsys):
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", "1970-2000"))
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(args)
         assert "  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)" in (
             capsys.readouterr().out
         )
+
+    def test_describe_scores_over_the_chosen_period(self):
+        args = build_arg_parser().parse_args(_describe_argv("--baseline", "2001-2020"))
+        with (
+            patch("groundshift.cli.DescribePhaseRunner") as runner_cls,
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            runner_cls.return_value.run.return_value = _fake_describe_result()
+            run_describe(args)
+        source = runner_cls.call_args.args[0]
+        assert "2001-2020 average" in source.provenance()
+        time_range = runner_cls.return_value.run.call_args.args[2]
+        assert (time_range.start.year, time_range.end.year) == (2001, 2020)
+
+    def test_prescribe_measures_change_from_the_chosen_period(self, capsys):
+        args = TestRunPrescribe()._args()
+        args.baseline = "2001-2020"
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+        ):
+            run_prescribe(args)
+        assert "2001-2020 average" in capsys.readouterr().out
+
+    def test_describe_missing_baseline_files_exit_with_the_download_command(self):
+        missing = FileNotFoundError("WorldClim monthly file not found: x\nRun: python dl.py")
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", side_effect=missing),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            with pytest.raises(SystemExit, match="Run: python dl.py"):
+                run_describe(build_arg_parser().parse_args(_describe_argv()))
+
+    def test_prescribe_missing_baseline_files_exit_with_the_download_command(self):
+        missing = FileNotFoundError("WorldClim monthly file not found: x\nRun: python dl.py")
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch("groundshift.cli.DescribePhaseRunner.run", side_effect=missing),
+        ):
+            with pytest.raises(SystemExit, match="Run: python dl.py"):
+                run_prescribe(TestRunPrescribe()._args())
+
+    def test_era5_refuses_a_baseline_period(self):
+        # ERA5's period is fixed when its files are built; silently ignoring
+        # --baseline would print a period the user did not get.
+        args = build_arg_parser().parse_args(
+            _describe_argv("--source", "era5", "--baseline", "1981-2000")
+        )
+        with pytest.raises(SystemExit, match="--baseline applies to --source worldclim"):
+            run_describe(args)
 
 
 class TestRunPredict:

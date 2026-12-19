@@ -5,6 +5,10 @@ from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate, MonthlyCl
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
+# Variables that do not change with the climate period. Only these may come
+# from the static source: anything else would mix periods silently.
+STATIC_VARIABLES = frozenset({"altitude_m"})
+
 
 class MonthlyClimateSource(ClimateDataSource):
     """Climate variables computed from any monthly provider.
@@ -15,17 +19,26 @@ class MonthlyClimateSource(ClimateDataSource):
     change when either is swapped.
 
     The period is the provider's: time_range is accepted but not used.
+    Static variables (altitude) come from `static`, when given.
     """
 
-    def __init__(self, provider: MonthlyClimateProvider) -> None:
+    def __init__(
+        self, provider: MonthlyClimateProvider, static: ClimateDataSource | None = None
+    ) -> None:
         self._provider = provider
+        self._static = static
         self._cached: tuple[tuple[float, float, float, float], MonthlyClimate] | None = None
 
     def provenance(self) -> str:
         definitions = "variables computed with WorldClim's bioclim definitions"
-        return f"{self._provider.provenance()}; {definitions}"
+        text = f"{self._provider.provenance()}; {definitions}"
+        if self._static is not None:
+            text += f"; altitude from {self._static.provenance()}"
+        return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        if variable in STATIC_VARIABLES and self._static is not None:
+            return self._static.fetch(variable, region, time_range)
         if variable not in BIOCLIM:
             raise UnsupportedVariableError(f"'{variable}' — known variables: {sorted(BIOCLIM)}")
         return BIOCLIM[variable].compute(self._monthly(region))

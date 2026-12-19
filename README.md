@@ -43,7 +43,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 ## Key Capabilities
 
 - **Crop climate envelope modeling** — temperature, precipitation, altitude thresholds with trapezoid scoring (viable min/max, optimal min/max)
-- **Multiple climate data sources** — WorldClim v2.1 (1970–2000 baseline) and ERA5 reanalysis (period chosen at download, 2015–2024 by default) both implement the same `ClimateDataSource` interface; swap with `--source era5`. Every output names its baseline and period
+- **Choice of baseline period and data source** — "current" climate defaults to 1981–2000, FAO GAEZ v5's historical period; `--baseline` picks any period from 1960–2021 (e.g. 2001–2020, or 1970–2000 for WorldClim's published normals). ERA5 reanalysis (period chosen at download, 2015–2024 by default) is available with `--source era5`. All implement the same `ClimateDataSource` interface. Every output names its baseline and period
 - **Calibration anchor monitoring** — named reference zones (origin centers, production references, stress references) scored on every run; alerts fire when a documented high-suitability zone drops below threshold
 - **Satellite imagery divergence** — Sentinel-2 NDVI composites compared against the climate suitability score; the signed divergence surface shows where model and ground truth agree or disagree; add `--imagery sentinel2`
 - **FAO GAEZ v5 benchmark** — the climate suitability score compared, cell by cell, with FAO's own crop suitability index (1981–2000 baseline, low input, rain-fed: the smallholder setting); reports Pearson r, mean difference, and mean absolute difference. GAEZ is a reference only, never an input to the score; add `--gaez`
@@ -97,8 +97,13 @@ pip install -e ".[dev]"
 ### Download climate and imagery data
 
 ```bash
-# WorldClim v2.1 — 1970–2000 climatological baseline (~300MB)
+# WorldClim v2.1 — 1970–2000 climate normals, monthly and bioclimatic, plus elevation (~300MB)
 python scripts/ingest/download_worldclim.py
+
+# The default baseline, 1981–2000 (GAEZ v5's historical period), averaged from
+# WorldClim's historical monthly weather (~1.2 GB download, ~75 MB kept).
+# Any other period within 1960–2021 works the same way, e.g. --period 2001-2020.
+python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 
 # ERA5 reanalysis — 2015–2024 recent observed climate (requires CDS API key)
 # See https://cds.climate.copernicus.eu/how-to-api to set up ~/.cdsapirc
@@ -125,21 +130,25 @@ python scripts/ingest/download_gaez.py
 ### Run your first analysis
 
 ```bash
-# Describe current coffee suitability in Ethiopia (WorldClim baseline)
+# Describe current coffee suitability in Ethiopia (default baseline: 1981–2000)
 groundshift run --crop coffee --region ethiopia --phase describe
 
-# Sample output:
+# Output (real run, December 2026):
 # Groundshift — Describe phase
 #   crop:    coffee
 #   region:  ethiopia
-#   baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
-#   cells:   6017 scored, 2003 viable (score > 0)
-#   score:   min=0.000  mean=0.193  max=1.000
+#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
+#   cells:   6015 scored, 1968 viable (score > 0)
+#   score:   min=0.000  mean=0.188  max=1.000
 #
 #   calibration anchors:
-#     [origin_center] Yirgacheffe / Sidama: 0.484  (expected >= 0.70)  *** ALERT ***
+#     [origin_center] Yirgacheffe / Sidama: 0.480  (expected >= 0.70)  *** ALERT ***
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
+
+# Choose the baseline period: 1970-2000 is WorldClim's published normals;
+# other periods need download_worldclim_historical.py --period START-END first
+groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 
 # Add Sentinel-2 imagery divergence (requires sentinel2_ndvi.tif in data/sentinel2/)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery sentinel2
@@ -156,8 +165,8 @@ groundshift run --crop coffee --region ethiopia --phase describe --imagery lands
 # Compare with FAO GAEZ v5 (requires download_gaez.py; crops GAEZ does not model, like wine grape, are skipped)
 groundshift run --crop coffee --region ethiopia --phase describe --gaez
 
-# Additional output line:
-#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.572  mean diff=+0.175  mean |diff|=0.177  (6017 cells; diff = Groundshift - GAEZ)
+# Additional output line (real run, default baseline):
+#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.573  mean diff=+0.171  mean |diff|=0.173  (6015 cells; diff = Groundshift - GAEZ)
 
 # Use ERA5 reanalysis instead of WorldClim baseline
 groundshift run --crop coffee --region ethiopia --phase describe --source era5
@@ -190,25 +199,31 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 # Groundshift — Prescribe phase
 #   crop:    coffee
 #   region:  ethiopia
-#   baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
+#   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; altitude from WorldClim 2.1 elevation (10m)
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL
 #
-#   [ssp245 / 2021-2040]  gaining=1462  losing= 647  mean_delta=+0.023
-#   [ssp245 / 2041-2060]  gaining=1482  losing= 764  mean_delta=+0.028
-#   [ssp245 / 2081-2100]  gaining=1448  losing= 904  mean_delta=+0.024
-#   [ssp585 / 2021-2040]  gaining=1545  losing= 670  mean_delta=+0.031
-#   [ssp585 / 2041-2060]  gaining=1593  losing= 825  mean_delta=+0.039
-#   [ssp585 / 2081-2100]  gaining=1597  losing=1092  mean_delta=+0.024
+#   [ssp245 / 2021-2040]  gaining=1469  losing= 646  mean_delta=+0.028
+#   [ssp245 / 2041-2060]  gaining=1488  losing= 762  mean_delta=+0.033
+#   [ssp245 / 2081-2100]  gaining=1464  losing= 888  mean_delta=+0.028
+#   [ssp585 / 2021-2040]  gaining=1551  losing= 671  mean_delta=+0.035
+#   [ssp585 / 2041-2060]  gaining=1600  losing= 819  mean_delta=+0.043
+#   [ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
-#   [ssp245 / 2021-2040]   406 cells  confidence=low
-#   ...
-#   [ssp585 / 2081-2100]   767 cells  confidence=low
+#   [ssp245 / 2021-2040]   457 cells  confidence=low
+#   [ssp245 / 2041-2060]   636 cells  confidence=low
+#   [ssp245 / 2081-2100]   643 cells  confidence=low
+#   [ssp585 / 2021-2040]   619 cells  confidence=low
+#   [ssp585 / 2041-2060]   753 cells  confidence=low
+#   [ssp585 / 2081-2100]   806 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
 #   [ssp245 / 2021-2040]     0 cells  confidence=low
-#   ...
-#   [ssp585 / 2081-2100]   927 cells  confidence=low
+#   [ssp245 / 2041-2060]   457 cells  confidence=low
+#   [ssp245 / 2081-2100]   648 cells  confidence=low
+#   [ssp585 / 2021-2040]     0 cells  confidence=low
+#   [ssp585 / 2041-2060]   528 cells  confidence=low
+#   [ssp585 / 2081-2100]   911 cells  confidence=low
 ```
 
 ### Run tests
@@ -289,7 +304,7 @@ Groundshift's outputs are only as good as its crop profiles, and the current pro
 
 - **Annual-average climate misses growing-season stress.** Unrevised crop profiles still score mean annual temperature, annual precipitation and altitude. That works poorly for crops grown in one season of a strongly seasonal climate. Maize has been revised (December 2026): it now scores warmest-quarter temperature with FAO Ecocrop thresholds, and Iowa went from 0.00 to 1.00 (GAEZ v5: 0.82). The other profiles follow crop by crop, each threshold cited.
 - **Annual rainfall misses drought timing.** Maize's semi-arid stress reference (Brazil's Nordeste) scores 0.98 because its annual total falls in the optimal band; its real limit is erratic, short rains. Growing-season rainfall and the drought plugin are the planned fix.
-- **"Current" means 1970–2000.** The default baseline, WorldClim 2.1, is the 1970–2000 average. Today is already warmer, so Describe can be optimistic about today's growing areas, and some "future" losses may already have happened. Every output prints its baseline so this is never hidden; `--source era5` uses a recent period, and a choice of more recent baselines is planned.
+- **"Current" means 1981–2000 by default.** That is FAO GAEZ v5's historical period, chosen so results compare directly with GAEZ. The climate has moved since then, so some of the change Predict projects may already have happened. In Ethiopia, 2001–2020 is 0.5 °C warmer and 47 mm wetter than 1981–2000 on average. Coffee suitability rises in the cool highlands (by 0.08 on average above 2000 m), while half of the cells suitable in 1981–2000 score lower. Every output prints its baseline so this is never hidden; `--baseline 2001-2020` (or any period up to 2021) gives the more recent picture. The crop-revision figures below were measured on the 1970–2000 baseline.
 - **No CO₂ effect.** The climate envelope scores temperature and rainfall only. Higher CO₂ (about 425 ppm in 2026) can change how crops respond to heat and drought; some experiments suggest it helps coffee tolerate heat. Groundshift does not model this.
 - **Calibration anchors flag the problem.** On real data, 13 of the 14 origin and production anchors currently raise an alert. Some point at the limitation above; others at anchor boxes that average in unsuitable terrain, or at irrigated reference regions a rain-fed envelope cannot score.
 - **Projections are provisional until a crop's profile is revised.** Revised so far (December 2026): maize, coffee (optimum from the coffee literature, viable limits from FAO Ecocrop) and tea (the same, plus a cited heat limit on the warmest month's maximum temperature). With the revised coffee profile, today's Ethiopian coffee areas lose suitability while cooler highlands gain it, which matches the direction of published work (Moat et al. 2017, *Nature Plants*). The old profile showed almost no loss. For tea, the heat limit puts 20–55% of East Africa's current tea area at risk by 2041–2100, depending on scenario; Ecocrop's thresholds alone showed none. For other crops, treat Predict and Prescribe output as a test of the pipeline, not a finding.
@@ -304,7 +319,7 @@ Every output names the climate data that produced it: the `baseline:` line (Desc
 
 | Data | Source | License | Status |
 |---|---|---|---|
-| Climate baseline (1970–2000) | WorldClim v2.1 | CC BY 4.0 | ✓ Integrated |
+| Climate normals (1970–2000) and historical monthly weather (1960–2021) | WorldClim v2.1 (historical from CRU-TS 4.06) | CC BY 4.0 | ✓ Integrated |
 | Recent observed climate (2015–present) | ERA5 (Copernicus/ECMWF) | Copernicus licence | ✓ Integrated |
 | Climate projections (Predict, Prescribe) | WorldClim 2.1 CMIP6 downscaled (Fick & Hijmans 2017; CMIP6 modelling groups) | CC BY 4.0 | ✓ Integrated |
 | Raw climate projections (plugin data only) | CMIP6 (Pangeo/Google Cloud) | CC BY 4.0 | ✓ Integrated |
@@ -362,7 +377,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | Crop profile YAML loader | ✓ Complete |
 | ClimateDataSource ABC | ✓ Complete |
 | compute_envelope (envelope pipeline step) | ✓ Complete |
-| WorldClimSource (1970–2000 baseline) | ✓ Complete |
+| WorldClimSource (1970–2000 published normals) | ✓ Complete |
+| MonthlyClimateSource + WorldClim historical provider (any period 1960–2021; default 1981–2000) | ✓ Complete |
 | ERA5Source (2015–present reanalysis) | ✓ Complete |
 | ImagerySource ABC | ✓ Complete |
 | Sentinel2Source (NDVI from pre-computed GeoTIFF) | ✓ Complete |
@@ -377,7 +393,7 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | LossZoneDetector (declining cells: high current suitability + negative delta; dynamic confidence tiers) | ✓ Complete |
 | TransitionRecommender (Jaccard envelope overlap across candidate crop profiles) | ✓ Complete |
 | LandsatSource (file-backed ImagerySource, OLS trend slope GeoTIFF) | ✓ Complete |
-| CLI (`groundshift run --crop --region --phase --source --imagery`) | ✓ Complete |
+| CLI (`groundshift run --crop --region --phase --source --baseline --imagery`) | ✓ Complete |
 | Raster utility (geodataframe_to_modifier) | ✓ Complete |
 | WorldClim download script | ✓ Complete |
 | ERA5 download script | ✓ Complete |

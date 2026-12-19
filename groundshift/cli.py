@@ -7,15 +7,20 @@ import numpy as np
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
-from groundshift.core.envelope.climate_source import UnsupportedVariableError
+from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
+from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
     WorldClimFutureSource,
     describe_models,
     period_label,
 )
-from groundshift.core.envelope.worldclim_source import WorldClimSource
+from groundshift.core.envelope.worldclim_monthly_provider import (
+    WorldClimHistoricalProvider,
+    parse_period,
+)
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource, WorldClimSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
@@ -40,8 +45,13 @@ _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "futu
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 
-_WORLDCLIM_TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
 _ERA5_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2024, 12, 31))
+
+# GAEZ v5's historical period: where we had no better basis, we follow FAO.
+DEFAULT_BASELINE = "1981-2000"
+# WorldClim's published normals; other periods are averaged from its
+# historical monthly weather (download_worldclim_historical.py).
+_WORLDCLIM_NORMALS_PERIOD = "1970-2000"
 _CMIP6_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2100, 12, 31))
 
 _CMIP6_SCENARIOS = ["ssp245", "ssp585"]
@@ -71,6 +81,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Climate data source (default: worldclim).",
     )
     run.add_argument(
+        "--baseline",
+        default=None,
+        type=_baseline_period,
+        help=(
+            f"Period the current climate is averaged over, START-END within 1960-2021 "
+            f"(default: {DEFAULT_BASELINE}, as FAO GAEZ v5). {_WORLDCLIM_NORMALS_PERIOD} "
+            "uses WorldClim's published normals. WorldClim source only."
+        ),
+    )
+    run.add_argument(
         "--imagery",
         nargs="+",
         default=None,
@@ -94,6 +114,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _baseline_period(text: str) -> str:
+    try:
+        parse_period(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return text
+
+
+def _baseline(args: argparse.Namespace) -> tuple[ClimateDataSource, TimeRange]:
+    """The current-climate source and period for a WorldClim run."""
+    period = args.baseline or DEFAULT_BASELINE
+    start, end = parse_period(period)
+    time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
+    if period == _WORLDCLIM_NORMALS_PERIOD:
+        return WorldClimSource(_WORLDCLIM_DIR), time_range
+    source = MonthlyClimateSource(
+        WorldClimHistoricalProvider(_WORLDCLIM_DIR, period),
+        static=WorldClimElevationSource(_WORLDCLIM_DIR),
+    )
+    return source, time_range
+
+
 def run_describe(args: argparse.Namespace) -> None:
     try:
         region = resolve_region(args.region)
@@ -109,11 +151,15 @@ def run_describe(args: argparse.Namespace) -> None:
 
     profile = load_profile_from_yaml(profile_path)
     if args.source == "era5":
+        if args.baseline is not None:
+            raise SystemExit(
+                "--baseline applies to --source worldclim; ERA5's period is set "
+                "when its files are built (download_era5.py)."
+            )
         source = ERA5Source(_ERA5_DIR)
         time_range = _ERA5_TIME_RANGE
     else:
-        source = WorldClimSource(_WORLDCLIM_DIR)
-        time_range = _WORLDCLIM_TIME_RANGE
+        source, time_range = _baseline(args)
     active_imagery = set(args.imagery or [])
     imagery_source = Sentinel2Source(_SENTINEL2_DIR) if "sentinel2" in active_imagery else None
     landsat_source = LandsatSource(_LANDSAT_DIR) if "landsat" in active_imagery else None
@@ -128,6 +174,9 @@ def run_describe(args: argparse.Namespace) -> None:
         result = runner.run(profile, region, time_range)
     except GaezDataNotFoundError as exc:
         raise SystemExit(f"{exc}\nRun: python scripts/ingest/download_gaez.py")
+    except FileNotFoundError as exc:
+        # Each source's message names the file and the command that fetches it.
+        raise SystemExit(f"Required data not found: {exc}")
     except UnsupportedVariableError as exc:
         raise SystemExit(
             f"Climate source '{args.source}' does not provide a variable the "
@@ -274,12 +323,12 @@ def run_prescribe(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
-    baseline = WorldClimSource(_WORLDCLIM_DIR)
+    baseline, baseline_range = _baseline(args)
 
     try:
         describe_result = DescribePhaseRunner(
             baseline, build_plugin_registry(_PLUGIN_DATA_DIR)
-        ).run(profile, region, _WORLDCLIM_TIME_RANGE)
+        ).run(profile, region, baseline_range)
         predict_result = PredictPhaseRunner(
             _future_source(args),
             build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -287,10 +336,8 @@ def run_prescribe(args: argparse.Namespace) -> None:
             horizons=_CMIP6_HORIZONS,
         ).run(profile, region, _CMIP6_TIME_RANGE)
     except FileNotFoundError as exc:
-        raise SystemExit(
-            f"Required data not found: {exc}\n"
-            "Run download_worldclim.py and download_worldclim_future.py first."
-        )
+        # Each source's message names the file and the command that fetches it.
+        raise SystemExit(f"Required data not found: {exc}")
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
     opportunity = GainZoneDetector().detect(describe_result, result)

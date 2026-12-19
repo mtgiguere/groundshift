@@ -107,6 +107,12 @@ def test_missing_model_file_raises_file_not_found_naming_the_file(dirs):
         source.fetch("mean_annual_temp_c", REGION, _time_range())
 
 
+def test_missing_model_file_names_the_download_command(dirs):
+    source = _make_source(*dirs, gcms=["MRI-ESM2-0"])
+    with pytest.raises(FileNotFoundError, match="download_worldclim_future.py"):
+        source.fetch("mean_annual_temp_c", REGION, _time_range())
+
+
 def test_scenario_is_required(dirs):
     source = _make_source(*dirs, gcms=["MRI-ESM2-0"])
     with pytest.raises(ValueError, match="scenario"):
