@@ -18,7 +18,55 @@ def load_profile_from_yaml(path: Path) -> dict:
     with open(path, encoding="utf-8") as f:
         profile = yaml.safe_load(f)
     _check_units(profile)
+    _check_order(profile)
+    _check_provenance(profile)
     return profile
+
+
+# Refuse what can't be true; flag what might not be (core/envelope/caveats.py).
+
+_ORDER = ("viable_min", "optimal_min", "optimal_max", "viable_max")
+
+
+def _thresholds(profile: dict) -> dict:
+    return (profile.get("climate_envelope") or {}).get("thresholds") or {}
+
+
+def _check_order(profile: dict) -> None:
+    for variable, bounds in _thresholds(profile).items():
+        values = [float(bounds[key]) for key in _ORDER if key in bounds]
+        if values != sorted(values):
+            raise ValueError(
+                f"'{variable}' thresholds are out of order: they must rise "
+                "viable_min <= optimal_min <= optimal_max <= viable_max."
+            )
+        if variable.endswith("_months"):
+            # A count of months in a year. Viable ends may reach beyond it,
+            # as interpolation between published classes; an optimum may not.
+            for key in ("optimal_min", "optimal_max"):
+                value = float(bounds.get(key, 0.0))
+                if math.isfinite(value) and not 0.0 <= value <= 12.0:
+                    raise ValueError(
+                        f"'{variable}' {key} is {value:g}: a count of months must be 0 to 12."
+                    )
+
+
+def _check_provenance(profile: dict) -> None:
+    """Every threshold says where it came from: a citation, or why there is none."""
+    cited = profile.get("threshold_sources") or {}
+    uncited = profile.get("uncited") or {}
+    for section in ("uncited", "not_scored"):
+        for name, reason in (profile.get(section) or {}).items():
+            if not str(reason or "").strip():
+                raise ValueError(f"{section}: '{name}' needs a reason.")
+    for variable in _thresholds(profile):
+        if variable in cited and variable in uncited:
+            raise ValueError(f"'{variable}' is both cited and uncited; keep one.")
+        if not str(cited.get(variable) or "").strip() and variable not in uncited:
+            raise ValueError(
+                f"'{variable}' has no citation in threshold_sources and no reason "
+                "under uncited: say where the numbers came from, or that nobody knows."
+            )
 
 
 def _check_units(profile: dict) -> None:

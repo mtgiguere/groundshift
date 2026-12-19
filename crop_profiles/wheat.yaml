@@ -23,6 +23,13 @@ climate_envelope:
       optimal_max: 2500.0
       viable_max: 3000.0
 
+# No source was recorded for these thresholds. They are scored, and every
+# output says they are uncited (see USAGE.md, "Caveats").
+uncited:
+  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+  altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+
 frost_threshold_c: -5.0
 precip_viable_min_mm: 200.0
 precip_optimal_min_mm: 400.0

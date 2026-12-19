@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 
 CITATION = "Optimum 18-21 °C: Alègre (1959) — via DaMatta et al."
@@ -14,8 +16,15 @@ def test_profile_text_is_read_as_utf8_whatever_the_platform_default(tmp_path: Pa
     assert load_profile_from_yaml(path)["threshold_sources"]["t"] == CITATION
 
 
-def _profile_file(tmp_path: Path, variable: str, bounds: tuple[str, str, str, str]) -> Path:
+def _profile_file(
+    tmp_path: Path,
+    variable: str,
+    bounds: tuple[str, str, str, str],
+    provenance: str | None = None,
+) -> Path:
     vmin, omin, omax, vmax = bounds
+    if provenance is None:
+        provenance = f"threshold_sources:\n  {variable}: A cited source (2020)\n"
     path = tmp_path / "crop.yaml"
     path.write_text(
         "crop_id: crop\n"
@@ -25,7 +34,7 @@ def _profile_file(tmp_path: Path, variable: str, bounds: tuple[str, str, str, st
         f"      viable_min: {vmin}\n"
         f"      optimal_min: {omin}\n"
         f"      optimal_max: {omax}\n"
-        f"      viable_max: {vmax}\n",
+        f"      viable_max: {vmax}\n" + provenance,
         encoding="utf-8",
     )
     return path
@@ -68,3 +77,73 @@ def test_a_count_of_months_is_a_unit(tmp_path: Path):
     # 0 dry months moderately suitable (see coffee.yaml).
     path = _profile_file(tmp_path, "dry_months", ("-2", "1", "4", "7"))
     assert load_profile_from_yaml(path)["crop_id"] == "crop"
+
+
+# --- Refuse what can't be true: every threshold declares where it came from
+
+
+def test_a_threshold_without_a_source_or_an_uncited_reason_is_refused(tmp_path: Path):
+    # Not knowing a number is allowed; not saying so is not.
+    import pytest
+
+    path = _profile_file(tmp_path, "mean_annual_temp_c", ("10", "18", "21", "34"), provenance="")
+    with pytest.raises(ValueError, match="mean_annual_temp_c.*threshold_sources.*uncited"):
+        load_profile_from_yaml(path)
+
+
+def test_an_uncited_threshold_with_its_reason_is_accepted(tmp_path: Path):
+    path = _profile_file(
+        tmp_path,
+        "mean_annual_temp_c",
+        ("10", "18", "21", "34"),
+        provenance="uncited:\n  mean_annual_temp_c: unrevised profile, source unknown\n",
+    )
+    assert load_profile_from_yaml(path)["uncited"]["mean_annual_temp_c"]
+
+
+def test_a_threshold_cannot_be_both_cited_and_uncited(tmp_path: Path):
+    import pytest
+
+    both = "threshold_sources:\n  dry_months: Sys 1993\nuncited:\n  dry_months: unknown\n"
+    path = _profile_file(tmp_path, "dry_months", ("-2", "1", "4", "7"), provenance=both)
+    with pytest.raises(ValueError, match="both"):
+        load_profile_from_yaml(path)
+
+
+def test_an_empty_reason_is_refused(tmp_path: Path):
+    import pytest
+
+    path = _profile_file(
+        tmp_path, "dry_months", ("-2", "1", "4", "7"), provenance="uncited:\n  dry_months: ''\n"
+    )
+    with pytest.raises(ValueError, match="dry_months"):
+        load_profile_from_yaml(path)
+
+
+def test_a_reason_for_a_limit_not_scored_is_required(tmp_path: Path):
+    import pytest
+
+    path = _profile_file(tmp_path, "mean_annual_temp_c", ("10", "18", "21", "34"))
+    text = path.read_text(encoding="utf-8") + "not_scored:\n  dry_months: ''\n"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="not_scored.*dry_months"):
+        load_profile_from_yaml(path)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [("18", "10", "21", "34"), ("10", "21", "18", "34"), ("10", "18", "34", "21")],
+)
+def test_thresholds_out_of_order_are_refused(tmp_path: Path, bounds):
+    path = _profile_file(tmp_path, "mean_annual_temp_c", bounds)
+    with pytest.raises(ValueError, match="order"):
+        load_profile_from_yaml(path)
+
+
+@pytest.mark.parametrize("bounds", [("-2", "-1", "4", "7"), ("-2", "1", "13", "14")])
+def test_an_optimum_count_of_months_outside_a_year_is_refused(tmp_path: Path, bounds):
+    # 150% of a pizza: no place has 13 dry months. Viable ends may reach
+    # beyond 0-12 (an interpolation device; see coffee.yaml), optimums may not.
+    path = _profile_file(tmp_path, "dry_months", bounds)
+    with pytest.raises(ValueError, match="0 to 12"):
+        load_profile_from_yaml(path)

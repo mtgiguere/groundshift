@@ -23,6 +23,21 @@ climate_envelope:
       optimal_max: 600.0
       viable_max: 900.0
 
+# No source was recorded for these thresholds. They are scored, and every
+# output says they are uncited (see USAGE.md, "Caveats").
+uncited:
+  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+  altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+
+# Limits the crop has that are not scored, and why.
+not_scored:
+  dry season: >-
+    no published viable maximum found that fits where cacao grows. ICCO and
+    FAO Ecocrop (as tabled in Schroth et al. 2016, Sci. Total Environ.
+    556:231-241, Table 1) give at most 3 consecutive months under 100 mm, but
+    the Côte d'Ivoire and Ghana belt averages 3.7 (Schroth et al. 2016).
+
 frost_threshold_c: 15.0
 precip_viable_min_mm: 1250.0
 precip_optimal_min_mm: 1500.0
