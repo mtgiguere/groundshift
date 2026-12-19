@@ -11,6 +11,7 @@ from groundshift.models.time_range import TimeRange
 # Bioclim band for each climate variable (band N = WorldClim bio N).
 _BIOCLIM_BAND: dict[str, int] = {
     "mean_annual_temp_c": 1,
+    "warmest_month_max_temp_c": 5,
     "warmest_quarter_temp_c": 10,
     "annual_precipitation_mm": 12,
 }

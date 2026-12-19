@@ -52,3 +52,27 @@ def test_two_variable_profile_builds_scorer_with_both_thresholds():
 def test_missing_climate_envelope_raises():
     with pytest.raises(KeyError):
         envelope_scorer_from_profile({"crop_id": "coffee_arabica"})
+
+
+def test_one_sided_threshold_scores_heat_only():
+    # Tea's heat limit has no lower bound (-.inf in YAML): cool values score 1,
+    # and the score falls only above optimal_max.
+    import math
+
+    scorer = envelope_scorer_from_profile(
+        {
+            "climate_envelope": {
+                "thresholds": {
+                    "warmest_month_max_temp_c": {
+                        "viable_min": -math.inf,
+                        "optimal_min": -math.inf,
+                        "optimal_max": 30.0,
+                        "viable_max": 35.0,
+                    }
+                }
+            }
+        }
+    )
+    assert scorer.score({"warmest_month_max_temp_c": -40.0}) == pytest.approx(1.0)
+    assert scorer.score({"warmest_month_max_temp_c": 32.5}) == pytest.approx(0.5)
+    assert scorer.score({"warmest_month_max_temp_c": 36.0}) == pytest.approx(0.0)

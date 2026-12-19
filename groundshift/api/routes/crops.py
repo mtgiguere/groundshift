@@ -1,15 +1,23 @@
+import math
 from pathlib import Path
 
 import yaml
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class ClimateThreshold(BaseModel):
-    viable_min: float
-    optimal_min: float
-    optimal_max: float
-    viable_max: float
+    """Trapezoid bounds; null where the profile leaves a side open (-.inf/.inf)."""
+
+    viable_min: float | None
+    optimal_min: float | None
+    optimal_max: float | None
+    viable_max: float | None
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _open_bound_is_null(cls, value: float | None) -> float | None:
+        return value if value is None or math.isfinite(value) else None
 
 
 class ClimateEnvelope(BaseModel):
@@ -38,7 +46,7 @@ def make_crops_router(profiles_dir: Path) -> APIRouter:
     router = APIRouter()
 
     def _load_yaml(path: Path) -> dict:
-        with path.open() as f:
+        with path.open(encoding="utf-8") as f:
             return yaml.safe_load(f)
 
     @router.get("/crops", response_model=CropListResponse)

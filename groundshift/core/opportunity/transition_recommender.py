@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from groundshift.models.transition_result import TransitionResult, TransitionSuggestion
 
 
@@ -9,10 +11,20 @@ def _jaccard_overlap(min1: float, max1: float, min2: float, max2: float) -> floa
     return intersection / union if union > 0 else 0.0
 
 
+def _is_bounded(threshold: dict) -> bool:
+    return math.isfinite(threshold["viable_min"]) and math.isfinite(threshold["viable_max"])
+
+
 def _envelope_overlap(current: dict, candidate: dict) -> float:
     current_thresholds = current["climate_envelope"]["thresholds"]
     candidate_thresholds = candidate["climate_envelope"]["thresholds"]
-    shared = set(current_thresholds) & set(candidate_thresholds)
+    # A range open on one side (e.g. a heat limit with no lower bound) has no
+    # width to compare, so only variables bounded in both profiles count.
+    shared = {
+        var
+        for var in set(current_thresholds) & set(candidate_thresholds)
+        if _is_bounded(current_thresholds[var]) and _is_bounded(candidate_thresholds[var])
+    }
     if not shared:
         return 0.0
     scores = [

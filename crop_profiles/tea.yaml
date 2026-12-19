@@ -3,29 +3,53 @@ name: Tea
 scientific_name: Camellia sinensis
 gaez_crop_code: TEA  # FAO GAEZ v5 reference layer
 
+# Revised December 2026. Temperature bands come from the tea literature;
+# FAO Ecocrop's tea optimum (20-30 °C) is so broad that warming barely
+# registers. The literature's heat limit is an air temperature, so it is
+# scored against the warmest month's maximum (WorldClim bio 5), where the
+# heat occurs, instead of an annual mean that averages it away. Altitude is
+# no longer scored: it was an uncited stand-in for temperature.
 climate_envelope:
   thresholds:
     mean_annual_temp_c:
-      viable_min: 10.0
-      optimal_min: 14.0
+      viable_min: 8.0
+      optimal_min: 18.0
       optimal_max: 25.0
-      viable_max: 32.0
+      viable_max: 35.0
+
+    warmest_month_max_temp_c:
+      viable_min: -.inf   # no lower limit: cool summers are judged by mean annual temperature
+      optimal_min: -.inf
+      optimal_max: 30.0
+      viable_max: 35.0
 
     annual_precipitation_mm:
-      viable_min: 1150.0
-      optimal_min: 1500.0
-      optimal_max: 2500.0
-      viable_max: 3000.0
-
-    altitude_m:
-      viable_min: 0.0
-      optimal_min: 600.0
+      viable_min: 1000.0
+      optimal_min: 1400.0
       optimal_max: 2000.0
-      viable_max: 2700.0
+      viable_max: 4500.0
+
+threshold_sources:
+  mean_annual_temp_c: >-
+    Optimum 18-25 °C: De Costa, Mohotti & Wijeratne (2007), Ecophysiology of
+    tea, Braz. J. Plant Physiol. 19(4):299-332,
+    doi:10.1590/S1677-04202007000400005 ("Generally, tea grows well within a
+    Ta range of about 18-25oC"). Viable 8-35 °C: FAO Ecocrop, Camellia
+    sinensis (L) O.K., TMIN and TMAX, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
+  warmest_month_max_temp_c: >-
+    Optimum up to 30 °C: De Costa et al. (2007), "Air temperatures below 13oC
+    and above 30oC have been found to reduce shoot growth (Carr, 1972; Watson,
+    1986b; Carr and Stephens, 1992)". Viable up to 35 °C: the lower end of the
+    35-40 °C ceiling temperature for growth reported by Carr (1972), as cited
+    in De Costa et al. (2007). Applied to WorldClim bio 5 (maximum temperature
+    of the warmest month).
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Camellia sinensis (L) O.K.: RMIN 1000, ROPMN 1400, ROPMX 2000,
+    RMAX 4500 mm, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
 
 frost_threshold_c: 0.0
-precip_viable_min_mm: 1150.0
-precip_optimal_min_mm: 1500.0
+precip_viable_min_mm: 1000.0
+precip_optimal_min_mm: 1400.0
 heat_max_threshold_c: 32.0
 
 calibration_anchors:

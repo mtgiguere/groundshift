@@ -114,3 +114,11 @@ def test_unknown_variable_raises_unsupported_variable_error(worldclim_dir):
 
     with pytest.raises(UnsupportedVariableError):
         _make_source(worldclim_dir).fetch("unknown_var", REGION, TIME_RANGE)
+
+
+def test_warmest_month_max_temperature_is_bioclim_5(tmp_path):
+    # Mean daily maximum temperature of the warmest month: the heat a crop
+    # meets in its hottest season, which an annual mean averages away.
+    _write_tif(tmp_path / f"wc2.1_{RESOLUTION}_bio_5.tif", fill_value=31.2)
+    result = _make_source(tmp_path).fetch("warmest_month_max_temp_c", REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(31.2)
