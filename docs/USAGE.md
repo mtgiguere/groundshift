@@ -48,6 +48,7 @@ Your technical partner will run Groundshift and share output that looks somethin
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
+  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
   cells:   6017 scored, 2003 viable (score > 0)
   score:   min=0.000  mean=0.193  max=1.000
 
@@ -58,6 +59,7 @@ Groundshift — Describe phase
 
 Here is what each line means:
 
+- **baseline** — The climate data behind every number below. WorldClim's baseline is the 1970–2000 average, so "current" here means that period; today is already warmer. If someone shows you results without this line, ask for it.
 - **cells: 6017 scored, 2003 viable** — The region was divided into a grid. Of 6,017 cells, only 2,003 currently have climate conditions that can support coffee at all.
 - **score: mean=0.193** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
@@ -259,6 +261,7 @@ This prints one line: the Pearson correlation `r` between the two surfaces, the 
 Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
+  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)
   cells:   6017 scored, 2003 viable (score > 0)
   score:   min=0.000  mean=0.193  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631

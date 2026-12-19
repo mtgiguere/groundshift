@@ -12,3 +12,52 @@ def test_profile_text_is_read_as_utf8_whatever_the_platform_default(tmp_path: Pa
     path = tmp_path / "crop.yaml"
     path.write_text(f"crop_id: crop\nthreshold_sources:\n  t: '{CITATION}'\n", encoding="utf-8")
     assert load_profile_from_yaml(path)["threshold_sources"]["t"] == CITATION
+
+
+def _profile_file(tmp_path: Path, variable: str, bounds: tuple[str, str, str, str]) -> Path:
+    vmin, omin, omax, vmax = bounds
+    path = tmp_path / "crop.yaml"
+    path.write_text(
+        "crop_id: crop\n"
+        "climate_envelope:\n"
+        "  thresholds:\n"
+        f"    {variable}:\n"
+        f"      viable_min: {vmin}\n"
+        f"      optimal_min: {omin}\n"
+        f"      optimal_max: {omax}\n"
+        f"      viable_max: {vmax}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_variable_names_must_state_their_unit(tmp_path: Path):
+    # Engines work on any numbers, but only if the unit is unambiguous:
+    # names end in _c (degrees Celsius), _mm or _m.
+    import pytest
+
+    path = _profile_file(tmp_path, "mean_annual_temp", ("10", "18", "21", "34"))
+    with pytest.raises(ValueError, match="mean_annual_temp.*_c, _mm, _m"):
+        load_profile_from_yaml(path)
+
+
+def test_fahrenheit_temperatures_are_refused(tmp_path: Path):
+    # 64-70 °F is coffee's 18-21 °C optimum: plausible-looking, silently wrong.
+    import pytest
+
+    path = _profile_file(tmp_path, "mean_annual_temp_c", ("50", "64", "70", "93"))
+    with pytest.raises(ValueError, match="Celsius"):
+        load_profile_from_yaml(path)
+
+
+def test_open_bounds_and_real_celsius_values_are_accepted(tmp_path: Path):
+    path = _profile_file(tmp_path, "warmest_month_max_temp_c", ("-.inf", "-.inf", "30", "35"))
+    assert load_profile_from_yaml(path)["crop_id"] == "crop"
+
+
+def test_negative_rainfall_is_refused(tmp_path: Path):
+    import pytest
+
+    path = _profile_file(tmp_path, "annual_precipitation_mm", ("-100", "600", "1200", "1800"))
+    with pytest.raises(ValueError, match="annual_precipitation_mm"):
+        load_profile_from_yaml(path)

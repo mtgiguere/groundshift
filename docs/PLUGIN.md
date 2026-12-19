@@ -397,6 +397,8 @@ The threshold variable names must match variables the active `ClimateDataSource`
 
 A source asked for a variable it does not provide raises `UnsupportedVariableError`, and the CLI says which source lacks which variable.
 
+**Units.** Every variable name ends in its unit: `_c` (degrees Celsius), `_mm` or `_m`. Write thresholds in those units. The loader refuses other names, temperatures above 60 (almost certainly Fahrenheit; convert with (°F − 32) × 5/9) and negative rainfall.
+
 **One-sided thresholds.** A limit that applies on one side only, such as a heat limit, leaves the other side open with YAML's `-.inf` (or `.inf`):
 
 ```yaml

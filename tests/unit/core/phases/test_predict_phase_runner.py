@@ -35,6 +35,9 @@ _PROFILE = {
 
 
 class _ConstantSource(ClimateDataSource):
+    def provenance(self) -> str:
+        return "synthetic test climate"
+
     def __init__(self, values: dict[str, float]) -> None:
         self._values = values
 

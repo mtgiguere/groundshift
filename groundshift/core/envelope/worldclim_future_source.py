@@ -53,6 +53,13 @@ def period_label(horizon_year: int) -> str:
     return _PERIODS[horizon_year]
 
 
+def describe_models(gcms: list[str]) -> str:
+    """The dataset and climate models behind a projection, for every output."""
+    if len(gcms) == 1:
+        return f"{DATASET}, 1 model: {gcms[0]}"
+    return f"{DATASET}, mean of {len(gcms)} models: {', '.join(gcms)}"
+
+
 class WorldClimFutureSource(ClimateDataSource):
     """ClimateDataSource backed by WorldClim 2.1 CMIP6 downscaled bioclim projections.
 
@@ -76,6 +83,9 @@ class WorldClimFutureSource(ClimateDataSource):
         self._future_dir = Path(future_dir)
         self._baseline = WorldClimSource(baseline_dir)
         self._gcms = list(gcms)
+
+    def provenance(self) -> str:
+        return describe_models(self._gcms)
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in _STATIC_VARIABLES:

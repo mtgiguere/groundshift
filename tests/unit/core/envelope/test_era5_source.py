@@ -24,12 +24,13 @@ _LONS = np.linspace(25.0, 55.0, 61)  # 0.5° resolution
 _LATS = np.linspace(20.0, -5.0, 51)  # descending, like ERA5
 
 
-def _write_nc(path: Path, fill_value: float) -> None:
+def _write_nc(path: Path, fill_value: float, attrs: dict | None = None) -> None:
     data = np.full((len(_LATS), len(_LONS)), fill_value, dtype="float32")
     da = xr.DataArray(
         data,
         dims=["latitude", "longitude"],
         coords={"latitude": _LATS, "longitude": _LONS},
+        attrs=attrs or {},
     )
     da.to_netcdf(path)
 
@@ -112,3 +113,21 @@ def test_variable_era5_does_not_provide_raises_unsupported_variable_error(era5_d
     with pytest.raises(UnsupportedVariableError, match="warmest_quarter_temp_c"):
         _make_source(era5_dir).fetch("warmest_quarter_temp_c", REGION, TIME_RANGE)
     assert issubclass(UnsupportedVariableError, KeyError)
+
+
+def test_provenance_reports_the_period_recorded_in_the_data(tmp_path):
+    # The period is chosen at download time, so it must come from the files,
+    # not from a constant that could disagree with them.
+    _write_nc(
+        tmp_path / "era5_mean_annual_temp_c.nc",
+        fill_value=19.5,
+        attrs={"groundshift_period": "2000-2009"},
+    )
+    assert _make_source(tmp_path).provenance() == "ERA5 reanalysis, 2000-2009 average"
+
+
+def test_provenance_says_so_when_the_period_was_not_recorded(era5_dir):
+    # Files from before the period was recorded: say so, never guess.
+    assert _make_source(era5_dir).provenance() == (
+        "ERA5 reanalysis, period not recorded (re-run download_era5.py)"
+    )

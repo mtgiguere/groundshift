@@ -10,9 +10,9 @@ from groundshift.core.calibration.anchor_scorer import score_anchors
 from groundshift.core.envelope.climate_source import UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.worldclim_future_source import (
-    DATASET,
     DEFAULT_GCMS,
     WorldClimFutureSource,
+    describe_models,
     period_label,
 )
 from groundshift.core.envelope.worldclim_source import WorldClimSource
@@ -141,6 +141,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print("Groundshift — Describe phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
+    print(f"  baseline: {source.provenance()}")
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
     print(f"  score:   min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}")
 
@@ -192,11 +193,7 @@ def _future_source(args: argparse.Namespace) -> WorldClimFutureSource:
 def _climate_provenance(gcms: list[str]) -> str:
     # Every projection names the models that drove it (see ARCHITECTURE.md,
     # "Provenance"), so a hand-picked model cannot pass as the default.
-    if len(gcms) == 1:
-        models = f"1 model: {gcms[0]}"
-    else:
-        models = f"mean of {len(gcms)} models: {', '.join(gcms)}"
-    return f"  climate: {DATASET}, {models}"
+    return f"  climate: {describe_models(gcms)}"
 
 
 def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
@@ -277,10 +274,11 @@ def run_prescribe(args: argparse.Namespace) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = load_profile_from_yaml(profile_path)
+    baseline = WorldClimSource(_WORLDCLIM_DIR)
 
     try:
         describe_result = DescribePhaseRunner(
-            WorldClimSource(_WORLDCLIM_DIR), build_plugin_registry(_PLUGIN_DATA_DIR)
+            baseline, build_plugin_registry(_PLUGIN_DATA_DIR)
         ).run(profile, region, _WORLDCLIM_TIME_RANGE)
         predict_result = PredictPhaseRunner(
             _future_source(args),
@@ -308,6 +306,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print("Groundshift — Prescribe phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
+    print(f"  baseline: {baseline.provenance()}")
     print(_climate_provenance(args.gcm))
     print()
 

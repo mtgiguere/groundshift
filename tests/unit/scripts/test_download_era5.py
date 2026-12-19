@@ -97,3 +97,10 @@ def test_geopotential_to_altitude_converts_correctly():
     # 9806.65 m²/s² / 9.80665 m/s² = 1000 m
     result = _geopotential_to_altitude(_scalar_da(9806.65))
     assert float(result.mean()) == pytest.approx(1000.0, abs=0.1)
+
+
+def test_stamp_period_records_the_years_averaged():
+    from scripts.ingest.download_era5 import _stamp_period
+
+    da = _stamp_period(xr.DataArray(np.zeros((2, 2))), 2015, 2024)
+    assert da.attrs["groundshift_period"] == "2015-2024"

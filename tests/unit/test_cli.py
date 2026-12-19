@@ -506,6 +506,33 @@ class TestRunDescribe:
 # ---------------------------------------------------------------------------
 
 
+class TestBaselineProvenance:
+    def test_describe_names_the_baseline_climate(self, capsys):
+        args = TestRunDescribe()._args()
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(args)
+        assert "  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)" in (
+            capsys.readouterr().out
+        )
+
+    def test_prescribe_names_the_baseline_it_measures_change_from(self, capsys):
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+        ):
+            run_prescribe(TestRunPrescribe()._args())
+        assert "  baseline: WorldClim 2.1 baseline climate, 1970-2000 average (10m)" in (
+            capsys.readouterr().out
+        )
+
+
 class TestRunPredict:
     def _args(self, crop="coffee", region="ethiopia", gcm=None):
         argv = ["run", "--crop", crop, "--region", region, "--phase", "predict"]

@@ -16,6 +16,10 @@ _VARIABLE_MAP: dict[str, str] = {
 }
 
 
+# Written by scripts/ingest/download_era5.py: the years averaged, e.g. "2015-2024".
+_PERIOD_ATTR = "groundshift_period"
+
+
 class ERA5Source(ClimateDataSource):
     """ClimateDataSource backed by pre-processed ERA5 reanalysis NetCDF files.
 
@@ -30,6 +34,18 @@ class ERA5Source(ClimateDataSource):
 
     def __init__(self, base_dir: Path) -> None:
         self._base_dir = Path(base_dir)
+
+    def provenance(self) -> str:
+        # The averaging period is chosen at download time and recorded in the
+        # files (download_era5.py); read it rather than assume a default.
+        path = self._base_dir / _VARIABLE_MAP["mean_annual_temp_c"]
+        period = None
+        if path.exists():
+            with xr.open_dataset(path) as ds:
+                period = ds[list(ds.data_vars)[0]].attrs.get(_PERIOD_ATTR)
+        if period is None:
+            return "ERA5 reanalysis, period not recorded (re-run download_era5.py)"
+        return f"ERA5 reanalysis, {period} average"
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable not in _VARIABLE_MAP:
