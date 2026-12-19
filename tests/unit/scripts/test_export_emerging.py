@@ -229,3 +229,10 @@ def test_export_uses_the_clis_default_baseline_and_calculators(tmp_path):
     assert f"{time_range.start.year}-{time_range.end.year}" == DEFAULT_BASELINE
     data = json.loads((tmp_path / "coffee_ethiopia.json").read_text())
     assert data["baseline"] == source.provenance()
+
+
+def test_result_carries_the_profiles_caveats():
+    data = _build_result_data(
+        "cacao", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B", caveats=["x: y"]
+    )
+    assert data["caveats"] == ["x: y"]

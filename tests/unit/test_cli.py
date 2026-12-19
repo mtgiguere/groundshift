@@ -706,6 +706,56 @@ class TestOwnDataBaseline:
                 run_prescribe(args)
 
 
+class TestCaveats:
+    """Every result says what might not be true: uncited limits, limits not
+    scored, unusual values, method weaknesses."""
+
+    def _describe(self, crop, capsys):
+        argv = ["run", "--crop", crop, "--region", "ethiopia", "--phase", "describe"]
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(build_arg_parser().parse_args(argv))
+        return capsys.readouterr().out
+
+    def test_describe_lists_an_unrevised_profiles_caveats(self, capsys):
+        out = self._describe("cacao", capsys)
+        assert "  caveats:" in out
+        assert (
+            "    - mean_annual_temp_c, annual_precipitation_mm, altitude_m: "
+            "no cited source for these limits"
+        ) in out
+        assert "    - dry season: not scored (no published viable maximum" in out
+
+    def test_describe_lists_the_method_caveat_of_a_scored_variable(self, capsys):
+        out = self._describe("coffee", capsys)
+        assert "    - dry_months: evaporation estimated from temperature only" in out
+
+    def test_a_profile_without_caveats_says_none(self, capsys):
+        assert "  caveats: none" in self._describe("tea", capsys)
+
+    def test_predict_lists_caveats(self, capsys):
+        argv = ["run", "--crop", "cacao", "--region", "ethiopia", "--phase", "predict"]
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(build_arg_parser().parse_args(argv))
+        assert "altitude_m: no cited source for these limits" in capsys.readouterr().out
+
+    def test_prescribe_lists_caveats(self, capsys):
+        args = TestRunPrescribe()._args()
+        args.crop = "cacao"
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+        ):
+            run_prescribe(args)
+        assert "    - dry season: not scored" in capsys.readouterr().out
+
+
 class TestCalculatorSettings:
     """Derived variables (dry months) are computed with the settings file's
     definitions, the same for baseline and projections, and every output

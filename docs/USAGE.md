@@ -49,6 +49,8 @@ Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
+  caveats:
+    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
   cells:   6015 scored, 1225 viable (score > 0)
   score:   min=0.000  mean=0.108  max=1.000
 
@@ -272,6 +274,8 @@ Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
+  caveats:
+    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
   cells:   6015 scored, 1225 viable (score > 0)
   score:   min=0.000  mean=0.108  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
@@ -402,6 +406,23 @@ python -m groundshift.cli run --crop coffee --region ethiopia --phase describe \
 ```
 
 Every field is required; the dataset, period and citation are printed with every result. The files may be on any grid and in any coordinate system (each needs one). They are averaged onto WorldClim's 10′ grid, so altitude, the CMIP6 projections, the GAEZ comparison and the calibration anchors line up cell for cell. Detail finer than 10′ (about 18 km) is averaged away for now. Cells the data does not cover are left out. After unit conversion the values are checked: Kelvin labelled as °C, minimum and maximum temperature swapped, or negative rainfall stop the run with the reason.
+
+### Caveats
+
+Every result lists what might not be true about it, under `caveats:`:
+
+```
+  caveats:
+    - mean_annual_temp_c, annual_precipitation_mm, altitude_m: no cited source for these limits (unrevised profile: ...)
+    - dry season: not scored (no published viable maximum found that fits where cacao grows ...)
+```
+
+- **no cited source** — nobody has recorded where these limits came from. They are still scored; treat the result as a rough guide until the profile is revised.
+- **not scored** — the crop has this limit, but the profile cannot score it, usually because no reliable number has been published. The score does not account for it.
+- **reaches beyond what is found on land** — a value no place on Earth has; probably a typo in the profile.
+- **method notes** — known weaknesses of how a variable is calculated, such as evaporation estimated from temperature alone.
+
+`caveats: none` means every limit is cited and scored. Groundshift refuses to run at all with a profile whose numbers can't be true (thresholds out of order, impossible counts, Fahrenheit, or a threshold that doesn't say where it came from).
 
 ### Calculator Settings
 

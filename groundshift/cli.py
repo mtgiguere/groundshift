@@ -8,6 +8,7 @@ import numpy as np
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
 from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
@@ -218,6 +219,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(f"  baseline: {source.provenance()}")
+    _print_caveats(profile)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
     print(f"  score:   min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}")
 
@@ -267,6 +269,17 @@ def future_source(gcms: list[str]) -> WorldClimFutureSource:
     return WorldClimFutureSource(
         _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms, calculators=load_calculators()
     )
+
+
+def _print_caveats(profile: dict) -> None:
+    # What might not be true, said with every result (core/envelope/caveats.py).
+    caveats = profile_caveats(profile, load_calculators())
+    if not caveats:
+        print("  caveats: none")
+        return
+    print("  caveats:")
+    for caveat in caveats:
+        print(f"    - {caveat}")
 
 
 def _climate_provenance(source: ClimateDataSource) -> str:
@@ -326,6 +339,7 @@ def run_predict(args: argparse.Namespace) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(_climate_provenance(future))
+    _print_caveats(profile)
     print()
 
     for proj in result.projections:
@@ -389,6 +403,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance()}")
     print(_climate_provenance(future))
+    _print_caveats(profile)
     print()
 
     for proj in result.change_projections:

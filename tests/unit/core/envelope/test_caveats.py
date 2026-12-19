@@ -1,0 +1,90 @@
+"""Flag what might not be true: the caveats printed with every result.
+
+A profile may run with thresholds nobody has published, limits it can't
+score, or values that are possible but unusual; each is said in the output,
+in plain words, so nobody mistakes a missing number for a checked one.
+"""
+
+import math
+
+from groundshift.core.envelope.caveats import OBSERVED_RANGES, profile_caveats
+from groundshift.core.envelope.monthly import BIOCLIM, Calculator
+
+
+def _profile(thresholds: dict, **extra) -> dict:
+    return {
+        "crop_id": "crop",
+        "climate_envelope": {"thresholds": thresholds},
+        "threshold_sources": {v: "A source (2020)" for v in thresholds},
+        **extra,
+    }
+
+
+_TEMP = {"viable_min": 10.0, "optimal_min": 18.0, "optimal_max": 21.0, "viable_max": 34.0}
+
+
+def test_a_cited_profile_within_observed_climates_has_no_caveats():
+    assert profile_caveats(_profile({"mean_annual_temp_c": _TEMP}), BIOCLIM) == []
+
+
+def test_an_uncited_threshold_is_called_out_with_its_reason():
+    profile = _profile({"mean_annual_temp_c": _TEMP})
+    profile["threshold_sources"] = {}
+    profile["uncited"] = {"mean_annual_temp_c": "unrevised profile"}
+    assert profile_caveats(profile, BIOCLIM) == [
+        "mean_annual_temp_c: no cited source for these limits (unrevised profile)"
+    ]
+
+
+def test_a_limit_not_scored_is_called_out_with_its_reason():
+    profile = _profile({"mean_annual_temp_c": _TEMP}, not_scored={"dry season": "no source"})
+    assert profile_caveats(profile, BIOCLIM) == ["dry season: not scored (no source)"]
+
+
+def test_an_optimum_no_land_on_earth_has_is_flagged():
+    hot = {"viable_min": 20.0, "optimal_min": 30.0, "optimal_max": 40.0, "viable_max": 45.0}
+    low, high = OBSERVED_RANGES["mean_annual_temp_c"]
+    (caveat,) = profile_caveats(_profile({"mean_annual_temp_c": hot}), BIOCLIM)
+    assert caveat.startswith("mean_annual_temp_c: optimum 30 to 40 reaches beyond")
+    assert f"{low:g} to {high:g}" in caveat
+
+
+def test_viable_ends_and_open_bounds_beyond_observed_climates_are_not_flagged():
+    # Viable ends can be interpolation devices (coffee's dry season reaches
+    # -2 months); open bounds mean "no limit".
+    wide = {"viable_min": -math.inf, "optimal_min": 18.0, "optimal_max": 21.0, "viable_max": 45.0}
+    assert profile_caveats(_profile({"mean_annual_temp_c": wide}), BIOCLIM) == []
+
+
+def test_a_scored_variables_method_caveat_is_included():
+    calculators = {
+        **BIOCLIM,
+        "dry_months": Calculator(lambda c: c, "dry months", "ET0 may run high"),
+    }
+    dry = {"viable_min": -2.0, "optimal_min": 1.0, "optimal_max": 4.0, "viable_max": 7.0}
+    caveats = profile_caveats(_profile({"dry_months": dry}), calculators)
+    assert caveats == ["dry_months: ET0 may run high"]
+
+
+def test_a_method_caveat_for_a_variable_the_profile_does_not_score_is_left_out():
+    calculators = {
+        **BIOCLIM,
+        "dry_months": Calculator(lambda c: c, "dry months", "ET0 may run high"),
+    }
+    assert profile_caveats(_profile({"mean_annual_temp_c": _TEMP}), calculators) == []
+
+
+def test_the_shipped_dry_months_calculator_carries_the_hargreaves_caveat():
+    from groundshift.core.envelope.calculators import load_calculators
+
+    assert "humid" in load_calculators()["dry_months"].caveat
+
+
+def test_uncited_thresholds_with_the_same_reason_share_one_line():
+    # Three identical lines read as noise; one line keeps it readable.
+    profile = _profile({"mean_annual_temp_c": _TEMP, "altitude_m": _TEMP})
+    profile["threshold_sources"] = {}
+    profile["uncited"] = {"mean_annual_temp_c": "unrevised", "altitude_m": "unrevised"}
+    assert profile_caveats(profile, BIOCLIM) == [
+        "mean_annual_temp_c, altitude_m: no cited source for these limits (unrevised)"
+    ]
