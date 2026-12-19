@@ -95,6 +95,9 @@ groundshift/
 │   │   │   ├── climate_source.py        # ✓ ClimateDataSource ABC — fetch(variable, region, time_range)
 │   │   │   ├── climate_envelope.py      # ✓ compute_envelope(profile, source, region, time_range) → DataArray
 │   │   │   ├── worldclim_source.py      # ✓ WorldClimSource — file-backed ClimateDataSource, 1970-2000 baseline
+│   │   │   ├── monthly.py               # ✓ MonthlyClimate, MonthlyClimateProvider ABC, BIOCLIM calculators
+│   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
+│   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider — 1970-2000 monthly normals
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
 │   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource — WorldClim CMIP6 downscaled, user-chosen models averaged
 │   │   │   └── soil_matcher.py          # SoilGrids integration — planned
@@ -708,6 +711,18 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 `horizon_year` is the end year of a WorldClim 20-year period (2040 → 2021–2040, 2060 → 2041–2060, 2080 → 2061–2080, 2100 → 2081–2100); outputs show the period.
 
 **Model choice.** Users choose models with `--gcm`; several are averaged, and a cell missing in any model stays NaN rather than silently representing fewer models. The default is four of the five ISIMIP3b models FAO GAEZ v5 uses (IPSL-CM6A-LR, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL) plus MIROC6 in place of GFDL-ESM4, for which WorldClim publishes no usable files (no SSP2-4.5; precipitation only for SSP5-8.5). MIROC6 has about the same climate sensitivity (~2.6 °C) as GFDL-ESM4, so the set keeps its balance rather than tilting warm; a single model is not the default because models such as UKESM1-0-LL (~5.3 °C) run hot.
+
+### Monthly climate: pluggable providers and calculators
+
+Some variables a crop needs, such as dry-season length or growing-season temperature, are not published ready-made, and users should be able to choose the period and dataset (for example a 1991–2020 baseline, or an organisation's own data). Both come from monthly climate:
+
+- A **provider** (`MonthlyClimateProvider`) supplies 12 months of minimum and maximum temperature and precipitation for one dataset and period, and names them in `provenance()`. `WorldClimNormalsProvider` reads WorldClim 2.1's 1970–2000 monthly normals.
+- **Calculators** (`BIOCLIM` in `core/envelope/monthly.py`) turn the 12 months into the variables profiles score, each with its definition in words.
+- `MonthlyClimateSource` joins a provider and the calculators into an ordinary `ClimateDataSource`, so the envelope, plugins and phases do not change when either is swapped.
+
+The calculators reproduce WorldClim's published bio 1, 5, 10 and 12 exactly, checked on every 10′ land cell and kept as a real-data integration test. Two details matter: mean temperature is the mean of (tmin + tmax) / 2, not WorldClim's separately published monthly average, and quarters wrap around the year (December–January–February is a quarter); without the wrap the warmest quarter is off by up to 8 °C.
+
+Planned (agreed December 2026, following FAO GAEZ v5 where we had no better basis): recent baselines for GAEZ's periods 1981–2000 (default) and 2001–2020 from WorldClim's historical monthly data; monthly CMIP6 projections; FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
 
 ### Climate variables and growing seasons
 

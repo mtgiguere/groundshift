@@ -1,0 +1,139 @@
+"""Climate variables computed from 12 months of minimum/maximum temperature and rainfall.
+
+The definitions reproduce WorldClim's published bioclim layers exactly: checked
+on all 808,053 land cells of the 10′ grid, the mean temperature is the mean of
+(tmin + tmax) / 2 and quarters wrap around the year (Dec–Jan–Feb is a quarter).
+Getting either wrong shifts the warmest quarter by up to 8 °C.
+"""
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate
+
+
+def _monthly(values: list[float]) -> xr.DataArray:
+    # One cell, 12 months.
+    return xr.DataArray(
+        np.array(values, dtype="float64").reshape(12, 1, 1),
+        dims=("month", "y", "x"),
+        coords={"month": np.arange(1, 13), "y": [0.0], "x": [0.0]},
+    )
+
+
+def _climate(tmin, tmax, prec) -> MonthlyClimate:
+    return MonthlyClimate(tmin=_monthly(tmin), tmax=_monthly(tmax), prec=_monthly(prec))
+
+
+def _value(variable: str, climate: MonthlyClimate) -> float:
+    return float(BIOCLIM[variable].compute(climate).squeeze())
+
+
+# A southern-hemisphere cell: warmest in Dec, Jan, Feb, so its warmest
+# quarter only exists if quarters wrap around the year.
+_TMIN = [20, 19, 16, 12, 8, 5, 4, 5, 8, 12, 16, 19]
+_TMAX = [32, 31, 28, 24, 20, 17, 16, 17, 20, 24, 28, 31]
+_PREC = [100, 90, 80, 60, 40, 20, 10, 20, 40, 60, 80, 100]
+SOUTHERN = _climate(_TMIN, _TMAX, _PREC)
+
+
+def test_months_must_be_twelve():
+    eleven = _monthly(list(range(12))).isel(month=slice(0, 11))
+    with pytest.raises(ValueError, match="12 months"):
+        MonthlyClimate(tmin=eleven, tmax=eleven, prec=eleven)
+
+
+def test_mean_annual_temperature_is_the_mean_of_monthly_midpoints():
+    expected = np.mean([(lo + hi) / 2 for lo, hi in zip(_TMIN, _TMAX, strict=True)])
+    assert _value("mean_annual_temp_c", SOUTHERN) == pytest.approx(expected)
+
+
+def test_warmest_month_max_is_the_highest_monthly_maximum():
+    assert _value("warmest_month_max_temp_c", SOUTHERN) == pytest.approx(32.0)
+
+
+def test_annual_precipitation_is_the_sum_of_the_months():
+    assert _value("annual_precipitation_mm", SOUTHERN) == pytest.approx(sum(_PREC))
+
+
+def test_warmest_quarter_wraps_around_the_year():
+    # Dec-Jan-Feb midpoints: (19+31)/2, (20+32)/2, (19+31)/2 = 25, 26, 25.
+    assert _value("warmest_quarter_temp_c", SOUTHERN) == pytest.approx((25 + 26 + 25) / 3)
+
+
+def test_a_missing_month_makes_the_cell_missing_rather_than_a_smaller_total():
+    prec = list(_PREC)
+    prec[5] = np.nan
+    climate = _climate(_TMIN, _TMAX, prec)
+    assert np.isnan(_value("annual_precipitation_mm", climate))
+
+
+@pytest.mark.parametrize("variable", sorted(BIOCLIM))
+def test_every_variable_states_its_definition(variable):
+    assert BIOCLIM[variable].definition
+
+
+# --- MonthlyClimateSource: any monthly provider + the calculators = a ClimateDataSource
+
+
+class _FakeProvider:
+    def __init__(self, climate: MonthlyClimate) -> None:
+        self.climate = climate
+        self.calls = 0
+
+    def monthly(self, region):
+        self.calls += 1
+        return self.climate
+
+    def provenance(self) -> str:
+        return "Fake monthly climate, 1981-2000 average"
+
+
+def _source(provider):
+    from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+
+    return MonthlyClimateSource(provider)
+
+
+def _region():
+    from groundshift.models.bounding_box import BoundingBox
+
+    return BoundingBox(min_lon=-1.0, min_lat=-1.0, max_lon=1.0, max_lat=1.0)
+
+
+def _time_range():
+    from datetime import datetime
+
+    from groundshift.models.time_range import TimeRange
+
+    return TimeRange(start=datetime(1981, 1, 1), end=datetime(2000, 12, 31))
+
+
+def test_source_computes_the_requested_variable_from_the_providers_months():
+    result = _source(_FakeProvider(SOUTHERN)).fetch(
+        "warmest_month_max_temp_c", _region(), _time_range()
+    )
+    assert float(result.squeeze()) == pytest.approx(32.0)
+
+
+def test_source_refuses_a_variable_it_cannot_compute():
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    with pytest.raises(UnsupportedVariableError, match="altitude_m"):
+        _source(_FakeProvider(SOUTHERN)).fetch("altitude_m", _region(), _time_range())
+
+
+def test_source_reads_the_months_once_per_region():
+    provider = _FakeProvider(SOUTHERN)
+    source = _source(provider)
+    for variable in BIOCLIM:
+        source.fetch(variable, _region(), _time_range())
+    assert provider.calls == 1
+
+
+def test_provenance_names_the_data_and_how_variables_were_computed():
+    assert _source(_FakeProvider(SOUTHERN)).provenance() == (
+        "Fake monthly climate, 1981-2000 average; "
+        "variables computed with WorldClim's bioclim definitions"
+    )
