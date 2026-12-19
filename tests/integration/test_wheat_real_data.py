@@ -30,7 +30,9 @@ def score():
 
         _score((1.2, 48.0, 2.0, 48.5))
     except (FileNotFoundError, SystemExit):
-        pytest.skip("WorldClim historical monthly data missing — run download_worldclim_historical.py")
+        pytest.skip(
+            "WorldClim historical monthly data missing — run download_worldclim_historical.py"
+        )
     return _score
 
 
