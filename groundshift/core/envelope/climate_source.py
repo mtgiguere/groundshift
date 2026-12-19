@@ -29,6 +29,12 @@ class ClimateDataSource(ABC):
         data that drove it.
         """
 
+    def provenance_for(self, variables: list[str]) -> str:
+        """Provenance naming only what these variables need. Sources that
+        define variables themselves (monthly calculators) narrow it; others
+        give their full provenance."""
+        return self.provenance()
+
     def compute(
         self, calculator: Calculator, region: BoundingBox, time_range: TimeRange
     ) -> xr.DataArray:

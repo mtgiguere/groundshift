@@ -9,6 +9,7 @@ from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
+from groundshift.core.envelope.climate_envelope import scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.era5_source import ERA5Source
@@ -234,7 +235,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print("Groundshift — Describe phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
-    print(f"  baseline: {source.provenance()}")
+    print(f"  baseline: {source.provenance_for(scored_variables(profile))}")
     _print_water(args.water)
     _print_caveats(profile)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
@@ -324,10 +325,11 @@ def _print_caveats(profile: dict) -> None:
         print(f"    - {caveat}")
 
 
-def _climate_provenance(source: ClimateDataSource) -> str:
+def _climate_provenance(source: ClimateDataSource, profile: dict) -> str:
     # Every projection names the models that drove it (see ARCHITECTURE.md,
-    # "Provenance"), so a hand-picked model cannot pass as the default.
-    return f"  climate: {source.provenance()}"
+    # "Provenance"), so a hand-picked model cannot pass as the default; and
+    # the definitions of the variables this crop scores, not every crop's.
+    return f"  climate: {source.provenance_for(scored_variables(profile))}"
 
 
 def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
@@ -380,7 +382,7 @@ def run_predict(args: argparse.Namespace) -> None:
     print("Groundshift — Predict phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
-    print(_climate_provenance(future))
+    print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
     print()
@@ -444,8 +446,8 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print("Groundshift — Prescribe phase")
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
-    print(f"  baseline: {baseline.provenance()}")
-    print(_climate_provenance(future))
+    print(f"  baseline: {baseline.provenance_for(scored_variables(profile))}")
+    print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
     print()

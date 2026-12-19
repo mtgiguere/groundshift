@@ -845,6 +845,15 @@ class TestCaveats:
     def test_a_profile_without_a_growing_season_prints_no_season_line(self, capsys):
         assert "growing season:" not in self._describe("tea", capsys)
 
+    def test_provenance_names_only_the_crops_own_derived_variables(self, capsys):
+        coffee = self._describe("coffee", capsys)
+        assert "; dry_months: months with rainfall below" in coffee
+        assert "growing_season_temp_c:" not in coffee
+        grape = self._describe("wine_grape", capsys)
+        assert "; growing_season_temp_c: mean (tmin + tmax) / 2" in grape
+        assert "dry_months:" not in grape
+        assert "altitude from" not in grape
+
     def test_a_profile_without_caveats_says_none(self, capsys):
         assert "  caveats: none" in self._describe("tea", capsys)
 
@@ -905,7 +914,7 @@ class TestCalculatorSettings:
         out = capsys.readouterr().out
         assert "1 model: MIROC6; " in out
         assert "; dry_months: months with rainfall below 0.5 × ET0" in out
-        assert "; growing_season_temp_c: mean (tmin + tmax) / 2 over April-October" in out
+        assert "growing_season_temp_c" not in out  # coffee does not score it
 
 
 class TestRunPredict:

@@ -15,10 +15,13 @@ from groundshift.models.time_range import TimeRange
 STATIC_VARIABLES = frozenset({"altitude_m"})
 
 
-def derived_definitions(calculators: dict[str, Calculator]) -> str:
-    """'; name: definition' for each variable beyond bioclim, for provenance lines."""
+def derived_definitions(calculators: dict[str, Calculator], only: list[str] | None = None) -> str:
+    """'; name: definition' for each variable beyond bioclim, for provenance
+    lines; with `only`, just the variables a result scored."""
     return "".join(
-        f"; {name}: {calc.definition}" for name, calc in calculators.items() if name not in BIOCLIM
+        f"; {name}: {calc.definition}"
+        for name, calc in calculators.items()
+        if name not in BIOCLIM and (only is None or name in only)
     )
 
 
@@ -50,10 +53,16 @@ class MonthlyClimateSource(ClimateDataSource):
         self._cached: tuple[tuple, MonthlyClimate] | None = None
 
     def provenance(self) -> str:
+        return self._provenance(None)
+
+    def provenance_for(self, variables: list[str]) -> str:
+        return self._provenance(list(variables))
+
+    def _provenance(self, only: list[str] | None) -> str:
         definitions = "variables computed with WorldClim's bioclim definitions"
         text = f"{self._provider.provenance()}; {definitions}"
-        text += derived_definitions(self._calculators)
-        if self._static is not None:
+        text += derived_definitions(self._calculators, only)
+        if self._static is not None and (only is None or "altitude_m" in only):
             text += f"; altitude from {self._static.provenance()}"
         return text
 

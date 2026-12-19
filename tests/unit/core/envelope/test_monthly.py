@@ -12,6 +12,7 @@ import xarray as xr
 
 from groundshift.core.envelope.climate_source import UnsupportedVariableError
 from groundshift.core.envelope.monthly import BIOCLIM, Calculator, MonthlyClimate
+from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 
 
 def _monthly(values: list[float]) -> xr.DataArray:
@@ -323,3 +324,46 @@ def test_a_source_without_months_cannot_compute():
     calc = Calculator(lambda c: c.prec.sum("month"), "total rain, for the test")
     with pytest.raises(UnsupportedVariableError, match="monthly climate"):
         _NoMonths().compute(calc, _region(), _time_range())
+
+
+# --- provenance_for: a result names only the definitions of what it scored
+
+
+_TWO_DERIVED = {
+    **_ALWAYS_THREE,
+    "growing_season_temp_c": Calculator(
+        lambda c: c.tavg.mean("month"), "growing season, for the test"
+    ),
+}
+
+
+def test_provenance_for_names_only_the_derived_variables_scored():
+    source = MonthlyClimateSource(
+        _FakeProvider(SOUTHERN), static=_FakeStatic(), calculators=_TWO_DERIVED
+    )
+    text = source.provenance_for(["dry_months", "mean_annual_temp_c"])
+    assert "; dry_months: months that are dry, for the test" in text
+    assert "growing season, for the test" not in text
+    assert "altitude" not in text
+
+
+def test_provenance_for_names_altitude_only_when_scored():
+    source = MonthlyClimateSource(
+        _FakeProvider(SOUTHERN), static=_FakeStatic(), calculators=_TWO_DERIVED
+    )
+    text = source.provenance_for(["altitude_m"])
+    assert text.endswith("; altitude from WorldClim 2.1 elevation")
+    assert "dry_months" not in text
+
+
+def test_any_source_without_its_own_answer_gives_its_full_provenance():
+    from groundshift.core.envelope.climate_source import ClimateDataSource
+
+    class _Plain(ClimateDataSource):
+        def fetch(self, variable, region, time_range):
+            raise KeyError(variable)
+
+        def provenance(self):
+            return "plain data"
+
+    assert _Plain().provenance_for(["anything_c"]) == "plain data"

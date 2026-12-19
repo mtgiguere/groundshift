@@ -156,6 +156,9 @@ class WorldClimFutureSource(ClimateDataSource):
     def provenance(self) -> str:
         return describe_models(self._gcms) + derived_definitions(self._calculators)
 
+    def provenance_for(self, variables: list[str]) -> str:
+        return describe_models(self._gcms) + derived_definitions(self._calculators, list(variables))
+
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES:
             return self._elevation.fetch(variable, region, time_range)

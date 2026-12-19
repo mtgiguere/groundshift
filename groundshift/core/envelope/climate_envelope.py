@@ -11,6 +11,12 @@ from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
 
+def scored_variables(profile: dict) -> list[str]:
+    """The named climate variables a profile scores (its growing season, if
+    any, states its own definition)."""
+    return list((profile["climate_envelope"].get("thresholds") or {}).keys())
+
+
 def compute_envelope(
     profile: dict,
     source: ClimateDataSource,
