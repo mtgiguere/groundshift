@@ -106,3 +106,21 @@ class TestPrescribePhaseRunner:
             ("ssp585", 2060),
             ("ssp585", 2100),
         }
+
+
+def test_a_baseline_on_another_grid_is_refused_not_silently_intersected():
+    # Change is future minus current, cell by cell: the two must share a grid.
+    from groundshift.core.phases.prescribe import PrescribePhaseRunner
+
+    def on(xs):
+        score = xr.DataArray(np.full((1, 2), 0.5), dims=("y", "x"), coords={"y": [0.0], "x": xs})
+        return SuitabilityResult(score=score, confidence=score)
+
+    describe = DescribeResult(suitability=on([0.0, 1.0]))
+    predict = PredictResult(
+        projections=[
+            PredictProjection(scenario="ssp245", horizon_year=2060, suitability=on([0.5, 1.5]))
+        ]
+    )
+    with pytest.raises(ValueError, match="same grid"):
+        PrescribePhaseRunner().run(describe, predict)

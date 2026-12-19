@@ -99,6 +99,7 @@ groundshift/
 │   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
 │   │   │   ├── water_balance.py         # ✓ Extraterrestrial radiation, Hargreaves ET0 (FAO-56), dry months
 │   │   │   ├── calculators.py           # ✓ load_calculators — climate_variables.yaml: how derived variables are computed
+│   │   │   ├── manifest_provider.py     # ✓ ManifestProvider — an organisation's own monthly GeoTIFFs, averaged onto WorldClim's grid
 │   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider (1970-2000) + WorldClimHistoricalProvider (any period 1960-2021)
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
 │   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource + WorldClimCMIP6Provider — monthly CMIP6 projections, variables per model, models averaged
@@ -730,7 +731,11 @@ The calculators reproduce WorldClim's published bio 1, 5, 10 and 12 exactly, che
 
 **Baseline period.** "Current" defaults to 1981–2000, FAO GAEZ v5's historical period (where we had no better basis, we follow FAO's choice); `--baseline START-END` picks another. Averaged over 1970–2000, the historical monthly data matches WorldClim's published normals closely: for monthly maximum temperature, 90% of land cells agree within about 0.1 °C (mean difference −0.002 °C); in July, 0.09% of cells differ by more than 1 °C, and the worst cells, on coasts, by up to 15 °C. In Ethiopia, 1981–2000 mean annual temperature is 0.04 °C above 1970–2000 on average, and 2001–2020 is 0.5 °C above 1981–2000.
 
-Projections use the same calculators (see "Future climate" above). Planned (agreed December 2026): a provider for an organisation's own data.
+Projections use the same calculators (see "Future climate" above).
+
+**An organisation's own data.** `ManifestProvider` reads 36 monthly GeoTIFFs described by a manifest (dataset, period, citation, file patterns, units; all required) and is chosen with `--baseline path/to/manifest.yaml`. The data may be on any grid or CRS; it is averaged (GDAL average resampling, nodata left out) onto the grid of the WorldClim elevation it is paired with, and takes that grid's coordinates exactly. This keeps altitude, the WorldClim CMIP6 projections, GAEZ and the anchors aligned cell for cell, at the cost of detail finer than 10′; scoring on the organisation's native grid is a later step. Units are converted (K, mm/day) and checked (temperatures within −90 to 60 °C with a Kelvin hint, tmax below tmin in more than 1% of cell-months, negative or implausibly high rainfall). On real data, WorldClim's normals split 4 × 4 into 2.5′ cells average back to WorldClim exactly (integration test); WorldClim 2001–2020 reprojected to UTM 37N at 4.6 km, in K and mm/day, gives coffee in Ethiopia the same mean score (0.212) and GAEZ r 0.587 against 0.589, the small differences coming from resampling the test data twice.
+
+**One grid.** Nothing combines layers on different grids silently: `EnvelopeScorer` and `PrescribePhaseRunner` require identical coordinates (`core/grid.py`), because plain xarray arithmetic would keep only the cells both grids share and return an empty or patchy result without error. Plugin aggregation is not yet guarded; no plugin data is live.
 
 **Derived variables and the settings file.** Variables beyond bioclim are defined in `climate_variables.yaml` (loaded by `core/envelope/calculators.py`), one file for every crop in a run so crops are scored on the same definitions. Every setting must be stated; sources given no settings know only the bioclim variables, so a derived variable is never computed with a definition nobody chose. Each derived definition is printed in the baseline and climate provenance lines.
 

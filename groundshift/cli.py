@@ -10,6 +10,8 @@ from groundshift.core.calibration.anchor_scorer import score_anchors
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
+from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
+from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
@@ -88,7 +90,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=(
             f"Period the current climate is averaged over, START-END within 1960-2021 "
             f"(default: {DEFAULT_BASELINE}, as FAO GAEZ v5). {_WORLDCLIM_NORMALS_PERIOD} "
-            "uses WorldClim's published normals. WorldClim source only."
+            "uses WorldClim's published normals. Or a manifest .yaml describing your "
+            "own monthly climate (see USAGE.md). WorldClim source only."
         ),
     )
     run.add_argument(
@@ -115,7 +118,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _is_manifest(text: str) -> bool:
+    return text.lower().endswith((".yaml", ".yml"))
+
+
 def _baseline_period(text: str) -> str:
+    if _is_manifest(text):
+        if not Path(text).is_file():
+            raise argparse.ArgumentTypeError(f"baseline manifest not found: {text}")
+        return text
     try:
         parse_period(text)
     except ValueError as exc:
@@ -126,17 +137,24 @@ def _baseline_period(text: str) -> str:
 def _baseline(args: argparse.Namespace) -> tuple[ClimateDataSource, TimeRange]:
     """The current-climate source and period for a WorldClim run."""
     period = args.baseline or DEFAULT_BASELINE
-    start, end = parse_period(period)
-    time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
-    if period == _WORLDCLIM_NORMALS_PERIOD:
-        provider = WorldClimNormalsProvider(_WORLDCLIM_DIR)
+    elevation = WorldClimElevationSource(_WORLDCLIM_DIR)
+    provider: MonthlyClimateProvider
+    if _is_manifest(period):
+        # An organisation's own data, averaged onto WorldClim's grid so that
+        # altitude, projections, GAEZ and anchors line up cell for cell.
+        try:
+            provider = ManifestProvider(Path(period), grid=elevation)
+        except ManifestError as exc:
+            raise SystemExit(f"Baseline manifest: {exc}")
+        start, end = provider.period
     else:
-        provider = WorldClimHistoricalProvider(_WORLDCLIM_DIR, period)
-    source = MonthlyClimateSource(
-        provider,
-        static=WorldClimElevationSource(_WORLDCLIM_DIR),
-        calculators=load_calculators(),
-    )
+        start, end = parse_period(period)
+        if period == _WORLDCLIM_NORMALS_PERIOD:
+            provider = WorldClimNormalsProvider(_WORLDCLIM_DIR)
+        else:
+            provider = WorldClimHistoricalProvider(_WORLDCLIM_DIR, period)
+    time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
+    source = MonthlyClimateSource(provider, static=elevation, calculators=load_calculators())
     return source, time_range
 
 
@@ -181,6 +199,8 @@ def run_describe(args: argparse.Namespace) -> None:
     except FileNotFoundError as exc:
         # Each source's message names the file and the command that fetches it.
         raise SystemExit(f"Required data not found: {exc}")
+    except ManifestError as exc:
+        raise SystemExit(f"Baseline data: {exc}")
     except UnsupportedVariableError as exc:
         raise SystemExit(
             f"Climate source '{args.source}' does not provide a variable the "
@@ -347,6 +367,8 @@ def run_prescribe(args: argparse.Namespace) -> None:
     except FileNotFoundError as exc:
         # Each source's message names the file and the command that fetches it.
         raise SystemExit(f"Required data not found: {exc}")
+    except ManifestError as exc:
+        raise SystemExit(f"Baseline data: {exc}")
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
     opportunity = GainZoneDetector().detect(describe_result, result)
