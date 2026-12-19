@@ -341,7 +341,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining=1469  losing= 646  mean_delta=+0.028
+[ssp245 / 2021-2040]  gaining=1469  losing= 648  mean_delta=+0.028
 [ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
 ```
 
@@ -362,7 +362,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   911 cells  confidence=low
+[ssp585 / 2081-2100]   910 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.

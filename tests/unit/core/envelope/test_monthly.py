@@ -82,9 +82,11 @@ class _FakeProvider:
     def __init__(self, climate: MonthlyClimate) -> None:
         self.climate = climate
         self.calls = 0
+        self.time_ranges = []
 
-    def monthly(self, region):
+    def monthly(self, region, time_range):
         self.calls += 1
+        self.time_ranges.append(time_range)
         return self.climate
 
     def provenance(self) -> str:
@@ -131,6 +133,34 @@ def test_source_reads_the_months_once_per_region():
     for variable in BIOCLIM:
         source.fetch(variable, _region(), _time_range())
     assert provider.calls == 1
+
+
+def test_source_passes_the_time_range_to_the_provider():
+    # Projections choose their scenario and period from it.
+    provider = _FakeProvider(SOUTHERN)
+    _source(provider).fetch("mean_annual_temp_c", _region(), _time_range())
+    assert provider.time_ranges == [_time_range()]
+
+
+def test_a_different_scenario_or_period_is_read_again_not_served_from_cache():
+    from datetime import datetime
+
+    from groundshift.models.time_range import TimeRange
+
+    def projection(scenario, horizon):
+        return TimeRange(
+            start=datetime(2015, 1, 1),
+            end=datetime(2100, 12, 31),
+            scenario=scenario,
+            horizon_year=horizon,
+        )
+
+    provider = _FakeProvider(SOUTHERN)
+    source = _source(provider)
+    for time_range in (projection("ssp245", 2060), projection("ssp585", 2060)):
+        source.fetch("mean_annual_temp_c", _region(), time_range)
+    source.fetch("mean_annual_temp_c", _region(), projection("ssp585", 2100))
+    assert provider.calls == 3
 
 
 def test_provenance_names_the_data_and_how_variables_were_computed():

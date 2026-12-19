@@ -18,8 +18,8 @@ class MonthlyClimateSource(ClimateDataSource):
     ordinary ClimateDataSource, so the envelope, plugins and phases need no
     change when either is swapped.
 
-    The period is the provider's: time_range is accepted but not used.
-    Static variables (altitude) come from `static`, when given.
+    time_range goes to the provider: baselines ignore it, projections take
+    their scenario and period from it. Static variables (altitude) come from `static`, when given.
     """
 
     def __init__(
@@ -27,7 +27,7 @@ class MonthlyClimateSource(ClimateDataSource):
     ) -> None:
         self._provider = provider
         self._static = static
-        self._cached: tuple[tuple[float, float, float, float], MonthlyClimate] | None = None
+        self._cached: tuple[tuple, MonthlyClimate] | None = None
 
     def provenance(self) -> str:
         definitions = "variables computed with WorldClim's bioclim definitions"
@@ -41,12 +41,17 @@ class MonthlyClimateSource(ClimateDataSource):
             return self._static.fetch(variable, region, time_range)
         if variable not in BIOCLIM:
             raise UnsupportedVariableError(f"'{variable}' — known variables: {sorted(BIOCLIM)}")
-        return BIOCLIM[variable].compute(self._monthly(region))
+        return BIOCLIM[variable].compute(self._monthly(region, time_range))
 
-    def _monthly(self, region: BoundingBox) -> MonthlyClimate:
-        # A profile asks for several variables over one region; read the
-        # 36 monthly grids once, not once per variable.
-        key = (region.min_lon, region.min_lat, region.max_lon, region.max_lat)
+    def _monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
+        # A profile asks for several variables over one region and period;
+        # read the 36 monthly grids once, not once per variable. A different
+        # region, scenario or period is read again.
+        key = (
+            (region.min_lon, region.min_lat, region.max_lon, region.max_lat),
+            time_range.scenario if time_range else None,
+            time_range.horizon_year if time_range else None,
+        )
         if self._cached is None or self._cached[0] != key:
-            self._cached = (key, self._provider.monthly(region))
+            self._cached = (key, self._provider.monthly(region, time_range))
         return self._cached[1]

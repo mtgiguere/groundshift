@@ -99,7 +99,7 @@ groundshift/
 │   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
 │   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider (1970-2000) + WorldClimHistoricalProvider (any period 1960-2021)
 │   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
-│   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource — WorldClim CMIP6 downscaled, user-chosen models averaged
+│   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource + WorldClimCMIP6Provider — monthly CMIP6 projections, variables per model, models averaged
 │   │   │   └── soil_matcher.py          # SoilGrids integration — planned
 │   │   ├── phases/
 │   │   │   ├── describe.py              # ✓ DescribePhaseRunner — climate + optional imagery → DescribeResult
@@ -236,7 +236,7 @@ groundshift/
 │       ├── download_worldclim_historical.py # ✓ averages WorldClim historical monthly weather over a period (default 1981-2000) to data/worldclim/10m/<period>/
 │       ├── download_era5.py             # ✓ downloads ERA5 reanalysis to data/era5/ (requires cdsapi)
 │       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
-│       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled bioclim projections (free)
+│       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled monthly projections (free, ~1.6 GB for defaults)
 │       ├── download_cmip6.py            # ✓ downloads raw CMIP6 via Pangeo/Google Cloud (plugin data only)
 │       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
 │       ├── download_cmip6_tasmin.py     # ✓ downloads CMIP6 tasmin (min temp), K→°C, writes frost_risk_min_temp_*.nc
@@ -698,7 +698,7 @@ Implementations:
 | `WorldClimSource` | WorldClim's published normals (1970–2000), `--baseline 1970-2000` | Describe, Prescribe | ✓ Complete |
 | `MonthlyClimateSource` + `WorldClimHistoricalProvider` | Any period within 1960–2021, averaged from WorldClim's historical monthly weather; default 1981–2000 | Describe, Prescribe | ✓ Complete |
 | `ERA5Source` | Recent observed climate; period chosen at download (2015–2024 by default) and recorded in the files | Describe | ✓ Complete |
-| `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled projections (SSP, 20-year period, chosen models averaged) | Predict, Prescribe | ✓ Complete |
+| `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled monthly projections (SSP, 20-year period; variables per model, chosen models averaged) | Predict, Prescribe | ✓ Complete |
 
 Each implementation clips to the requested `BoundingBox` and returns a DataArray with `y`/`x` dims. The pipeline is indifferent to which source is used — swap `WorldClimSource` for `WorldClimFutureSource` and the same `compute_envelope` call produces a projected suitability surface instead of a current one.
 
@@ -709,6 +709,8 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 - **Prescribe subtracts current from future cell by cell.** Raw CMIP6 grids (~1–2°) share no coordinates with the 10′ baseline, so the subtraction would align to almost nothing. On one grid it is exact.
 - **Bias correction.** Raw model temperatures can be off by degrees in a given region; WorldClim's projections are anchored to the observed baseline.
 - **Static variables.** Elevation does not change with climate. `WorldClimFutureSource` reads it from the baseline, so profiles that use `altitude_m` work in every phase. (Before this, Predict raised `KeyError: 'altitude_m'` on every real profile.)
+
+**Monthly projections, same calculators.** Predict reads each model's monthly minimum and maximum temperature and precipitation and computes the profile's variables with the same calculators as the baseline (`core/envelope/monthly.py`), so current and future are defined identically and seasonal variables (dry season, growing season) need no new projection data. Variables are computed per model, then averaged: averaging the months first would blend models whose seasons differ into a climate none of them projects. On real data this reproduces WorldClim's own future bioclim layers to within their 0.1 rounding (kept as an integration test).
 
 `horizon_year` is the end year of a WorldClim 20-year period (2040 → 2021–2040, 2060 → 2041–2060, 2080 → 2061–2080, 2100 → 2081–2100); outputs show the period.
 
@@ -726,7 +728,7 @@ The calculators reproduce WorldClim's published bio 1, 5, 10 and 12 exactly, che
 
 **Baseline period.** "Current" defaults to 1981–2000, FAO GAEZ v5's historical period (where we had no better basis, we follow FAO's choice); `--baseline START-END` picks another. Averaged over 1970–2000, the historical monthly data matches WorldClim's published normals closely: for monthly maximum temperature, 90% of land cells agree within about 0.1 °C (mean difference −0.002 °C); in July, 0.09% of cells differ by more than 1 °C, and the worst cells, on coasts, by up to 15 °C. In Ethiopia, 1981–2000 mean annual temperature is 0.04 °C above 1970–2000 on average, and 2001–2020 is 0.5 °C above 1981–2000.
 
-Planned (agreed December 2026): monthly CMIP6 projections; FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
+Projections use the same calculators (see "Future climate" above). Planned (agreed December 2026): FAO's length of growing period (rainfall against FAO-56 reference evapotranspiration) for dry seasons; and a provider for an organisation's own data.
 
 ### Climate variables and growing seasons
 

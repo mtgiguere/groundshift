@@ -1,9 +1,11 @@
-"""Download WorldClim 2.1 CMIP6 downscaled bioclim projections for WorldClimFutureSource.
+"""Download WorldClim 2.1 CMIP6 downscaled monthly projections for WorldClimFutureSource.
 
-Each file is one CMIP6 model, scenario and 20-year period: 19 bioclim bands on
-the same 10 arc-minute grid as the WorldClim 1970–2000 baseline, bias-corrected
-by WorldClim. Files keep WorldClim's names and are saved to data/worldclim/future/.
-Each is about 35 MB; the defaults (5 models × 2 scenarios × 3 periods) are about 1 GB.
+For each CMIP6 model, scenario and 20-year period, three files: monthly minimum
+temperature, maximum temperature and precipitation, 12 bands each, on the same
+10 arc-minute grid as the WorldClim baseline and bias-corrected by WorldClim.
+Files keep WorldClim's names and are saved to data/worldclim/future/. Each is
+about 18 MB; the defaults (5 models × 2 scenarios × 3 periods × 3 variables)
+are about 1.6 GB.
 
 Source: https://www.worldclim.org/data/cmip6/cmip6climate.html (no account required).
 Cite: Fick, S.E. and R.J. Hijmans, 2017. WorldClim 2: new 1km spatial resolution
@@ -49,10 +51,11 @@ def _missing_files(
     # File names come from the source, so ingest and reading cannot drift apart.
     source = WorldClimFutureSource(dest_dir, BASELINE_DIR, gcms=gcms)
     wanted = [
-        (gcm, scenario, source.filename(gcm, scenario, horizon))
+        (gcm, scenario, name)
         for gcm in gcms
         for scenario in scenarios
         for horizon in horizons
+        for name in source.filenames(gcm, scenario, horizon)
     ]
     return [w for w in wanted if not (Path(dest_dir) / w[2]).exists()]
 
@@ -84,7 +87,7 @@ def download_worldclim_future(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Download WorldClim CMIP6 bioclim projections.")
+    parser = argparse.ArgumentParser(description="Download WorldClim CMIP6 monthly projections.")
     parser.add_argument("--gcm", nargs="+", default=DEFAULT_GCMS, help="CMIP6 model(s).")
     parser.add_argument("--scenario", nargs="+", default=_DEFAULT_SCENARIOS)
     parser.add_argument("--horizon", nargs="+", type=int, default=_DEFAULT_HORIZONS)
