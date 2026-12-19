@@ -15,7 +15,7 @@ climate_envelope:
       viable_min: 200.0
       optimal_min: 400.0
       optimal_max: 700.0
-      viable_max: 900.0
+      viable_max: 1200.0
 
     altitude_m:
       viable_min: 0.0
@@ -23,12 +23,28 @@ climate_envelope:
       optimal_max: 1000.0
       viable_max: 1500.0
 
-# No source was recorded for these thresholds. They are scored, and every
-# output says they are uncited (see USAGE.md, "Caveats").
+threshold_sources:
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Olea europaea (id 1553, read directly): rainfall optimal 400-700,
+    absolute 200-1200 mm a year. Rain-fed: irrigated groves are not modelled.
+
+# Temperature and altitude have no recorded source. Ecocrop's olive temperatures
+# (optimal 20-34, absolute 5-40 °C) describe the growing season, not the annual
+# mean, so they cannot replace these. Scored, and every output says so.
 uncited:
-  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+  mean_annual_temp_c: "unrevised: no published annual-mean limits found; Ecocrop's olive temperatures are for the growing season"
   altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+
+not_scored:
+  winter chilling: >-
+    olive needs winter cold to flower ("in the absence of winter chilling no
+    inflorescences were produced", Hartmann & Porlingis 1957, Bot. Gaz. 119:102-104),
+    but how much depends on the variety (613 to over 2000 hours below 7.2 °C), so
+    no single limit is scored.
+  frost: >-
+    trees are killed near -10 °C (Ecocrop killing temperature during rest; "will not
+    withstand minimum temperatures much below 15° F", Hartmann & Porlingis 1957),
+    but monthly mean minimums cannot show single cold nights.
 
 frost_threshold_c: -7.0
 precip_viable_min_mm: 200.0

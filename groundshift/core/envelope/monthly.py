@@ -72,6 +72,20 @@ def _warmest_quarter(climate: MonthlyClimate) -> xr.DataArray:
     return quarters.max("month", skipna=False)
 
 
+_NORTH_SEASON = [4, 5, 6, 7, 8, 9, 10]
+_SOUTH_SEASON = [10, 11, 12, 1, 2, 3, 4]
+
+
+def growing_season_temp(climate: MonthlyClimate) -> xr.DataArray:
+    """Mean of (tmin + tmax) / 2 over April-October north of the equator,
+    October-April south of it (Jones 2006, as used in Jones 2010 on WorldClim).
+    Each cell's hemisphere is its y coordinate."""
+    tavg = climate.tavg
+    north = tavg.sel(month=_NORTH_SEASON).mean("month", skipna=False)
+    south = tavg.sel(month=_SOUTH_SEASON).mean("month", skipna=False)
+    return xr.where(tavg["y"] >= 0, north, south).transpose(*north.dims)
+
+
 BIOCLIM: dict[str, Calculator] = {
     "mean_annual_temp_c": Calculator(
         lambda c: c.tavg.mean("month", skipna=False),

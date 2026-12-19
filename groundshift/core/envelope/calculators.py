@@ -11,10 +11,19 @@ from pathlib import Path
 
 import yaml
 
-from groundshift.core.envelope.monthly import BIOCLIM, Calculator
+from groundshift.core.envelope.monthly import BIOCLIM, Calculator, growing_season_temp
 from groundshift.core.envelope.water_balance import dry_months
 
 DEFAULT_SETTINGS_PATH = Path(__file__).parents[3] / "climate_variables.yaml"
+
+# Derived variables with one published definition: not settings.
+FIXED: dict[str, Calculator] = {
+    "growing_season_temp_c": Calculator(
+        growing_season_temp,
+        "mean (tmin + tmax) / 2 over April-October north of the equator, October-April "
+        "south (Jones 2006, as applied to WorldClim in Jones 2010)",
+    ),
+}
 
 _ET0_METHODS = {
     "hargreaves": "ET0 by Hargreaves (FAO-56 Eq. 52)",
@@ -32,11 +41,11 @@ def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator
     """The bioclim calculators plus the derived ones the settings file defines."""
     with open(path, encoding="utf-8") as f:
         settings = yaml.safe_load(f) or {}
-    calculators = dict(BIOCLIM)
+    calculators = {**BIOCLIM, **FIXED}
     for name, options in settings.items():
-        if name in BIOCLIM:
+        if name in calculators:
             raise ValueError(
-                f"{path}: '{name}' reproduces WorldClim's published layer and is not a setting."
+                f"{path}: '{name}' has a fixed published definition and is not a setting."
             )
         if name not in _BUILDERS:
             raise ValueError(f"{path}: unknown variable '{name}'; known: {sorted(_BUILDERS)}")

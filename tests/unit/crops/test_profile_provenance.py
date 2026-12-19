@@ -13,7 +13,7 @@ import pytest
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 
 _PROFILES_DIR = Path(__file__).parents[3] / "crop_profiles"
-_UNREVISED = ["cacao", "olive", "wheat", "wine_grape"]
+_UNREVISED = ["cacao", "wheat"]
 
 
 @pytest.mark.parametrize("path", sorted(_PROFILES_DIR.glob("*.yaml")), ids=lambda p: p.stem)
@@ -34,3 +34,43 @@ def test_cacao_says_its_dry_season_is_not_scored_and_why():
     reason = profile["not_scored"]["dry season"]
     for text in ("Schroth", "100 mm", "3.7"):
         assert text in reason
+
+
+def _thresholds(crop):
+    return load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml")["climate_envelope"]["thresholds"]
+
+
+def _bounds(t):
+    return [t[k] for k in ("viable_min", "optimal_min", "optimal_max", "viable_max")]
+
+
+def test_wine_grape_scores_jones_growing_season_temperature():
+    # Jones (2010): 13-21 °C for quality wine, 12 °C general cool bound,
+    # up to 24 °C for fortified wine, table grapes and raisins.
+    profile = load_profile_from_yaml(_PROFILES_DIR / "wine_grape.yaml")
+    assert _bounds(profile["climate_envelope"]["thresholds"]["growing_season_temp_c"]) == [
+        12.0,
+        13.0,
+        21.0,
+        24.0,
+    ]
+    assert "Jones" in profile["threshold_sources"]["growing_season_temp_c"]
+    assert "altitude_m" not in profile["climate_envelope"]["thresholds"]
+
+
+def test_wine_grape_rainfall_is_ecocrop_and_says_irrigation_is_not_modelled():
+    profile = load_profile_from_yaml(_PROFILES_DIR / "wine_grape.yaml")
+    rain = profile["climate_envelope"]["thresholds"]["annual_precipitation_mm"]
+    assert _bounds(rain) == [400.0, 700.0, 850.0, 1200.0]
+    source = profile["threshold_sources"]["annual_precipitation_mm"]
+    assert "Ecocrop" in source and "irrigat" in source
+    assert not profile.get("uncited")
+
+
+def test_olive_rainfall_is_ecocrop_and_its_temperature_stays_uncited():
+    profile = load_profile_from_yaml(_PROFILES_DIR / "olive.yaml")
+    rain = profile["climate_envelope"]["thresholds"]["annual_precipitation_mm"]
+    assert _bounds(rain) == [200.0, 400.0, 700.0, 1200.0]
+    assert "Ecocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
+    assert set(profile["uncited"]) == {"mean_annual_temp_c", "altitude_m"}
+    assert "winter chilling" in profile["not_scored"]

@@ -7,7 +7,11 @@ import yaml
 
 _PROFILES_DIR = Path(__file__).parents[3] / "crop_profiles"
 _NEW_PROFILES = ["wine_grape", "olive", "wheat"]
-_THRESHOLDS = ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"]
+_THRESHOLDS = {
+    "wine_grape": ["growing_season_temp_c", "annual_precipitation_mm"],
+    "olive": ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"],
+    "wheat": ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"],
+}
 _PLUGIN_KEYS = [
     "frost_threshold_c",
     "precip_viable_min_mm",
@@ -39,14 +43,14 @@ def test_crop_id_matches_filename(crop_id):
 
 
 @pytest.mark.parametrize("crop_id", _NEW_PROFILES)
-def test_has_all_three_climate_threshold_variables(crop_id):
+def test_scores_its_climate_variables(crop_id):
     thresholds = _load(crop_id)["climate_envelope"]["thresholds"]
-    for var in _THRESHOLDS:
-        assert var in thresholds, f"'{var}' missing from {crop_id}.yaml thresholds"
+    assert set(thresholds) == set(_THRESHOLDS[crop_id])
 
 
-@pytest.mark.parametrize("crop_id", _NEW_PROFILES)
-@pytest.mark.parametrize("variable", _THRESHOLDS)
+@pytest.mark.parametrize(
+    ("crop_id", "variable"), [(c, v) for c in _NEW_PROFILES for v in _THRESHOLDS[c]]
+)
 def test_threshold_trapezoid_ordering(crop_id, variable):
     thresholds = _load(crop_id)["climate_envelope"]["thresholds"]
     t = thresholds[variable]

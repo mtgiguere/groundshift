@@ -249,3 +249,47 @@ def test_provenance_states_each_derived_variables_definition():
         "variables computed with WorldClim's bioclim definitions; "
         "dry_months: months that are dry, for the test"
     )
+
+
+# --- Growing-season temperature (Jones): April-October north, October-April south
+
+
+def _at_latitude(values, latitude):
+    return xr.DataArray(
+        np.array(values, dtype="float64").reshape(12, 1, 1),
+        dims=("month", "y", "x"),
+        coords={"month": np.arange(1, 13), "y": [latitude], "x": [0.0]},
+    )
+
+
+def _gst(tavg_by_month, latitude):
+    from groundshift.core.envelope.monthly import growing_season_temp
+
+    t = _at_latitude(tavg_by_month, latitude)
+    zero = _at_latitude([0] * 12, latitude)
+    return float(growing_season_temp(MonthlyClimate(tmin=t, tmax=t, prec=zero)).squeeze())
+
+
+_MONTHLY_TAVG = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+
+def test_growing_season_is_april_to_october_in_the_north():
+    assert _gst(_MONTHLY_TAVG, 45.0) == pytest.approx(np.mean([4, 5, 6, 7, 8, 9, 10]))
+
+
+def test_growing_season_is_october_to_april_in_the_south():
+    assert _gst(_MONTHLY_TAVG, -33.0) == pytest.approx(np.mean([10, 11, 12, 1, 2, 3, 4]))
+
+
+def test_a_missing_growing_season_month_makes_the_cell_missing():
+    values = list(_MONTHLY_TAVG)
+    values[6] = np.nan
+    assert np.isnan(_gst(values, 45.0))
+
+
+def test_growing_season_temperature_is_a_shipped_variable_citing_jones():
+    from groundshift.core.envelope.calculators import load_calculators
+
+    calculator = load_calculators()["growing_season_temp_c"]
+    assert "Jones" in calculator.definition
+    assert "April-October" in calculator.definition

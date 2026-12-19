@@ -790,7 +790,9 @@ class TestCalculatorSettings:
         with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
             run_predict(TestRunPredict()._args(gcm=["MIROC6"]))
         out = capsys.readouterr().out
-        assert "1 model: MIROC6; dry_months: months with rainfall below 0.5 × ET0" in out
+        assert "1 model: MIROC6; " in out
+        assert "; dry_months: months with rainfall below 0.5 × ET0" in out
+        assert "; growing_season_temp_c: mean (tmin + tmax) / 2 over April-October" in out
 
 
 class TestRunPredict:
