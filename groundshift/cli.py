@@ -15,6 +15,7 @@ from groundshift.core.envelope.era5_source import ERA5Source
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.water import WATER_REGIMES, for_water_regime
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
     WorldClimFutureSource,
@@ -113,6 +114,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     run.add_argument(
+        "--water",
+        default="rainfed",
+        choices=list(WATER_REGIMES),
+        help=(
+            "Water regime (default: rainfed). irrigated scores temperature and frost but "
+            "not rainfall, and does not assess whether irrigation water will last."
+        ),
+    )
+    run.add_argument(
         "--gaez",
         action="store_true",
         help="Compare suitability with FAO GAEZ v5 (1981–2000, low input, rain-fed).",
@@ -176,7 +186,12 @@ def run_describe(args: argparse.Namespace) -> None:
     if not profile_path.exists():
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
-    profile = load_profile_from_yaml(profile_path)
+    if args.gaez and args.water != "rainfed":
+        raise SystemExit(
+            "--gaez compares with GAEZ v5's rain-fed, low-input layer, which answers a "
+            "different question from an irrigated run; run --gaez without --water irrigated."
+        )
+    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
     if args.source == "era5":
         if args.baseline is not None:
             raise SystemExit(
@@ -220,6 +235,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(f"  baseline: {source.provenance()}")
+    _print_water(args.water)
     _print_caveats(profile)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
     print(f"  score:   min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}")
@@ -252,10 +268,13 @@ def run_describe(args: argparse.Namespace) -> None:
 
     anchors = load_anchors_from_profile(profile)
     if anchors:
-        anchor_scores = score_anchors(result.suitability, anchors)
+        anchor_scores = score_anchors(result.suitability, anchors, water_regime=args.water)
         print()
         print("  calibration anchors:")
         for a in anchor_scores:
+            if a.not_checked:
+                print(f"    [{a.anchor.role}] {a.anchor.name}: not judged ({a.not_checked})")
+                continue
             score_str = f"{a.score:.3f}" if not math.isnan(a.score) else "n/a (outside region)"
             alert_str = "  *** ALERT ***" if a.alert_triggered else ""
             if a.expected_min is not None:
@@ -270,6 +289,24 @@ def future_source(gcms: list[str]) -> WorldClimFutureSource:
     return WorldClimFutureSource(
         _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms, calculators=load_calculators()
     )
+
+
+_WATER_LINES = {
+    "rainfed": "rain-fed (default; --water irrigated for irrigated farms)",
+    "irrigated": "irrigated (rainfall not scored; water supply not assessed)",
+}
+
+
+def _for_water(profile: dict, regime: str) -> dict:
+    # Rain-fed and irrigated runs answer different questions (core/envelope/water.py).
+    try:
+        return for_water_regime(profile, regime)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
+
+
+def _print_water(regime: str) -> None:
+    print(f"  water:   {_WATER_LINES[regime]}")
 
 
 def _print_caveats(profile: dict) -> None:
@@ -323,7 +360,7 @@ def run_predict(args: argparse.Namespace) -> None:
     if not profile_path.exists():
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
-    profile = load_profile_from_yaml(profile_path)
+    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
     future = future_source(args.gcm)
     runner = PredictPhaseRunner(
         future,
@@ -344,6 +381,7 @@ def run_predict(args: argparse.Namespace) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(_climate_provenance(future))
+    _print_water(args.water)
     _print_caveats(profile)
     print()
 
@@ -372,7 +410,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     if not profile_path.exists():
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
-    profile = load_profile_from_yaml(profile_path)
+    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
     baseline, baseline_range = baseline_source(args.baseline)
     future = future_source(args.gcm)
 
@@ -397,7 +435,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     loss = LossZoneDetector().detect(describe_result, result)
 
     candidates = [
-        load_profile_from_yaml(p)
+        for_water_regime(load_profile_from_yaml(p), args.water)
         for p in sorted(_PROFILES_DIR.glob("*.yaml"))
         if p.stem != args.crop
     ]
@@ -408,6 +446,7 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance()}")
     print(_climate_provenance(future))
+    _print_water(args.water)
     _print_caveats(profile)
     print()
 

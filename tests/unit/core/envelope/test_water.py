@@ -1,0 +1,101 @@
+"""Rain-fed and irrigated runs answer different questions, so they are not mixed.
+
+A rain-fed run scores everything the profile has. An irrigated run assumes
+water arrives from elsewhere (rivers, snowmelt, groundwater): it drops the
+rainfall limits, keeps temperature and frost, and says that water supply is
+not assessed.
+"""
+
+import copy
+
+import pytest
+
+from groundshift.core.envelope.caveats import profile_caveats
+from groundshift.core.envelope.monthly import BIOCLIM
+from groundshift.core.envelope.water import WATER_REGIMES, for_water_regime, is_water_variable
+
+_T = {"viable_min": 10.0, "optimal_min": 15.0, "optimal_max": 25.0, "viable_max": 30.0}
+_R = {"viable_min": 300.0, "optimal_min": 600.0, "optimal_max": 900.0, "viable_max": 1500.0}
+_D = {"viable_min": -2.0, "optimal_min": 1.0, "optimal_max": 4.0, "viable_max": 7.0}
+
+
+def _profile():
+    return {
+        "climate_envelope": {
+            "thresholds": {
+                "growing_season_temp_c": _T,
+                "annual_precipitation_mm": _R,
+                "dry_months": _D,
+            },
+            "growing_season": {
+                "method": "ecocrop",
+                "crop_cycle_days": {"min": 90, "max": 250},
+                "mean_temp_c": _T,
+                "season_rain_mm": _R,
+            },
+        },
+        "threshold_sources": {"growing_season_temp_c": "x", "growing_season": "x"},
+        "uncited": {"annual_precipitation_mm": "nobody knows", "dry_months": "nobody knows"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("variable", "water"),
+    [
+        ("annual_precipitation_mm", True),
+        ("dry_months", True),
+        ("mean_annual_temp_c", False),
+        ("growing_season_temp_c", False),
+        ("altitude_m", False),
+    ],
+)
+def test_rainfall_variables_are_water_and_the_rest_are_not(variable, water):
+    assert is_water_variable(variable) is water
+
+
+def test_the_regimes_are_rainfed_and_irrigated():
+    assert WATER_REGIMES == ("rainfed", "irrigated")
+
+
+def test_a_rainfed_run_scores_the_profile_as_written():
+    assert for_water_regime(_profile(), "rainfed") == _profile()
+
+
+def test_an_irrigated_run_drops_the_rainfall_limits_and_keeps_temperature():
+    irrigated = for_water_regime(_profile(), "irrigated")
+    assert set(irrigated["climate_envelope"]["thresholds"]) == {"growing_season_temp_c"}
+    season = irrigated["climate_envelope"]["growing_season"]
+    assert "season_rain_mm" not in season
+    assert season["mean_temp_c"] == _T
+
+
+def test_an_irrigated_run_does_not_call_dropped_limits_uncited():
+    assert not for_water_regime(_profile(), "irrigated").get("uncited")
+
+
+def test_an_irrigated_run_says_water_supply_is_not_assessed():
+    irrigated = for_water_regime(_profile(), "irrigated")
+    reason = irrigated["not_scored"]["water supply"]
+    assert "irrigated run" in reason
+    for dropped in ("annual_precipitation_mm", "dry_months", "season rainfall"):
+        assert dropped in reason
+    caveats = profile_caveats(irrigated, BIOCLIM)
+    assert any(c.startswith("water supply: not scored (irrigated run") for c in caveats)
+
+
+def test_the_original_profile_is_not_changed():
+    profile = _profile()
+    before = copy.deepcopy(profile)
+    for_water_regime(profile, "irrigated")
+    assert profile == before
+
+
+def test_a_profile_with_nothing_but_rainfall_cannot_run_irrigated():
+    profile = {"climate_envelope": {"thresholds": {"annual_precipitation_mm": _R}}}
+    with pytest.raises(ValueError, match="nothing left to score"):
+        for_water_regime(profile, "irrigated")
+
+
+def test_an_unknown_regime_is_refused():
+    with pytest.raises(ValueError, match="rainfed, irrigated"):
+        for_water_regime(_profile(), "sprinkled")

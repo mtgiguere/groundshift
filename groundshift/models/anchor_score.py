@@ -10,3 +10,5 @@ class AnchorScore:
     confidence: float
     expected_min: float | None
     alert_triggered: bool
+    # Why the anchor was not judged in this run (e.g. another water regime).
+    not_checked: str = ""

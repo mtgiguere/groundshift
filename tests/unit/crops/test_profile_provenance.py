@@ -97,3 +97,26 @@ def test_wheat_scores_ecocrops_planting_window_and_annual_rainfall():
     assert "Recocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
     assert not profile.get("uncited")
     assert "winter wheat" in profile["not_scored"]
+    assert "35" in profile["not_scored"]["heat at grain filling"]
+
+
+@pytest.mark.parametrize(
+    ("crop", "anchor_id", "source_text"),
+    [
+        ("wine_grape", "mendoza_argentina", "Udall Center"),
+        ("wheat", "punjab_pakistan", "Zaveri"),
+    ],
+)
+def test_irrigated_anchors_are_marked_and_say_how_we_know(crop, anchor_id, source_text):
+    profile = load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml")
+    (anchor,) = [a for a in profile["calibration_anchors"] if a["id"] == anchor_id]
+    assert anchor["water"] == "irrigated"
+    assert source_text in anchor["water_source"]
+
+
+def test_sfax_olives_are_rainfed():
+    # Dry-farmed at about 200 mm a year with wide tree spacing: a rain-fed
+    # finding about Ecocrop's rainfall floor, not an irrigation case.
+    profile = load_profile_from_yaml(_PROFILES_DIR / "olive.yaml")
+    (sfax,) = [a for a in profile["calibration_anchors"] if "Sfax" in a["name"]]
+    assert sfax.get("water", "rainfed") == "rainfed"

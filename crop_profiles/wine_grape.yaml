@@ -59,6 +59,14 @@ calibration_anchors:
     role: production_reference
     bbox: [-70.0, -34.5, -68.0, -32.0]
     notes: "Southern Hemisphere benchmark. High-altitude continental climate. Major export production zone at 700–1500m elevation."
+    water: irrigated
+    water_source: >-
+      "These [the Mendoza and Lower Tunuyán rivers] provide water for the city of
+      Mendoza and its surrounding irrigated lands, composed of vineyards and other
+      crops." Udall Center for Studies in Public Policy (University of Arizona),
+      "Mendoza and Lower Tunuyán river basins at a glance" (factsheet, 2024), read
+      directly. WorldClim 1981-2000 puts the anchor's rainfall near 300 mm a year,
+      below Ecocrop's 400 mm minimum for grape.
 
   - id: guadalquivir_lowlands
     name: Guadalquivir Lowlands — Andalucía

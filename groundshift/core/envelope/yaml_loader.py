@@ -21,7 +21,24 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_order(profile)
     _check_provenance(profile)
     _check_growing_season(profile)
+    _check_anchors(profile)
     return profile
+
+
+def _check_anchors(profile: dict) -> None:
+    """An anchor's water regime is known, and an irrigated one says how we know."""
+    for anchor in profile.get("calibration_anchors") or []:
+        water = anchor.get("water", "rainfed")
+        if water not in ("rainfed", "irrigated"):
+            raise ValueError(
+                f"anchor '{anchor.get('id')}': water '{water}' is unknown; "
+                "use one of rainfed, irrigated."
+            )
+        if water == "irrigated" and not str(anchor.get("water_source") or "").strip():
+            raise ValueError(
+                f"anchor '{anchor.get('id')}' is marked irrigated: give a water_source "
+                "saying how we know."
+            )
 
 
 def _check_growing_season(profile: dict) -> None:

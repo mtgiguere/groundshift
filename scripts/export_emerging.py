@@ -53,6 +53,9 @@ def _build_result_data(
         "region": region_id,
         # Provenance: the current climate that change is measured from.
         "baseline": baseline,
+        # Scored rain-fed (core/envelope/water.py); irrigated suitability is a
+        # different question and is not exported.
+        "water": "rain-fed",
         # What might not be true about these zones (uncited limits, limits not scored).
         "caveats": list(caveats or []),
         # Provenance: the climate data and models behind these zones.

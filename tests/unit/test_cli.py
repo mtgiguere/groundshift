@@ -706,6 +706,112 @@ class TestOwnDataBaseline:
                 run_prescribe(args)
 
 
+class TestWaterRegime:
+    """Rain-fed (default) and irrigated runs are separate questions."""
+
+    def _describe(self, crop, capsys, *extra, runner=None):
+        argv = ["run", "--crop", crop, "--region", "ethiopia", "--phase", "describe", *extra]
+        with (
+            patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ) as run,
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(build_arg_parser().parse_args(argv))
+        return capsys.readouterr().out, run.call_args.args[0]
+
+    def test_runs_are_rainfed_by_default_and_say_so(self, capsys):
+        out, profile = self._describe("wheat", capsys)
+        assert "  water:   rain-fed (default; --water irrigated for irrigated farms)" in out
+        assert "annual_precipitation_mm" in profile["climate_envelope"]["thresholds"]
+
+    def test_an_irrigated_run_scores_without_rainfall_and_says_so(self, capsys):
+        out, profile = self._describe("wheat", capsys, "--water", "irrigated")
+        assert "  water:   irrigated (rainfall not scored; water supply not assessed)" in out
+        assert "annual_precipitation_mm" not in profile["climate_envelope"]["thresholds"]
+        assert "    - water supply: not scored (irrigated run" in out
+
+    def test_an_irrigated_run_refuses_the_rainfed_gaez_comparison(self, capsys):
+        with pytest.raises(SystemExit, match="rain-fed"):
+            self._describe("wheat", capsys, "--water", "irrigated", "--gaez")
+
+    def test_an_anchor_of_the_other_regime_says_why_it_was_not_judged(self, capsys):
+        grid = xr.DataArray(
+            np.full((3, 3), 0.5),
+            dims=("y", "x"),
+            coords={"y": [32.0, 30.0, 28.0], "x": [73.0, 75.0, 77.0]},
+        )
+        result = DescribeResult(suitability=SuitabilityResult(score=grid, confidence=grid))
+        argv = ["run", "--crop", "wheat", "--region", "ethiopia", "--phase", "describe"]
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            run_describe(build_arg_parser().parse_args(argv))
+        out = capsys.readouterr().out
+        assert "Punjab — Pakistan / Northwest India: not judged (irrigated anchor: " in out
+
+    def test_an_unknown_regime_is_refused_by_the_parser(self):
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(
+                [
+                    "run",
+                    "--crop",
+                    "wheat",
+                    "--region",
+                    "ethiopia",
+                    "--phase",
+                    "describe",
+                    "--water",
+                    "sprinkled",
+                ]
+            )
+
+    def test_predict_scores_under_the_chosen_regime(self, capsys):
+        argv = [
+            "run",
+            "--crop",
+            "wheat",
+            "--region",
+            "ethiopia",
+            "--phase",
+            "predict",
+            "--water",
+            "irrigated",
+        ]
+        with patch(
+            "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+        ) as run:
+            run_predict(build_arg_parser().parse_args(argv))
+        assert (
+            "annual_precipitation_mm" not in run.call_args.args[0]["climate_envelope"]["thresholds"]
+        )
+        assert "  water:   irrigated" in capsys.readouterr().out
+
+    def test_prescribe_scores_and_compares_crops_under_the_chosen_regime(self, capsys):
+        args = TestRunPrescribe()._args()
+        args.crop = "wheat"
+        args.water = "irrigated"
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ) as d,
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+            patch("groundshift.cli.TransitionRecommender") as recommender,
+        ):
+            run_prescribe(args)
+        assert (
+            "annual_precipitation_mm" not in d.call_args.args[0]["climate_envelope"]["thresholds"]
+        )
+        candidates = recommender.call_args.args[0]
+        assert all(
+            "annual_precipitation_mm" not in c["climate_envelope"].get("thresholds", {})
+            for c in candidates
+        )
+        assert "  water:   irrigated" in capsys.readouterr().out
+
+
 class TestCaveats:
     """Every result says what might not be true: uncited limits, limits not
     scored, unusual values, method weaknesses."""

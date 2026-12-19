@@ -23,6 +23,7 @@ def load_anchors_from_profile(profile: dict) -> list[CalibrationAnchor]:
                     max_lat=max_lat,
                 ),
                 notes=entry.get("notes", ""),
+                water=entry.get("water", "rainfed"),
             )
         )
     return anchors
