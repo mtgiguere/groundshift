@@ -51,11 +51,11 @@ class GaezSource:
             raise GaezDataNotFoundError(f"GAEZ v5 file not found: {path}")
 
         # masked=True turns the file's nodata (-9) into NaN before rescaling.
-        da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
-        clipped = da.rio.clip_box(
-            minx=region.min_lon,
-            miny=region.min_lat,
-            maxx=region.max_lon,
-            maxy=region.max_lat,
-        )
-        return clipped / _INDEX_MAX
+        with rioxarray.open_rasterio(path, masked=True) as src:
+            clipped = src.squeeze("band", drop=True).rio.clip_box(
+                minx=region.min_lon,
+                miny=region.min_lat,
+                maxx=region.max_lon,
+                maxy=region.max_lat,
+            )
+            return (clipped / _INDEX_MAX).load()

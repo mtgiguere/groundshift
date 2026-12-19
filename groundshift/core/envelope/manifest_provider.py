@@ -143,7 +143,13 @@ class ManifestProvider(MonthlyClimateProvider):
         return xr.concat(months, dim="month").assign_coords(month=np.arange(1, 13))
 
     def _regrid(self, path: Path, region: BoundingBox, template: xr.DataArray) -> xr.DataArray:
-        source = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
+        with rioxarray.open_rasterio(path, masked=True) as opened:
+            return self._regrid_open(opened, path, region, template)
+
+    def _regrid_open(
+        self, opened: xr.DataArray, path: Path, region: BoundingBox, template: xr.DataArray
+    ) -> xr.DataArray:
+        source = opened.squeeze("band", drop=True)
         if source.rio.crs is None:
             raise ManifestError(f"{path} has no coordinate reference system")
         try:
@@ -165,7 +171,7 @@ class ManifestProvider(MonthlyClimateProvider):
         regridded = regridded.assign_coords(x=template.x, y=template.y)
         if bool(regridded.isnull().all()):
             raise ManifestError(f"{path} does not cover the region {region}")
-        return regridded.drop_vars("spatial_ref", errors="ignore")
+        return regridded.drop_vars("spatial_ref", errors="ignore").load()
 
     def _check(self, tmin: xr.DataArray, tmax: xr.DataArray, prec: xr.DataArray) -> None:
         low, high = _TEMPERATURE_RANGE

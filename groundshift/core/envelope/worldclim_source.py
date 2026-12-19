@@ -47,13 +47,17 @@ class WorldClimSource(ClimateDataSource):
                 "Run: python scripts/ingest/download_worldclim.py"
             )
 
-        da = xr.open_dataarray(path, engine="rasterio").squeeze("band", drop=True)
-        return da.rio.clip_box(
-            minx=region.min_lon,
-            miny=region.min_lat,
-            maxx=region.max_lon,
-            maxy=region.max_lat,
-        )
+        with xr.open_dataarray(path, engine="rasterio") as src:
+            return (
+                src.squeeze("band", drop=True)
+                .rio.clip_box(
+                    minx=region.min_lon,
+                    miny=region.min_lat,
+                    maxx=region.max_lon,
+                    maxy=region.max_lat,
+                )
+                .load()
+            )
 
 
 class WorldClimElevationSource(WorldClimSource):

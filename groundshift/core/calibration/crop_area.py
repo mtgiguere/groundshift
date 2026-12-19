@@ -134,11 +134,11 @@ class MonfredaSource:
             raise CropAreaDataNotFoundError(
                 f"crop map file not found: {path} (run python scripts/ingest/download_monfreda.py)"
             )
-        da = rioxarray.open_rasterio(path, masked=True).squeeze("band", drop=True)
-        clipped = da.rio.clip_box(
-            minx=region.min_lon, miny=region.min_lat, maxx=region.max_lon, maxy=region.max_lat
-        )
-        return clipped.drop_vars("spatial_ref", errors="ignore")
+        with rioxarray.open_rasterio(path, masked=True) as src:
+            clipped = src.squeeze("band", drop=True).rio.clip_box(
+                minx=region.min_lon, miny=region.min_lat, maxx=region.max_lon, maxy=region.max_lat
+            )
+            return clipped.drop_vars("spatial_ref", errors="ignore").load()
 
     def fetch(self, crop: str, region: BoundingBox) -> tuple[xr.DataArray, xr.DataArray]:
         """Hectares (missing and negative become 0) and census quality, clipped to region."""
