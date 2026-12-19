@@ -49,8 +49,8 @@ Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
-  cells:   6015 scored, 1968 viable (score > 0)
-  score:   min=0.000  mean=0.188  max=1.000
+  cells:   6015 scored, 1225 viable (score > 0)
+  score:   min=0.000  mean=0.108  max=1.000
 
   calibration anchors:
     [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
@@ -60,12 +60,12 @@ Groundshift — Describe phase
 Here is what each line means:
 
 - **baseline** — The climate data behind every number below, and the years it averages. By default "current" means 1981–2000, the same period FAO's GAEZ uses, so the two can be compared; today is already warmer. Your technical partner can choose a more recent period (for example 2001–2020). If someone shows you results without this line, ask for it.
-- **cells: 6015 scored, 1968 viable** — The region was divided into a grid. Of 6,015 cells, only 1,968 currently have climate conditions that can support coffee at all.
-- **score: mean=0.188** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
+- **cells: 6015 scored, 1225 viable** — The region was divided into a grid. Of 6,015 cells, only 1,225 currently have climate conditions that can support coffee at all.
+- **score: mean=0.108** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
 
-**Note (December 2026):** on real data this anchor currently scores 0.480 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a third of its cells clear 0.70. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** on real data this anchor currently scores 0.386 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a fifth of its cells clear 0.70. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
 
 ---
 
@@ -90,9 +90,9 @@ A Predict phase run shows suitability under future climate scenarios:
 ```
 Groundshift — Predict phase
   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
-  [ssp245 / 2021-2040]  mean=0.221  viable=2233 cells
-  [ssp245 / 2081-2100]  mean=0.221  viable=2363 cells
-  [ssp585 / 2081-2100]  mean=0.221  viable=2689 cells
+  [ssp245 / 2021-2040]  mean=0.116  viable=1413 cells
+  [ssp245 / 2081-2100]  mean=0.117  viable=1474 cells
+  [ssp585 / 2081-2100]  mean=0.118  viable=1566 cells
 ```
 
 - **ssp245** — a moderate emissions scenario (current policies roughly maintained)
@@ -101,7 +101,7 @@ Groundshift — Predict phase
 - **The `climate:` line** says which climate data and models produced these numbers. Different models give different futures. If someone shows you a projection without this line, ask for it.
 - **The difference between ssp245 and ssp585** in the same period is the estimated effect of emissions choices on this crop in this region.
 
-**Read viable cells with care.** More viable cells in the future does not mean your farm gains. In this run, many of today's coffee areas lose suitability while cooler highlands elsewhere open up; the Prescribe phase's *loss zones* show where. Not every crop profile has been revised yet (coffee and maize have, December 2026): ask your technical partner whether yours has before acting on a projection.
+**Read viable cells with care.** More viable cells in the future does not mean your farm gains. In this run, many of today's coffee areas lose suitability while cooler highlands elsewhere open up; the Prescribe phase's *loss zones* show where. Not every crop profile has been revised yet (coffee and maize have, December 2026; coffee also scores its dry season): ask your technical partner whether yours has before acting on a projection.
 
 ---
 
@@ -227,10 +227,10 @@ groundshift run --crop coffee --region ethiopia --phase describe
 groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 ```
 
-Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim:
+Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim. ERA5 carries annual temperature, rainfall and altitude only, so it serves profiles that score just those (such as cacao); coffee (dry season), maize and tea need a WorldClim or manifest baseline:
 
 ```bash
-groundshift run --crop coffee --region ethiopia --phase describe --source era5
+groundshift run --crop cacao --region ethiopia --phase describe --source era5
 ```
 
 Add `--imagery sentinel2` to compare the climate suitability score against actual satellite-observed NDVI:
@@ -272,8 +272,8 @@ Groundshift — Describe phase
   crop:    coffee
   region:  ethiopia
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25); altitude from WorldClim 2.1 elevation (10m)
-  cells:   6015 scored, 1968 viable (score > 0)
-  score:   min=0.000  mean=0.188  max=1.000
+  cells:   6015 scored, 1225 viable (score > 0)
+  score:   min=0.000  mean=0.108  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
 ```
@@ -316,12 +316,12 @@ Output (real run, December 2026; see the note on viable cells in Part 1):
 ```
 climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 
-[ssp245 / 2021-2040]  min=0.000  mean=0.221  max=1.000  viable=2233 cells
-[ssp245 / 2041-2060]  min=0.000  mean=0.226  max=1.000  viable=2310 cells
-[ssp245 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2363 cells
-[ssp585 / 2021-2040]  min=0.000  mean=0.228  max=1.000  viable=2320 cells
-[ssp585 / 2041-2060]  min=0.000  mean=0.236  max=1.000  viable=2452 cells
-[ssp585 / 2081-2100]  min=0.000  mean=0.221  max=1.000  viable=2689 cells
+[ssp245 / 2021-2040]  min=0.000  mean=0.116  max=1.000  viable=1413 cells
+[ssp245 / 2041-2060]  min=0.000  mean=0.119  max=1.000  viable=1422 cells
+[ssp245 / 2081-2100]  min=0.000  mean=0.117  max=1.000  viable=1474 cells
+[ssp585 / 2021-2040]  min=0.000  mean=0.119  max=1.000  viable=1437 cells
+[ssp585 / 2041-2060]  min=0.000  mean=0.124  max=1.000  viable=1504 cells
+[ssp585 / 2081-2100]  min=0.000  mean=0.118  max=1.000  viable=1566 cells
 ```
 
 The `climate:` line is part of the result. Keep it with any number you quote: a projection from one hand-picked model can look very different from the default.
@@ -341,8 +341,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining=1469  losing= 648  mean_delta=+0.028
-[ssp585 / 2081-2100]  gaining=1615  losing=1074  mean_delta=+0.028
+[ssp245 / 2021-2040]  gaining= 557  losing= 372  mean_delta=+0.005
+[ssp585 / 2081-2100]  gaining= 889  losing= 600  mean_delta=+0.007
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -353,7 +353,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2021-2040]   457 cells  confidence=low
+[ssp245 / 2021-2040]   122 cells  confidence=low
 ```
 
 These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
@@ -362,7 +362,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   910 cells  confidence=low
+[ssp585 / 2081-2100]   454 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.

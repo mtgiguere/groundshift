@@ -25,7 +25,10 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from groundshift.core.envelope.worldclim_source import WorldClimSource
+from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
+from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
@@ -43,14 +46,23 @@ _SENTINEL2_DIR = Path(__file__).parents[2] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[2] / "data" / "landsat"
 _PROFILE_PATH = Path(__file__).parents[2] / "crop_profiles" / "coffee.yaml"
 
-# WorldClim is a 1970–2000 climatological baseline; time_range is required
-# by the ClimateDataSource interface but ignored by WorldClimSource.
+# WorldClim's 1970–2000 normals; time_range is required by the
+# ClimateDataSource interface but ignored by a fixed-period baseline.
 _TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
 
 # Yirgacheffe / Sidama area — core arabica origin, well-documented high
 # suitability. A good calibration region: if the pipeline can't score this
 # area as viable, something is wrong.
 _ETHIOPIA_REGION = BoundingBox(min_lon=37.0, min_lat=5.0, max_lon=40.0, max_lat=9.0)
+
+
+def _worldclim_normals() -> MonthlyClimateSource:
+    # As the CLI builds it: monthly normals, elevation, the run's calculators.
+    return MonthlyClimateSource(
+        WorldClimNormalsProvider(_DATA_DIR),
+        static=WorldClimElevationSource(_DATA_DIR),
+        calculators=load_calculators(),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -64,7 +76,7 @@ def _skip_if_no_data():
 
 @pytest.fixture(scope="module")
 def ethiopia_result(_skip_if_no_data):
-    source = WorldClimSource(_DATA_DIR)
+    source = _worldclim_normals()
     runner = DescribePhaseRunner(source, PluginRegistry())
     profile = load_profile_from_yaml(_PROFILE_PATH)
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
@@ -210,7 +222,7 @@ def _skip_if_no_sentinel2_data():
 
 @pytest.fixture(scope="module")
 def ethiopia_sentinel2_result(_skip_if_no_data, _skip_if_no_sentinel2_data):
-    source = WorldClimSource(_DATA_DIR)
+    source = _worldclim_normals()
     imagery = Sentinel2Source(_SENTINEL2_DIR)
     runner = DescribePhaseRunner(source, PluginRegistry(), imagery_source=imagery)
     profile = load_profile_from_yaml(_PROFILE_PATH)
@@ -287,7 +299,7 @@ def _skip_if_no_landsat_data():
 
 @pytest.fixture(scope="module")
 def ethiopia_landsat_result(_skip_if_no_data, _skip_if_no_landsat_data):
-    source = WorldClimSource(_DATA_DIR)
+    source = _worldclim_normals()
     landsat = LandsatSource(_LANDSAT_DIR)
     runner = DescribePhaseRunner(source, PluginRegistry(), landsat_source=landsat)
     profile = load_profile_from_yaml(_PROFILE_PATH)

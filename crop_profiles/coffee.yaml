@@ -22,6 +22,13 @@ climate_envelope:
       optimal_max: 1800.0
       viable_max: 4200.0
 
+    # Months with rainfall below half of ET0 (climate_variables.yaml).
+    dry_months:
+      viable_min: -2.0
+      optimal_min: 1.0
+      optimal_max: 4.0
+      viable_max: 7.0
+
 threshold_sources:
   mean_annual_temp_c: >-
     Optimum 18-21 °C: Alègre (1959), as cited in DaMatta, Ronchi, Maestri &
@@ -34,6 +41,20 @@ threshold_sources:
     Optimum 1200-1800 mm: Alègre (1959), as cited in DaMatta et al. (2007),
     doi:10.1590/S1677-04202007000400014. Viable 750-4200 mm: FAO Ecocrop,
     Coffea arabica L., RMIN and RMAX, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
+  dry_months: >-
+    Sys, van Ranst, Debaveye & Beernaert (1993), Land Evaluation Part III:
+    Crop Requirements, Agricultural Publications 7, GADC Brussels, as tabled in
+    Grüter, Trachsel, Laube & Jaisli (2022), Expected global suitability of
+    coffee, cashew and avocado due to climate change, PLoS ONE 17(1):e0261976,
+    Table 1, with dry months defined as months where P < ½ PET (the same rule
+    as climate_variables.yaml): S1 1-4, S2 0-1 and 4-5, S3 5-6, N > 6 months.
+    Optimum = S1. The source gives classes, not a curve: the score falls one
+    third per month outside the optimum, so 0 and 5 months (S2) score 0.67, 6
+    (S3) 0.33 and 7 (N) 0; viable_min -2 and viable_max 7 are that
+    interpolation, not published values. Consistent with a 2-4 month dry spell
+    stimulating flowering (Haarer 1958, as cited in DaMatta & Ramalho 2006,
+    Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves, which
+    overpredicts in humid climates (FAO-56), so counts can run high there.
 
 frost_threshold_c: 0.0
 precip_viable_min_mm: 750.0
