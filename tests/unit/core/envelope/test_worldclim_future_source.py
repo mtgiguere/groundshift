@@ -258,3 +258,12 @@ def test_unknown_variable_raises_unsupported_variable_error(dirs):
 
     with pytest.raises(UnsupportedVariableError):
         _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch("soil_ph", REGION, _time_range())
+
+
+def test_warmest_month_max_temperature_is_bioclim_band_5(dirs):
+    future, baseline = dirs
+    _write_bioc(future / _bioc_name("MRI-ESM2-0"), {5: 33.7})
+    result = _make_source(future, baseline, ["MRI-ESM2-0"]).fetch(
+        "warmest_month_max_temp_c", REGION, _time_range()
+    )
+    assert float(result.mean()) == pytest.approx(33.7)

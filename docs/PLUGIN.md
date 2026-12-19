@@ -390,11 +390,26 @@ The threshold variable names must match variables the active `ClimateDataSource`
 | Variable | Meaning | WorldClim (baseline and CMIP6 future) | ERA5 |
 |---|---|---|---|
 | `mean_annual_temp_c` | Mean annual temperature | bio 1 | ✓ |
+| `warmest_month_max_temp_c` | Maximum temperature of the warmest month (mean daily maximum) | bio 5 | — |
 | `warmest_quarter_temp_c` | Mean temperature of the warmest quarter | bio 10 | — |
 | `annual_precipitation_mm` | Annual precipitation | bio 12 | ✓ |
 | `altitude_m` | Elevation (does not change with climate) | elev | ✓ |
 
 A source asked for a variable it does not provide raises `UnsupportedVariableError`, and the CLI says which source lacks which variable.
+
+**One-sided thresholds.** A limit that applies on one side only, such as a heat limit, leaves the other side open with YAML's `-.inf` (or `.inf`):
+
+```yaml
+warmest_month_max_temp_c:
+  viable_min: -.inf   # no lower limit
+  optimal_min: -.inf
+  optimal_max: 30.0
+  viable_max: 35.0
+```
+
+The API reports an open side as `null`, and the transition recommender leaves one-sided variables out of its overlap score, since an open range has no width to compare.
+
+**Match the variable to what the source measured.** A threshold for air temperature during growth (e.g. "above 30 °C reduces shoot growth") belongs on a variable that captures the hot season, such as `warmest_month_max_temp_c`, not on an annual mean that averages the heat away.
 
 **Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize now scores `warmest_quarter_temp_c`.
 

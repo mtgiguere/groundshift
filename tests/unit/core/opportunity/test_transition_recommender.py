@@ -91,3 +91,33 @@ class TestTransitionRecommender:
     def test_candidates_list_with_only_current_crop_returns_empty(self):
         result = TransitionRecommender([_COFFEE]).recommend(_COFFEE)
         assert result.suggestions == []
+
+
+def _with_heat_limit(profile: dict, optimal_max: float, viable_max: float) -> dict:
+    # A one-sided threshold: heat only, no lower limit (-inf), as in tea's
+    # warmest-month maximum temperature.
+    thresholds = dict(profile["climate_envelope"]["thresholds"])
+    thresholds["warmest_month_max_temp_c"] = {
+        "viable_min": float("-inf"),
+        "optimal_min": float("-inf"),
+        "optimal_max": optimal_max,
+        "viable_max": viable_max,
+    }
+    return {**profile, "climate_envelope": {"thresholds": thresholds}}
+
+
+class TestOneSidedThresholds:
+    def test_one_sided_range_is_left_out_of_the_overlap(self):
+        # A range with no lower limit has no width to compare: Jaccard on it
+        # would be inf/inf. The overlap uses the bounded variables only.
+        current = _with_heat_limit(_COFFEE, optimal_max=30.0, viable_max=35.0)
+        candidate = _with_heat_limit(_IDENTICAL, optimal_max=25.0, viable_max=28.0)
+        result = TransitionRecommender([candidate]).recommend(current)
+        assert result.suggestions[0].overlap_score == pytest.approx(1.0)
+
+    def test_only_one_sided_shared_variables_scores_0(self):
+        heat_only = {"crop_id": "x", "name": "X", "climate_envelope": {"thresholds": {}}}
+        current = _with_heat_limit(heat_only, optimal_max=30.0, viable_max=35.0)
+        candidate = _with_heat_limit({**heat_only, "crop_id": "y"}, 25.0, 28.0)
+        result = TransitionRecommender([candidate]).recommend(current)
+        assert result.suggestions[0].overlap_score == pytest.approx(0.0)

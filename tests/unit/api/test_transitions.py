@@ -104,3 +104,30 @@ class TestTransitionsEndpoint:
         by_id = {s["crop_id"]: s["overlap_score"] for s in r.json()["suggestions"]}
         # tea shares more of coffee's temperature range than wheat does
         assert by_id["tea"] > by_id["wheat"]
+
+
+def test_candidate_names_are_read_as_utf8(tmp_path):
+    from groundshift.api.app import create_app
+
+    thresholds = {
+        "temperature_mean": {
+            "viable_min": 15,
+            "optimal_min": 18,
+            "optimal_max": 24,
+            "viable_max": 28,
+        }
+    }
+    _write_profile(tmp_path, "coffee", "Coffee", thresholds)
+    (tmp_path / "cafe.yaml").write_text(
+        yaml.dump(
+            {
+                "crop_id": "cafe",
+                "name": "Café — Arábica",
+                "climate_envelope": {"thresholds": thresholds},
+            },
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    r = TestClient(create_app(profiles_dir=tmp_path)).get("/api/v1/crops/coffee/transitions")
+    assert [s["crop_name"] for s in r.json()["suggestions"]] == ["Café — Arábica"]

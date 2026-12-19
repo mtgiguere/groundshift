@@ -358,11 +358,11 @@ Currently viable cells projected to decline significantly. These are the priorit
 
 ```
 transition suggestions (crops with most similar climate envelopes):
-  1. Tea                   overlap=0.73
+  1. Tea                   overlap=0.87
   2. Cacao                 overlap=0.59
 ```
 
-Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.73 means tea's viable climate range and coffee's overlap by about 73%. This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
+Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
 
 ---
 

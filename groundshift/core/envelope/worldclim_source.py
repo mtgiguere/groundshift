@@ -9,6 +9,7 @@ from groundshift.models.time_range import TimeRange
 
 _VARIABLE_MAP: dict[str, str] = {
     "mean_annual_temp_c": "bio_1",
+    "warmest_month_max_temp_c": "bio_5",
     "warmest_quarter_temp_c": "bio_10",
     "annual_precipitation_mm": "bio_12",
     "altitude_m": "elev",

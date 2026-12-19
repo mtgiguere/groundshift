@@ -184,7 +184,7 @@ groundshift/
 │   ├── wheat.yaml                       # ✓ Triticum aestivum — Karacadağ/Punjab/Rajasthan anchors
 │   ├── maize.yaml                       # ✓ Zea mays — Iowa/Jimma/NE Brazil anchors
 │   ├── cacao.yaml                       # ✓ Theobroma cacao — Côte d'Ivoire/Ashanti/Sulawesi anchors
-│   └── tea.yaml                         # ✓ Camellia sinensis — Darjeeling/Kericho/Assam anchors
+│   └── tea.yaml                         # ✓ Camellia sinensis — literature bands + bio 5 heat limit, cited; Darjeeling/Kericho/Assam anchors
 │
 ├── tests/
 │   ├── unit/
@@ -708,6 +708,8 @@ Predict reads WorldClim's CMIP6 projections rather than raw CMIP6 model output. 
 Each crop profile chooses its own climate variables (see PLUGIN.md, "Crop Profile Specification"); sources map them to WorldClim bioclim bands. Annual means suit crops grown year-round with little seasonality; seasonal crops need growing-season variables. Maize scores `warmest_quarter_temp_c` (bio 10): FAO Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a 3-month season, i.e. one quarter.
 
 FAO Ecocrop is the default threshold source, but a crop-specific source wins where Ecocrop is too coarse, and each threshold cites its own. Coffee takes its optimum bands from the coffee literature (18–21 °C; Alègre 1959, as cited in DaMatta et al. 2007): Ecocrop's 14–28 °C arabica optimum is so broad that warming barely registered (about 1% of Ethiopia's current coffee area lost by 2100 under SSP5-8.5, against 26% with the literature optimum). Thresholds are not tuned to make calibration anchors pass: that would make the anchors circular.
+
+Tea follows the same pattern (optimum 18–25 °C from De Costa et al. 2007) and adds a heat limit: the literature's "above 30 °C reduces shoot growth" is an air temperature, so it is scored one-sided against `warmest_month_max_temp_c` (bio 5), with Carr's (1972) 35 °C ceiling as the viable limit. Coffee has no heat limit on purpose: DaMatta & Ramalho (2006) argue that coffee tolerates more heat than the classic pot studies suggested, so a cited limit is not available. The stress at coffee's Central American reference (the Dry Corridor) is mainly drought, which calls for a dry-season variable instead.
 
 Plugins that assume a profile shape must check it in `validate_config` and opt out when it is absent, rather than fall back to defaults: `PhenologyPlugin` derives degree-days from the annual temperature range, so it does not score profiles without one (it used to score them against 0–50 °C defaults, which silently reported no stress).
 

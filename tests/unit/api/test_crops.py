@@ -70,3 +70,52 @@ class TestCropDetail:
         temp = r.json()["climate_envelope"]["thresholds"]["mean_annual_temp_c"]
         for key in ("viable_min", "optimal_min", "optimal_max", "viable_max"):
             assert key in temp
+
+
+class TestOneSidedThreshold:
+    def test_unbounded_side_is_null(self, tmp_path):
+        # JSON has no infinity. A bound a profile leaves open (-.inf in YAML)
+        # is reported as null, which the schema allows.
+        from fastapi import FastAPI
+
+        from groundshift.api.routes.crops import make_crops_router
+
+        (tmp_path / "heat.yaml").write_text(
+            "crop_id: heat\n"
+            "name: Heat\n"
+            "climate_envelope:\n"
+            "  thresholds:\n"
+            "    warmest_month_max_temp_c:\n"
+            "      viable_min: -.inf\n"
+            "      optimal_min: -.inf\n"
+            "      optimal_max: 30.0\n"
+            "      viable_max: 35.0\n"
+        )
+        app = FastAPI()
+        app.include_router(make_crops_router(tmp_path))
+        r = TestClient(app).get("/crops/heat")
+        assert r.status_code == 200
+        heat = r.json()["climate_envelope"]["thresholds"]["warmest_month_max_temp_c"]
+        assert heat == {
+            "viable_min": None,
+            "optimal_min": None,
+            "optimal_max": 30.0,
+            "viable_max": 35.0,
+        }
+        schema = app.openapi()["components"]["schemas"]["ClimateThreshold"]
+        assert {"type": "null"} in schema["properties"]["viable_min"]["anyOf"]
+
+
+class TestProfileEncoding:
+    def test_crop_name_is_read_as_utf8(self, tmp_path):
+        from fastapi import FastAPI
+
+        from groundshift.api.routes.crops import make_crops_router
+
+        (tmp_path / "cafe.yaml").write_text(
+            "crop_id: cafe\nname: Café — Arábica\nclimate_envelope:\n  thresholds: {}\n",
+            encoding="utf-8",
+        )
+        app = FastAPI()
+        app.include_router(make_crops_router(tmp_path))
+        assert TestClient(app).get("/crops/cafe").json()["name"] == "Café — Arábica"

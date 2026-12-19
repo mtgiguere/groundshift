@@ -39,10 +39,11 @@ def _elev_url(resolution: str) -> str:
 
 def _expected_filenames(resolution: str) -> list[str]:
     # Exactly the files WorldClimSource needs — bio_1 (mean annual temp),
-    # bio_10 (mean temp of the warmest quarter), bio_12 (annual precipitation),
-    # and elev (altitude).
+    # bio_5 (max temp of the warmest month), bio_10 (mean temp of the warmest
+    # quarter), bio_12 (annual precipitation), and elev (altitude).
     return [
         f"wc2.1_{resolution}_bio_1.tif",
+        f"wc2.1_{resolution}_bio_5.tif",
         f"wc2.1_{resolution}_bio_10.tif",
         f"wc2.1_{resolution}_bio_12.tif",
         f"wc2.1_{resolution}_elev.tif",
