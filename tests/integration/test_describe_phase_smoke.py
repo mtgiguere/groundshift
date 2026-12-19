@@ -41,7 +41,7 @@ _DATA_DIR = Path(__file__).parents[2] / "data" / "worldclim" / "10m"
 _ERA5_DIR = Path(__file__).parents[2] / "data" / "era5"
 _SENTINEL2_DIR = Path(__file__).parents[2] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[2] / "data" / "landsat"
-_PROFILE_PATH = Path(__file__).parents[2] / "crop_profiles" / "coffee_arabica.yaml"
+_PROFILE_PATH = Path(__file__).parents[2] / "crop_profiles" / "coffee.yaml"
 
 # WorldClim is a 1970–2000 climatological baseline; time_range is required
 # by the ClimateDataSource interface but ignored by WorldClimSource.
