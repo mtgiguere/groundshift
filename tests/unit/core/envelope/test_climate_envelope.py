@@ -82,3 +82,61 @@ def test_compute_envelope_raises_on_unknown_source_variable():
     source = _ConstantSource({"mean_annual_temp_c": 21.0})  # missing precipitation
     with pytest.raises(KeyError):
         compute_envelope(_PROFILE, source, REGION, TIME_RANGE)
+
+
+# --- growing_season: Ecocrop planting window scored with the thresholds
+
+
+class _MonthlySource(_ConstantSource):
+    """Constant named variables plus constant months for crop calculators."""
+
+    def __init__(self, values, tavg, prec):
+        super().__init__(values)
+        self._tavg, self._prec = tavg, prec
+
+    def compute(self, calculator, region, time_range):
+        from groundshift.core.envelope.monthly import MonthlyClimate
+
+        def grid(v):
+            return xr.DataArray(np.full((12, 4, 4), float(v)), dims=("month", "y", "x"))
+
+        return calculator.compute(
+            MonthlyClimate(
+                tmin=grid(self._tavg - 5), tmax=grid(self._tavg + 5), prec=grid(self._prec)
+            )
+        ).drop_vars(["month"], errors="ignore")
+
+    def fetch(self, variable, region, time_range):
+        return xr.DataArray(np.full((4, 4), self._values[variable]), dims=("y", "x"))
+
+
+_SEASON = {
+    "method": "ecocrop",
+    "crop_cycle_days": {"min": 90, "max": 250},
+    "mean_temp_c": {"viable_min": 5, "optimal_min": 15, "optimal_max": 23, "viable_max": 27},
+    "season_rain_mm": {
+        "viable_min": 300,
+        "optimal_min": 750,
+        "optimal_max": 900,
+        "viable_max": 1600,
+    },
+}
+_ALTITUDE = {"viable_min": 0.0, "optimal_min": 0.0, "optimal_max": 2000.0, "viable_max": 4000.0}
+
+
+def _season_profile(thresholds):
+    return {"climate_envelope": {"growing_season": _SEASON, "thresholds": thresholds}}
+
+
+def test_a_growing_season_alone_is_scored():
+    source = _MonthlySource({}, tavg=10.0, prec=150.0)
+    result = compute_envelope(_season_profile({}), source, REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(0.5)
+
+
+def test_a_growing_season_is_scored_with_the_other_thresholds_by_minimum():
+    source = _MonthlySource({"altitude_m": 3000.0}, tavg=18.0, prec=150.0)
+    profile = _season_profile({"altitude_m": _ALTITUDE})
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)
+    source = _MonthlySource({"altitude_m": 1000.0}, tavg=10.0, prec=150.0)
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)

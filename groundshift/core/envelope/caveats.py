@@ -8,6 +8,7 @@ known weaknesses of the methods behind the variables scored.
 
 import math
 
+from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.monthly import Calculator
 
 # The range each variable takes on land, 60°S to 84°N, in WorldClim 2.1's
@@ -46,6 +47,11 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
         calculator = calculators.get(variable)
         if calculator is not None and calculator.caveat:
             caveats.append(f"{variable}: {calculator.caveat}")
+    season = (profile.get("climate_envelope") or {}).get("growing_season")
+    if season:
+        caveat = EcocropSeason.from_profile(season).calculator().caveat
+        if caveat:
+            caveats.append(f"growing season: {caveat}")
     return caveats
 
 

@@ -3,36 +3,56 @@ name: Wheat
 scientific_name: Triticum aestivum
 gaez_crop_code: WHE  # FAO GAEZ v5 reference layer
 
+# Revised December 2026. FAO Ecocrop's wheat temperatures describe the crop's
+# own season, so they are scored by Ecocrop's planting-window method (best
+# 120-day season; core/envelope/ecocrop.py) rather than against the annual mean.
+# Annual mean temperature and altitude (uncited) were dropped.
 climate_envelope:
-  thresholds:
-    mean_annual_temp_c:
+  growing_season:
+    method: ecocrop
+    crop_cycle_days: {min: 90, max: 250}
+    mean_temp_c:
       viable_min: 5.0
-      optimal_min: 10.0
-      optimal_max: 20.0
-      viable_max: 25.0
+      optimal_min: 15.0
+      optimal_max: 23.0
+      viable_max: 27.0
+    killing_temp_c: -20.0
 
+  thresholds:
     annual_precipitation_mm:
-      viable_min: 200.0
-      optimal_min: 400.0
+      viable_min: 300.0
+      optimal_min: 750.0
       optimal_max: 900.0
-      viable_max: 1200.0
+      viable_max: 1600.0
 
-    altitude_m:
-      viable_min: 0.0
-      optimal_min: 0.0
-      optimal_max: 2500.0
-      viable_max: 3000.0
+threshold_sources:
+  growing_season: >-
+    FAO Ecocrop, Triticum aestivum (id 2114, read directly; same values in the
+    Recocrop 0.4-2 parameter table, "Wheat, common"): temperature optimal 15-23,
+    absolute 5-27 °C; crop cycle 90-250 days; killing temperature during rest
+    -20 °C (Recocrop's table has 0, the early-growth value; the datasheet's rest
+    value is used). Scored by planting window as Recocrop does (Hijmans; R/params.R,
+    src/ecocrop.cpp): a 120-day season (90 + 30), every half-month within the limits.
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Triticum aestivum (id 2114): "Rainfall (annual)" optimal 750-900,
+    absolute 300-1600 mm, scored against annual rainfall as the datasheet labels it.
+    Deviation from Recocrop, which divides these totals over the crop season and
+    requires every month to reach them (at least 122 mm a month for the optimum):
+    that scores Beauce, France (about 630 mm a year, 50 mm a month, among the
+    highest wheat yields anywhere) at 0.06. Rain-fed: irrigated wheat (Punjab) is
+    not modelled.
 
-# No source was recorded for these thresholds. They are scored, and every
-# output says they are uncited (see USAGE.md, "Caveats").
-uncited:
-  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+not_scored:
+  winter wheat: >-
+    autumn-sown wheat that is dormant through winter and needs cold to flower
+    (vernalisation) is not modelled: the planting window looks for one warm
+    120-day season, so winter-wheat regions with cold winters (Kansas, Anatolia)
+    score low. GAEZ v4 models it with daily dormancy and vernalisation rules
+    (Model Documentation, Tables A4-3.2 and A4-4.1); planned.
 
 frost_threshold_c: -5.0
-precip_viable_min_mm: 200.0
-precip_optimal_min_mm: 400.0
+precip_viable_min_mm: 300.0
+precip_optimal_min_mm: 750.0
 heat_max_threshold_c: 30.0
 
 calibration_anchors:

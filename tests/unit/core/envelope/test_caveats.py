@@ -88,3 +88,38 @@ def test_uncited_thresholds_with_the_same_reason_share_one_line():
     assert profile_caveats(profile, BIOCLIM) == [
         "mean_annual_temp_c, altitude_m: no cited source for these limits (unrevised)"
     ]
+
+
+def test_a_growing_season_with_a_killing_temperature_carries_its_caveat():
+    profile = {
+        "climate_envelope": {
+            "thresholds": {},
+            "growing_season": {
+                "method": "ecocrop",
+                "crop_cycle_days": {"min": 90, "max": 250},
+                "mean_temp_c": {
+                    "viable_min": 5,
+                    "optimal_min": 15,
+                    "optimal_max": 23,
+                    "viable_max": 27,
+                },
+                "season_rain_mm": {
+                    "viable_min": 300,
+                    "optimal_min": 750,
+                    "optimal_max": 900,
+                    "viable_max": 1600,
+                },
+                "killing_temp_c": -20,
+            },
+        },
+        "threshold_sources": {"growing_season": "Ecocrop"},
+    }
+    (caveat,) = profile_caveats(profile, BIOCLIM)
+    assert caveat.startswith("growing season: killing cold is checked against the monthly mean")
+
+
+def test_an_uncited_growing_season_says_so():
+    profile = {"climate_envelope": {"thresholds": {}}, "uncited": {"growing_season": "unknown"}}
+    assert profile_caveats(profile, BIOCLIM) == [
+        "growing_season: no cited source for these limits (unknown)"
+    ]

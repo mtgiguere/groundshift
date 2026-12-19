@@ -415,6 +415,22 @@ The API reports an open side as `null`, and the transition recommender leaves on
 
 **Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize now scores `warmest_quarter_temp_c`.
 
+**Crops whose limits describe their own season** (FAO Ecocrop's temperatures and cycle lengths) can be scored by Ecocrop's planting-window method instead of a fixed variable. Groundshift follows Hijmans's Recocrop code (`core/envelope/ecocrop.py`): the season lasts the shortest crop cycle plus up to 30 days, rounded to 15; each half-month of it must sit within the limits; the cell scores its best planting date. The season score is combined with the profile's other thresholds by minimum.
+
+```yaml
+climate_envelope:
+  growing_season:
+    method: ecocrop
+    crop_cycle_days: {min: 90, max: 250}           # Ecocrop GMIN, GMAX
+    mean_temp_c: {viable_min: 5.0, optimal_min: 15.0, optimal_max: 23.0, viable_max: 27.0}
+    killing_temp_c: -20.0                           # optional; checked against monthly mean minimum
+    # season_rain_mm: {...}                         # optional; Recocrop divides it over the season
+  thresholds:
+    annual_precipitation_mm: {...}
+threshold_sources:
+  growing_season: "..."                             # cited like any threshold
+```
+
 ### Cite every threshold
 
 Every threshold variable needs an entry in `threshold_sources` saying where its numbers come from. The default source is FAO Ecocrop (available as a data table in the Recocrop R package, Hijmans). An organisation with better local data, or a profile for a specific cultivar, should write its own profile file citing its own source rather than editing a shared one.

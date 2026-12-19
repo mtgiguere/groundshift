@@ -167,6 +167,13 @@ class WorldClimFutureSource(ClimateDataSource):
         # silently representing fewer models than were asked for.
         return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
 
+    def compute(
+        self, calculator: Calculator, region: BoundingBox, time_range: TimeRange
+    ) -> xr.DataArray:
+        # Per model, then averaged, as for named variables.
+        per_model = [m.compute(calculator, region, time_range) for m in self._models.values()]
+        return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
+
     def filenames(self, gcm: str, scenario: str, horizon_year: int) -> list[str]:
         """WorldClim's file names for one model, scenario and period."""
         return WorldClimCMIP6Provider(self._future_dir, gcm).filenames(scenario, horizon_year)

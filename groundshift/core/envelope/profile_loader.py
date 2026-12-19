@@ -10,6 +10,6 @@ def envelope_scorer_from_profile(profile: dict) -> EnvelopeScorer:
             optimal_max=t["optimal_max"],
             viable_max=t["viable_max"],
         )
-        for name, t in profile["climate_envelope"]["thresholds"].items()
+        for name, t in (profile["climate_envelope"].get("thresholds") or {}).items()
     }
     return EnvelopeScorer(thresholds)

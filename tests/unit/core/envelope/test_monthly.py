@@ -293,3 +293,33 @@ def test_growing_season_temperature_is_a_shipped_variable_citing_jones():
     calculator = load_calculators()["growing_season_temp_c"]
     assert "Jones" in calculator.definition
     assert "April-October" in calculator.definition
+
+
+# --- compute: a crop's own calculator over the source's months
+
+
+def test_a_source_computes_a_calculator_it_was_not_built_with():
+    total = Calculator(lambda c: c.prec.sum("month"), "total rain, for the test")
+    result = _source(_FakeProvider(SOUTHERN)).compute(total, _region(), _time_range())
+    expected = _source(_FakeProvider(SOUTHERN)).fetch(
+        "annual_precipitation_mm", _region(), _time_range()
+    )
+    assert float(result.squeeze()) == pytest.approx(float(expected.squeeze()))
+
+
+def test_a_source_without_months_cannot_compute():
+    from groundshift.core.envelope.climate_source import (
+        ClimateDataSource,
+        UnsupportedVariableError,
+    )
+
+    class _NoMonths(ClimateDataSource):
+        def fetch(self, variable, region, time_range):
+            raise UnsupportedVariableError(variable)
+
+        def provenance(self):
+            return "no months"
+
+    calc = Calculator(lambda c: c.prec.sum("month"), "total rain, for the test")
+    with pytest.raises(UnsupportedVariableError, match="monthly climate"):
+        _NoMonths().compute(calc, _region(), _time_range())

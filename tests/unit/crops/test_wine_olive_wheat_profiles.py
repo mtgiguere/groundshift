@@ -10,7 +10,7 @@ _NEW_PROFILES = ["wine_grape", "olive", "wheat"]
 _THRESHOLDS = {
     "wine_grape": ["growing_season_temp_c", "annual_precipitation_mm"],
     "olive": ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"],
-    "wheat": ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"],
+    "wheat": ["annual_precipitation_mm"],
 }
 _PLUGIN_KEYS = [
     "frost_threshold_c",

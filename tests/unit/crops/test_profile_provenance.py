@@ -13,7 +13,7 @@ import pytest
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 
 _PROFILES_DIR = Path(__file__).parents[3] / "crop_profiles"
-_UNREVISED = ["cacao", "wheat"]
+_UNREVISED = ["cacao"]
 
 
 @pytest.mark.parametrize("path", sorted(_PROFILES_DIR.glob("*.yaml")), ids=lambda p: p.stem)
@@ -74,3 +74,26 @@ def test_olive_rainfall_is_ecocrop_and_its_temperature_stays_uncited():
     assert "Ecocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
     assert set(profile["uncited"]) == {"mean_annual_temp_c", "altitude_m"}
     assert "winter chilling" in profile["not_scored"]
+
+
+def test_wheat_scores_ecocrops_planting_window_and_annual_rainfall():
+    profile = load_profile_from_yaml(_PROFILES_DIR / "wheat.yaml")
+    envelope = profile["climate_envelope"]
+    season = envelope["growing_season"]
+    assert season["method"] == "ecocrop"
+    assert season["crop_cycle_days"] == {"min": 90, "max": 250}
+    assert _bounds(season["mean_temp_c"]) == [5.0, 15.0, 23.0, 27.0]
+    assert season["killing_temp_c"] == -20.0
+    assert "season_rain_mm" not in season
+    assert set(envelope["thresholds"]) == {"annual_precipitation_mm"}
+    assert _bounds(envelope["thresholds"]["annual_precipitation_mm"]) == [
+        300.0,
+        750.0,
+        900.0,
+        1600.0,
+    ]
+    for key in ("growing_season", "annual_precipitation_mm"):
+        assert "Ecocrop" in profile["threshold_sources"][key]
+    assert "Recocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
+    assert not profile.get("uncited")
+    assert "winter wheat" in profile["not_scored"]

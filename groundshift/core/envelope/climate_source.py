@@ -1,9 +1,15 @@
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
 import xarray as xr
 
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
+
+if TYPE_CHECKING:
+    from groundshift.core.envelope.monthly import Calculator
 
 
 class UnsupportedVariableError(KeyError):
@@ -22,3 +28,13 @@ class ClimateDataSource(ABC):
         Printed with every output, so a result can always be traced to the
         data that drove it.
         """
+
+    def compute(
+        self, calculator: Calculator, region: BoundingBox, time_range: TimeRange
+    ) -> xr.DataArray:
+        """Run a crop's own calculator (e.g. Ecocrop's planting window) over this
+        source's monthly climate. Sources without months cannot."""
+        raise UnsupportedVariableError(
+            f"{self.provenance()} has no monthly climate, so it cannot compute "
+            f"'{calculator.definition}'"
+        )

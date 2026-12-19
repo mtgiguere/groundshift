@@ -732,6 +732,13 @@ class TestCaveats:
         out = self._describe("coffee", capsys)
         assert "    - dry_months: evaporation estimated from temperature only" in out
 
+    def test_describe_states_how_a_growing_season_is_scored(self, capsys):
+        out = self._describe("wheat", capsys)
+        assert "  growing season: FAO Ecocrop planting-window score (Recocrop, Hijmans)" in out
+
+    def test_a_profile_without_a_growing_season_prints_no_season_line(self, capsys):
+        assert "growing season:" not in self._describe("tea", capsys)
+
     def test_a_profile_without_caveats_says_none(self, capsys):
         assert "  caveats: none" in self._describe("tea", capsys)
 

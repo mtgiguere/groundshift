@@ -20,7 +20,42 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_units(profile)
     _check_order(profile)
     _check_provenance(profile)
+    _check_growing_season(profile)
     return profile
+
+
+def _check_growing_season(profile: dict) -> None:
+    """An Ecocrop growing season (core/envelope/ecocrop.py) that can be true."""
+    season = (profile.get("climate_envelope") or {}).get("growing_season")
+    if not season:
+        return
+    if season.get("method") != "ecocrop":
+        raise ValueError(
+            f"growing_season: method '{season.get('method')}' is unknown; the method is 'ecocrop'."
+        )
+    cycle = season.get("crop_cycle_days") or {}
+    low, high = float(cycle.get("min", 0)), float(cycle.get("max", 0))
+    if not 1 <= low <= high <= 366:
+        raise ValueError("growing_season: crop_cycle_days must have 1 <= min <= max <= 366 days.")
+    for limits in ("mean_temp_c", "season_rain_mm"):
+        if limits == "season_rain_mm" and not season.get(limits):
+            continue  # optional: rainfall may be scored as a threshold instead
+        values = [float((season.get(limits) or {})[key]) for key in _ORDER]
+        if values != sorted(values):
+            raise ValueError(
+                f"growing_season: '{limits}' is out of order: it must rise "
+                "viable_min <= optimal_min <= optimal_max <= viable_max."
+            )
+    if min(float(v) for v in (season.get("season_rain_mm") or {0: 0}).values()) < 0:
+        raise ValueError("growing_season: season_rain_mm cannot be negative.")
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get("growing_season") or "").strip() and "growing_season" not in (
+        profile.get("uncited") or {}
+    ):
+        raise ValueError(
+            "'growing_season' has no citation in threshold_sources and no reason "
+            "under uncited: say where the numbers came from, or that nobody knows."
+        )
 
 
 # Refuse what can't be true; flag what might not be (core/envelope/caveats.py).
