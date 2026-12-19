@@ -391,6 +391,7 @@ The threshold variable names must match variables the active `ClimateDataSource`
 |---|---|---|---|
 | `mean_annual_temp_c` | Mean annual temperature | bio 1 | ✓ |
 | `warmest_month_max_temp_c` | Maximum temperature of the warmest month (mean daily maximum) | bio 5 | — |
+| `coldest_month_min_temp_c` | Minimum temperature of the coldest month (mean daily minimum): frost, and the cool nights some crops need | bio 6 | — |
 | `warmest_quarter_temp_c` | Mean temperature of the warmest quarter | bio 10 | — |
 | `annual_precipitation_mm` | Annual precipitation | bio 12 | ✓ |
 | `altitude_m` | Elevation (does not change with climate) | elev | ✓ |

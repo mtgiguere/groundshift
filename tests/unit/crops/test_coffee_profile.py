@@ -30,11 +30,17 @@ def test_coffee_is_the_only_arabica_profile():
     assert not (_PROFILES_DIR / "coffee_arabica.yaml").exists()
 
 
-def test_coffee_scores_annual_temperature_precipitation_and_dry_season():
+def test_coffee_scores_annual_climate_the_coldest_month_and_dry_season():
     # Arabica is a perennial of low-seasonality highlands: annual means fit,
-    # plus the dry season that triggers flowering. Altitude was an uncited
-    # stand-in for temperature; scoring both would count the same limit twice.
-    assert set(THRESHOLDS) == {"mean_annual_temp_c", "annual_precipitation_mm", "dry_months"}
+    # plus the coldest month's nights (frost, and the cool nights arabica
+    # needs) and the dry season that triggers flowering. Altitude was an
+    # uncited stand-in for temperature; scoring both would count it twice.
+    assert set(THRESHOLDS) == {
+        "mean_annual_temp_c",
+        "annual_precipitation_mm",
+        "coldest_month_min_temp_c",
+        "dry_months",
+    }
 
 
 def test_temperature_optimum_from_literature_viable_limits_from_ecocrop():

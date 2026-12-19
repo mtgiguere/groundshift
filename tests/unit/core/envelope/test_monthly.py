@@ -55,6 +55,11 @@ def test_warmest_month_max_is_the_highest_monthly_maximum():
     assert _value("warmest_month_max_temp_c", SOUTHERN) == pytest.approx(32.0)
 
 
+def test_coldest_month_min_is_the_lowest_monthly_minimum():
+    # bio 6: the coldest nights' month, where frost risk shows.
+    assert _value("coldest_month_min_temp_c", SOUTHERN) == pytest.approx(4.0)
+
+
 def test_annual_precipitation_is_the_sum_of_the_months():
     assert _value("annual_precipitation_mm", SOUTHERN) == pytest.approx(sum(_PREC))
 
@@ -203,7 +208,7 @@ def test_climate_variables_never_fall_back_to_the_static_source():
     static = _FakeStatic()
     source = _source_with_static(static)
     with pytest.raises(UnsupportedVariableError):
-        source.fetch("coldest_month_min_temp_c", _region(), _time_range())
+        source.fetch("coldest_quarter_temp_c", _region(), _time_range())
     source.fetch("mean_annual_temp_c", _region(), _time_range())
     assert static.requested == []
 

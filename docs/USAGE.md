@@ -51,10 +51,9 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
-    - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
-  cells:   6015 scored, 1225 viable (score > 0)
-  score:   min=0.000  mean=0.108  max=1.000
+  cells:   6015 scored, 1184 viable (score > 0)
+  score:   min=0.000  mean=0.101  max=1.000
 
   calibration anchors:
     [origin_center] Yirgacheffe / Sidama: 0.812  (expected >= 0.70)
@@ -64,12 +63,12 @@ Groundshift — Describe phase
 Here is what each line means:
 
 - **baseline** — The climate data behind every number below, and the years it averages. By default "current" means 1981–2000, the same period FAO's GAEZ uses, so the two can be compared; today is already warmer. Your technical partner can choose a more recent period (for example 2001–2020). If someone shows you results without this line, ask for it.
-- **cells: 6015 scored, 1225 viable** — The region was divided into a grid. Of 6,015 cells, only 1,225 currently have climate conditions that can support coffee at all.
-- **score: mean=0.108** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
+- **cells: 6015 scored, 1184 viable** — The region was divided into a grid. Of 6,015 cells, only 1,184 currently have climate conditions that can support coffee at all.
+- **score: mean=0.101** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **Yirgacheffe / Sidama: 0.812** — *Illustrative number, not a real result.* An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm; a score that drops below it in later runs means something important is changing.
 
-**Note (December 2026):** on real data this anchor currently scores 0.386 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: a fifth of its cells clear 0.70. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** on real data this anchor currently scores 0.320 and raises an alert, as do most anchors. The box averages Sidama's highlands with the drier lowland around them: 15% of its cells clear 0.70. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). Since the coldest month was added, the coolest highland cells score lower too: 119 of the box's 432 cells have coldest-month nights below 10 °C, which Sys et al. rate moderately suitable for arabica. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
 
 ---
 
@@ -278,10 +277,9 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
-    - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
-  cells:   6015 scored, 1225 viable (score > 0)
-  score:   min=0.000  mean=0.108  max=1.000
+  cells:   6015 scored, 1184 viable (score > 0)
+  score:   min=0.000  mean=0.101  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
 ```
@@ -324,12 +322,12 @@ Output (real run, December 2026; see the note on viable cells in Part 1):
 ```
 climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 
-[ssp245 / 2021-2040]  min=0.000  mean=0.116  max=1.000  viable=1413 cells
-[ssp245 / 2041-2060]  min=0.000  mean=0.119  max=1.000  viable=1422 cells
-[ssp245 / 2081-2100]  min=0.000  mean=0.117  max=1.000  viable=1474 cells
-[ssp585 / 2021-2040]  min=0.000  mean=0.119  max=1.000  viable=1437 cells
-[ssp585 / 2041-2060]  min=0.000  mean=0.124  max=1.000  viable=1504 cells
-[ssp585 / 2081-2100]  min=0.000  mean=0.118  max=1.000  viable=1566 cells
+[ssp245 / 2021-2040]  min=0.000  mean=0.111  max=1.000  viable=1400 cells
+[ssp245 / 2041-2060]  min=0.000  mean=0.115  max=1.000  viable=1413 cells
+[ssp245 / 2081-2100]  min=0.000  mean=0.114  max=1.000  viable=1468 cells
+[ssp585 / 2021-2040]  min=0.000  mean=0.115  max=1.000  viable=1424 cells
+[ssp585 / 2041-2060]  min=0.000  mean=0.121  max=1.000  viable=1495 cells
+[ssp585 / 2081-2100]  min=0.000  mean=0.110  max=1.000  viable=1344 cells
 ```
 
 The `climate:` line is part of the result. Keep it with any number you quote: a projection from one hand-picked model can look very different from the default.
@@ -349,8 +347,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining= 557  losing= 372  mean_delta=+0.005
-[ssp585 / 2081-2100]  gaining= 889  losing= 600  mean_delta=+0.007
+[ssp245 / 2021-2040]  gaining= 594  losing= 345  mean_delta=+0.008
+[ssp585 / 2081-2100]  gaining= 828  losing= 568  mean_delta=+0.007
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -361,7 +359,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2021-2040]   122 cells  confidence=low
+[ssp245 / 2021-2040]   156 cells  confidence=low
 ```
 
 These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
@@ -370,7 +368,7 @@ These are cells currently below the viable threshold but gaining meaningfully un
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   454 cells  confidence=low
+[ssp585 / 2081-2100]   465 cells  confidence=low
 ```
 
 Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.

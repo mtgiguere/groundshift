@@ -140,13 +140,12 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
-#   cells:   6015 scored, 1225 viable (score > 0)
-#   score:   min=0.000  mean=0.108  max=1.000
+#   cells:   6015 scored, 1184 viable (score > 0)
+#   score:   min=0.000  mean=0.101  max=1.000
 #
 #   calibration anchors:
-#     [origin_center] Yirgacheffe / Sidama: 0.386  (expected >= 0.70)  *** ALERT ***
+#     [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 
@@ -170,7 +169,7 @@ groundshift run --crop coffee --region ethiopia --phase describe --imagery lands
 groundshift run --crop coffee --region ethiopia --phase describe --gaez
 
 # Additional output line (real run, default baseline):
-#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.562  mean diff=+0.091  mean |diff|=0.099  (6015 cells; diff = Groundshift - GAEZ)
+#   GAEZ v5 (1981–2000, low input, rain-fed):  r=0.569  mean diff=+0.083  mean |diff|=0.091  (6015 cells; diff = Groundshift - GAEZ)
 
 # Use ERA5 reanalysis instead of WorldClim baseline. ERA5 carries annual temperature,
 # rainfall and altitude only, so it serves profiles that score just those (e.g. cacao);
@@ -188,15 +187,14 @@ groundshift run --crop coffee --region ethiopia --phase predict
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
 #
-#   [ssp245 / 2021-2040]  min=0.000  mean=0.116  max=1.000  viable=1413 cells
-#   [ssp245 / 2041-2060]  min=0.000  mean=0.119  max=1.000  viable=1422 cells
-#   [ssp245 / 2081-2100]  min=0.000  mean=0.117  max=1.000  viable=1474 cells
-#   [ssp585 / 2021-2040]  min=0.000  mean=0.119  max=1.000  viable=1437 cells
-#   [ssp585 / 2041-2060]  min=0.000  mean=0.124  max=1.000  viable=1504 cells
-#   [ssp585 / 2081-2100]  min=0.000  mean=0.118  max=1.000  viable=1566 cells
+#   [ssp245 / 2021-2040]  min=0.000  mean=0.111  max=1.000  viable=1400 cells
+#   [ssp245 / 2041-2060]  min=0.000  mean=0.115  max=1.000  viable=1413 cells
+#   [ssp245 / 2081-2100]  min=0.000  mean=0.114  max=1.000  viable=1468 cells
+#   [ssp585 / 2021-2040]  min=0.000  mean=0.115  max=1.000  viable=1424 cells
+#   [ssp585 / 2041-2060]  min=0.000  mean=0.121  max=1.000  viable=1495 cells
+#   [ssp585 / 2081-2100]  min=0.000  mean=0.110  max=1.000  viable=1344 cells
 #
 # More viable cells does not mean coffee gains: today's growing areas lose
 # suitability while cooler highlands open up (see Prescribe's loss zones).
@@ -213,31 +211,30 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
 #
-#   [ssp245 / 2021-2040]  gaining= 557  losing= 372  mean_delta=+0.005
-#   [ssp245 / 2041-2060]  gaining= 604  losing= 416  mean_delta=+0.008
-#   [ssp245 / 2081-2100]  gaining= 644  losing= 506  mean_delta=+0.006
-#   [ssp585 / 2021-2040]  gaining= 616  losing= 389  mean_delta=+0.008
-#   [ssp585 / 2041-2060]  gaining= 729  losing= 403  mean_delta=+0.013
-#   [ssp585 / 2081-2100]  gaining= 889  losing= 600  mean_delta=+0.007
+#   [ssp245 / 2021-2040]  gaining= 594  losing= 345  mean_delta=+0.008
+#   [ssp245 / 2041-2060]  gaining= 644  losing= 387  mean_delta=+0.012
+#   [ssp245 / 2081-2100]  gaining= 683  losing= 472  mean_delta=+0.012
+#   [ssp585 / 2021-2040]  gaining= 651  losing= 362  mean_delta=+0.012
+#   [ssp585 / 2041-2060]  gaining= 766  losing= 371  mean_delta=+0.018
+#   [ssp585 / 2081-2100]  gaining= 828  losing= 568  mean_delta=+0.007
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
-#   [ssp245 / 2021-2040]   122 cells  confidence=low
-#   [ssp245 / 2041-2060]   172 cells  confidence=low
-#   [ssp245 / 2081-2100]   199 cells  confidence=low
-#   [ssp585 / 2021-2040]   164 cells  confidence=low
-#   [ssp585 / 2041-2060]   249 cells  confidence=low
-#   [ssp585 / 2081-2100]   305 cells  confidence=low
+#   [ssp245 / 2021-2040]   156 cells  confidence=low
+#   [ssp245 / 2041-2060]   220 cells  confidence=low
+#   [ssp245 / 2081-2100]   257 cells  confidence=low
+#   [ssp585 / 2021-2040]   205 cells  confidence=low
+#   [ssp585 / 2041-2060]   301 cells  confidence=low
+#   [ssp585 / 2081-2100]   280 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
-#   [ssp245 / 2021-2040]    83 cells  confidence=low
-#   [ssp245 / 2041-2060]   243 cells  confidence=low
-#   [ssp245 / 2081-2100]   297 cells  confidence=low
-#   [ssp585 / 2021-2040]    66 cells  confidence=low
-#   [ssp585 / 2041-2060]   253 cells  confidence=low
-#   [ssp585 / 2081-2100]   454 cells  confidence=low
+#   [ssp245 / 2021-2040]    64 cells  confidence=low
+#   [ssp245 / 2041-2060]   231 cells  confidence=low
+#   [ssp245 / 2081-2100]   299 cells  confidence=low
+#   [ssp585 / 2021-2040]    55 cells  confidence=low
+#   [ssp585 / 2041-2060]   241 cells  confidence=low
+#   [ssp585 / 2081-2100]   465 cells  confidence=low
 ```
 
 ### Run tests
@@ -317,7 +314,6 @@ See [TDD_CONTRACT.md](TDD_CONTRACT.md) for the evidence base behind this discipl
 Groundshift's outputs are only as good as its crop profiles, and the current profiles have a known weakness. Read results with these in mind.
 
 - **Annual-average climate misses growing-season stress.** Unrevised crop profiles still score mean annual temperature, annual precipitation and altitude. That works poorly for crops grown in one season of a strongly seasonal climate. Maize has been revised (December 2026): it now scores warmest-quarter temperature with FAO Ecocrop thresholds, and Iowa went from 0.00 to 1.00 (GAEZ v5: 0.82). Wine grape followed: it now scores Jones's growing-season temperature (April–October north, October–April south) and Ecocrop rainfall, and Bordeaux went from 0.41 to 0.82, Mosel from 0.00 to 0.75. Olive's rainfall is now cited; its temperature stays declared uncited until a source is found. Wheat now uses FAO Ecocrop's planting-window method (Recocrop, Hijmans): the best 120-day season, every half-month within Ecocrop's wheat temperatures, plus Ecocrop annual rainfall. In Ethiopia it agrees with GAEZ v5 at r=0.570 (was 0.552); Beauce scores 0.73, the Pampas 0.85, Arsi in the Ethiopian highlands 0.76. Winter wheat (dormant through winter, needing cold to flower) is not modelled yet, so Kansas (0.20) and Anatolia (0.18) score low and every output says why. Cacao is still unrevised and says so in every output.
-- **Coffee does not score frost.** Its profile scores annual mean temperature, so frost-prone places score partly suitable (Bordeaux 0.35, the Argentine Pampas 0.55, WorldClim 1981–2000). Every coffee result says so; a cited frost limit is planned.
 - **Irrigated runs do not assess water supply.** `--water irrigated` scores heat and frost and drops rainfall; whether rivers, snowmelt or groundwater will keep supplying the water is a separate question (the groundwater plugin is a start). Runs are rain-fed by default, and calibration anchors are judged only in runs of their own water regime: Punjab wheat (irrigated) scores 0.74 in an irrigated run and is not judged in rain-fed ones. Mendoza's box reaches into the high Andes, so even irrigated it averages 0.53 (its top quarter scores 1.00).
 - **Transition suggestions compare only the thresholds two crops share.** A crop scored by growing season (wheat) is compared with others on rainfall alone.
 - **Annual rainfall misses drought timing.** Maize's semi-arid stress reference (Brazil's Nordeste) scores 0.98 because its annual total falls in the optimal band; its real limit is erratic, short rains. Growing-season rainfall and the drought plugin are the planned fix.

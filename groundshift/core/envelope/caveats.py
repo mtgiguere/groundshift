@@ -22,6 +22,7 @@ OBSERVED_RANGES: dict[str, tuple[float, float]] = {
     "altitude_m": (-352.0, 6251.0),
     "dry_months": (0.0, 12.0),
     "growing_season_temp_c": (-20.2, 35.2),
+    "coldest_month_min_temp_c": (-49.7, 26.3),
 }
 
 

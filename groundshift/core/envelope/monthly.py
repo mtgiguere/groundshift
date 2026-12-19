@@ -95,6 +95,10 @@ BIOCLIM: dict[str, Calculator] = {
         lambda c: c.tmax.max("month", skipna=False),
         "bio 5: highest monthly maximum temperature",
     ),
+    "coldest_month_min_temp_c": Calculator(
+        lambda c: c.tmin.min("month", skipna=False),
+        "bio 6: lowest monthly minimum temperature",
+    ),
     "warmest_quarter_temp_c": Calculator(
         _warmest_quarter,
         "bio 10: mean (tmin + tmax) / 2 of the warmest three consecutive months, "
