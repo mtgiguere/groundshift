@@ -53,6 +53,8 @@ outputs/
 *.h5
 *.hdf5
 *.mbtiles
+# Except the small, openly licensed CRU TS test fixture (tests/fixtures/cruts/NOTICE.md)
+!tests/fixtures/cruts/*.nc
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store
