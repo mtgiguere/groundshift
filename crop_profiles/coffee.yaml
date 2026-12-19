@@ -56,6 +56,13 @@ threshold_sources:
     Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves, which
     overpredicts in humid climates (FAO-56), so counts can run high there.
 
+not_scored:
+  frost: >-
+    the profile scores annual mean temperature, which does not see winter frost:
+    frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35
+    and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a
+    coldest-month calculator; until then, treat scores where winters freeze with care.
+
 frost_threshold_c: 0.0
 precip_viable_min_mm: 750.0
 precip_optimal_min_mm: 1200.0

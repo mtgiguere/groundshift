@@ -1051,11 +1051,16 @@ tests/
   unit/               Pure logic tests — no I/O, no database
                       Envelope scoring, modifier aggregation, profile parsing,
                       API route logic (with mocked storage)
-  integration/        Database and external service tests — require live PostGIS
-                      Spatial query correctness, CRS handling, large AOI behavior
-  fixtures/           Small synthetic datasets that cover edge cases
-                      Designed to be stable and fast — no real imagery
+  unit/science/       The real engine on real climate, offline: CRU TS 4.10 clips
+                      Crop regions score, places a crop cannot grow do not,
+                      water regimes, known gaps pinned as strict xfails
+  integration/        Real-data checks against local WorldClim/GAEZ files
+                      (skipped when the data is absent; not run in CI)
+  fixtures/cruts/     CRU TS 4.10 monthly normals (1981-2000) clipped around
+                      anchors and check places; Open Database License (NOTICE.md)
 ```
+
+**Real climate in CI, without outside servers.** CI must not depend on data servers being up, and WorldClim's terms do not state that its files may be redistributed, so its real-data checks stay local. CRU TS (the observations WorldClim's historical weather is downscaled from) is published under the Open Database License, so `scripts/fixtures/build_cruts_fixture.py` clips it into `tests/fixtures/cruts/` (about 420 KB) and `tests/unit/science/` runs real profiles on it in every CI run. At CRU's 0.5° the checks are qualitative (above 0.5 where a crop grows, below 0.05 where it cannot); the fixture agrees with WorldClim within about 1 °C and 10% rainfall at every place. A known gap is a strict xfail: fixing it turns CI red until the profile's `not_scored` declaration is updated.
 
 Every plugin must ship with unit tests covering at minimum:
 - `validate_config` returns False for incompatible crops

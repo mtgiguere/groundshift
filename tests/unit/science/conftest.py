@@ -1,0 +1,55 @@
+"""Real climate, offline: CRU TS 4.10 clips (tests/fixtures/cruts/, see NOTICE.md).
+
+These tests run the real engine (profiles, calculators, Ecocrop seasons, water
+regimes) on real climate in CI, with no data server. CRU's 0.5° grid is
+coarser than WorldClim's 10′, so they check what must hold at any resolution
+(crop regions score, places a crop cannot grow do not), not exact values; the
+WorldClim checks in tests/integration/ stay local.
+"""
+
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pytest
+import xarray as xr
+
+from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.climate_envelope import compute_envelope
+from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
+from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.water import for_water_regime
+from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+from groundshift.models.bounding_box import BoundingBox
+from groundshift.models.time_range import TimeRange
+
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "cruts"
+PROFILES = Path(__file__).parents[3] / "crop_profiles"
+_TIME_RANGE = TimeRange(start=datetime(1981, 1, 1), end=datetime(2000, 12, 31))
+
+
+class CruFixtureProvider(MonthlyClimateProvider):
+    """One place's CRU TS clip as monthly climate (the region is the clip)."""
+
+    def __init__(self, place: str) -> None:
+        self._path = FIXTURES / f"{place}.nc"
+
+    def provenance(self) -> str:
+        return f"CRU TS 4.10 fixture ({self._path.stem}), 1981-2000 average (0.5°)"
+
+    def monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
+        with xr.open_dataset(self._path) as ds:
+            grids = {name: ds[name].astype("float64").load() for name in ("tmin", "tmax", "prec")}
+        return MonthlyClimate(**grids)
+
+
+def mean_score(crop: str, place: str, water: str = "rainfed") -> float:
+    profile = for_water_regime(load_profile_from_yaml(PROFILES / f"{crop}.yaml"), water)
+    source = MonthlyClimateSource(CruFixtureProvider(place), calculators=load_calculators())
+    region = BoundingBox(min_lon=0.0, min_lat=0.0, max_lon=1.0, max_lat=1.0)  # unused
+    return float(np.nanmean(compute_envelope(profile, source, region, _TIME_RANGE).values))
+
+
+@pytest.fixture
+def score():
+    return mean_score

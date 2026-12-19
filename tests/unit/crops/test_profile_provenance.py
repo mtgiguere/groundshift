@@ -120,3 +120,8 @@ def test_sfax_olives_are_rainfed():
     profile = load_profile_from_yaml(_PROFILES_DIR / "olive.yaml")
     (sfax,) = [a for a in profile["calibration_anchors"] if "Sfax" in a["name"]]
     assert sfax.get("water", "rainfed") == "rainfed"
+
+
+def test_coffee_says_frost_is_not_scored():
+    profile = load_profile_from_yaml(_PROFILES_DIR / "coffee.yaml")
+    assert "annual mean" in profile["not_scored"]["frost"]

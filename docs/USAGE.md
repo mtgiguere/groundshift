@@ -51,6 +51,7 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
+    - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
   cells:   6015 scored, 1225 viable (score > 0)
   score:   min=0.000  mean=0.108  max=1.000
@@ -277,6 +278,7 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
+    - frost: not scored (the profile scores annual mean temperature, which does not see winter frost: frost-prone places score partly suitable (on WorldClim 1981-2000, Bordeaux 0.35 and the Argentine Pampas 0.55). A frost limit needs a cited threshold and a coldest-month calculator; until then, treat scores where winters freeze with care.)
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
   cells:   6015 scored, 1225 viable (score > 0)
   score:   min=0.000  mean=0.108  max=1.000
