@@ -498,6 +498,16 @@ calibration_anchors:
 | `production_reference` | 0.60 | Alert if score < 0.60 |
 | `stress_reference` | None | Never alerts — declining score is confirmation |
 
+**Water regime.** An anchor whose crop is irrigated says so, with how we know. It is judged only in irrigated runs (`--water irrigated`), and rain-fed anchors only in rain-fed runs; the other runs print "not judged" and why. An irrigated production zone tells you nothing about rain-fed suitability.
+
+```yaml
+  - id: mendoza_argentina
+    role: production_reference
+    water: irrigated                     # rainfed (default) | irrigated
+    water_source: >-                     # required when irrigated
+      "These [rivers] provide water for ... irrigated lands, composed of vineyards" ...
+```
+
 Anchors outside the current run region produce `n/a (outside region)` — not an alert.
 This is safe: `NaN < 0.70` is `False` in Python.
 

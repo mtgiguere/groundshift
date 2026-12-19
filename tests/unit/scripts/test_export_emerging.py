@@ -236,3 +236,9 @@ def test_result_carries_the_profiles_caveats():
         "cacao", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B", caveats=["x: y"]
     )
     assert data["caveats"] == ["x: y"]
+
+
+def test_result_says_it_is_rainfed_suitability():
+    # Zones are scored rain-fed, the default; an irrigated farm asks a different question.
+    data = _build_result_data("wheat", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B")
+    assert data["water"] == "rain-fed"

@@ -84,3 +84,11 @@ def test_load_anchors_raises_on_invalid_role():
     }
     with pytest.raises(ValueError, match="role"):
         load_anchors_from_profile(profile)
+
+
+def test_load_anchors_reads_the_water_regime():
+    entry = {"id": "m", "name": "M", "role": "production_reference", "bbox": [0, 0, 1, 1]}
+    irrigated = {**entry, "water": "irrigated", "water_source": "a factsheet"}
+    rainfed, watered = load_anchors_from_profile({"calibration_anchors": [entry, irrigated]})
+    assert rainfed.water == "rainfed"
+    assert watered.water == "irrigated"

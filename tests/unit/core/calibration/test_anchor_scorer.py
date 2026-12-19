@@ -125,3 +125,47 @@ def test_score_anchors_no_alert_when_anchor_outside_result_extent():
     anchor = _anchor("origin_center", 100.0, 80.0, 110.0, 85.0)
     results = score_anchors(_make_result(), [anchor])
     assert results[0].alert_triggered is False
+
+
+# --- water regime: an anchor is checked only in runs of its own regime
+
+
+def _irrigated(role="production_reference"):
+    anchor = _anchor(role, 33.0, 3.0, 42.0, 12.0)
+    anchor.water = "irrigated"
+    return anchor
+
+
+def test_an_irrigated_anchor_is_not_judged_by_a_rainfed_run():
+    (score,) = score_anchors(_make_result(score_fill=0.0), [_irrigated()])
+    assert not score.alert_triggered
+    assert score.expected_min is None
+    assert score.not_checked == "irrigated anchor: checked with --water irrigated"
+
+
+def test_an_irrigated_anchor_is_judged_by_an_irrigated_run():
+    (score,) = score_anchors(_make_result(score_fill=0.0), [_irrigated()], water_regime="irrigated")
+    assert score.alert_triggered
+    assert score.not_checked == ""
+
+
+def test_a_rainfed_anchor_is_not_judged_by_an_irrigated_run():
+    anchor = _anchor("origin_center", 33.0, 3.0, 42.0, 12.0)
+    (score,) = score_anchors(_make_result(score_fill=0.0), [anchor], water_regime="irrigated")
+    assert not score.alert_triggered
+    assert score.not_checked == "rain-fed anchor: checked in rain-fed runs"
+
+
+def test_anchors_are_rainfed_unless_they_say_otherwise():
+    assert _anchor("origin_center", 33.0, 3.0, 42.0, 12.0).water == "rainfed"
+
+
+def test_an_unknown_anchor_water_regime_is_refused():
+    with pytest.raises(ValueError, match="water"):
+        CalibrationAnchor(
+            anchor_id="t",
+            name="T",
+            role="origin_center",
+            region=BoundingBox(min_lon=0, min_lat=0, max_lon=1, max_lat=1),
+            water="flooded",
+        )

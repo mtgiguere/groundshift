@@ -49,6 +49,13 @@ not_scored:
     120-day season, so winter-wheat regions with cold winters (Kansas, Anatolia)
     score low. GAEZ v4 models it with daily dormancy and vernalisation rules
     (Model Documentation, Tables A4-3.2 and A4-4.1); planned.
+  heat at grain filling: >-
+    short spells of heat while the grain fills cut yields: GAEZ v4 counts "hot days,
+    here defined as days when daily maximum temperature exceeds 35C, which is
+    indicative of periods when temperature may damage development and yields of
+    cool-loving crops such as wheat" (Model Documentation, 2021). Monthly means cannot
+    show such days, so the Rajasthan heat-stress anchor scores high once water is set
+    aside (0.95 irrigated).
 
 frost_threshold_c: -5.0
 precip_viable_min_mm: 300.0
@@ -67,6 +74,14 @@ calibration_anchors:
     role: production_reference
     bbox: [73.0, 29.0, 77.0, 32.5]
     notes: "One of the world's most productive wheat belts. Critical smallholder and food-security zone for South Asia. Scores should reflect optimal winter wheat growing conditions."
+    water: irrigated
+    water_source: >-
+      Zaveri, E. & Lobell, D.B. (2019) "The role of irrigation in changing wheat
+      yields and heat sensitivity in India", Nature Communications 10:4144 (read
+      directly): Punjab, Uttar Pradesh and Haryana "were already highly irrigated in
+      the 1970s and 1980s (70-80% and 80-90%) and by the late 2000s, had achieved
+      close to full irrigation coverage." Covers the Indian part of the box; the
+      Pakistani part is not separately sourced.
 
   - id: rajasthan_heat_stress
     name: Rajasthan — Northwestern India

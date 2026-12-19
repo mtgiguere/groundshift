@@ -407,6 +407,24 @@ python -m groundshift.cli run --crop coffee --region ethiopia --phase describe \
 
 Every field is required; the dataset, period and citation are printed with every result. The files may be on any grid and in any coordinate system (each needs one). They are averaged onto WorldClim's 10′ grid, so altitude, the CMIP6 projections, the GAEZ comparison and the calibration anchors line up cell for cell. Detail finer than 10′ (about 18 km) is averaged away for now. Cells the data does not cover are left out. After unit conversion the values are checked: Kelvin labelled as °C, minimum and maximum temperature swapped, or negative rainfall stop the run with the reason.
 
+### Rain-fed or irrigated
+
+Runs are rain-fed by default: they score everything the profile has, rainfall included. A farm that irrigates is asking a different question, so it gets its own run:
+
+```bash
+python -m groundshift run --crop wheat --region ethiopia --phase describe --water irrigated
+```
+
+```
+  water:   irrigated (rainfall not scored; water supply not assessed)
+  caveats:
+    - water supply: not scored (irrigated run: rainfall limits are not scored (annual_precipitation_mm); the score assumes irrigation water keeps coming. ...)
+  cells:   6015 scored, 4570 viable (score > 0)
+  score:   min=0.000  mean=0.544  max=1.000
+```
+
+An irrigated run still scores heat and frost, which irrigation does not fix. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
+
 ### Caveats
 
 Every result lists what might not be true about it, under `caveats:`:

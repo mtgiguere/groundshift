@@ -205,3 +205,30 @@ def test_an_unknown_growing_season_method_is_refused(tmp_path):
 def test_a_growing_season_without_season_rainfall_loads(tmp_path):
     text = "\n".join(line for line in _SEASON_YAML.splitlines() if "season_rain_mm" not in line)
     assert load_profile_from_yaml(_season_file(tmp_path, season=text + "\n"))
+
+
+# --- anchors: an irrigated anchor says how we know
+
+
+def _anchor_file(tmp_path, anchor_lines):
+    text = _SEASON_YAML + "threshold_sources:\n  growing_season: Ecocrop\n"
+    text += "calibration_anchors:\n  - id: a\n    name: A\n    role: origin_center\n"
+    text += "    bbox: [0, 0, 1, 1]\n" + anchor_lines
+    path = tmp_path / "test.yaml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_an_irrigated_anchor_with_a_source_loads(tmp_path):
+    lines = "    water: irrigated\n    water_source: Zaveri & Lobell 2019\n"
+    assert load_profile_from_yaml(_anchor_file(tmp_path, lines))
+
+
+def test_an_irrigated_anchor_must_say_how_we_know(tmp_path):
+    with pytest.raises(ValueError, match="water_source"):
+        load_profile_from_yaml(_anchor_file(tmp_path, "    water: irrigated\n"))
+
+
+def test_an_unknown_anchor_water_regime_is_refused_on_load(tmp_path):
+    with pytest.raises(ValueError, match="rainfed, irrigated"):
+        load_profile_from_yaml(_anchor_file(tmp_path, "    water: flooded\n"))
