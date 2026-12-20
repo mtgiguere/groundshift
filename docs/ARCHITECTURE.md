@@ -117,6 +117,8 @@ groundshift/
 │   │   ├── reference/
 │   │   │   ├── gaez_source.py           # ✓ GaezSource — FAO GAEZ v5 suitability index (0–1), FAO's own file names
 │   │   │   └── gaez_comparison.py       # ✓ compare_with_gaez(SuitabilityResult, gaez) → GaezComparisonResult
+│   │   ├── context/
+│   │   │   └── land_tenure.py           # ✓ LandTenureContext — Prindex national tenure insecurity, shown beside prescribe's recommendations, never scored
 │   │   ├── opportunity/
 │   │   │   ├── gain_zone_detector.py    # ✓ GainZoneDetector — low current suitability + positive delta → mask
 │   │   │   ├── loss_zone_detector.py    # ✓ LossZoneDetector — high current suitability + negative delta → mask
@@ -141,9 +143,8 @@ groundshift/
 │   ├── plugins/
 │   │   ├── base.py                      # ✓ GroundshiftPlugin ABC (5-method contract)
 │   │   ├── registry.py                  # ✓ register, get, list_plugins; duplicate guard
-│   │   ├── auto_registry.py             # ✓ build_plugin_registry(plugin_data_dir) — globs for each plugin's data file pattern
-│   │   ├── cooperative_infra.py         # ✓ CooperativeInfraPlugin — stress; OSM proximity → market access (prescribe)
-│   │   └── land_tenure.py               # ✓ LandTenurePlugin — stress; PRINDEX → tenure security score (prescribe)
+│   │   ├── auto_registry.py           # ✓ build_plugin_registry(plugin_data_dir) — no plugin ships today
+│   │   └── layer_io.py                  # ✓ read_layer — a plugin's NetCDF layer, clipped, north first
 │   │
 │   ├── models/
 │   │   ├── bounding_box.py              # ✓ WGS84 bounding box with validation
@@ -174,7 +175,7 @@ groundshift/
 │   │
 │   ├── regions/
 │   │   ├── __init__.py
-│   │   └── resolver.py                  # ✓ resolve_region(id) → BoundingBox; UnknownRegionError
+│   │   └── resolver.py                  # ✓ resolve_region(id) → BoundingBox; region_countries(id) → the countries it is named for
 │   │
 │   └── cli.py                           # ✓ run_describe + run_predict + run_prescribe; groundshift run --phase describe|predict|prescribe
 │
@@ -198,7 +199,7 @@ groundshift/
 │   │   │   ├── test_aggregator.py       # ✓ three-tier logic, probability/expected value, property tests
 │   │   │   └── test_scorer.py           # ✓
 │   │   ├── models/                      # ✓ all models covered
-│   │   ├── plugins/                     # ✓ test_plugin_base, test_registry, test_cooperative_infra_plugin, test_land_tenure_plugin, test_auto_registry, test_profile_plugin_compatibility
+│   │   ├── plugins/                     # ✓ test_plugin_base, test_registry, test_auto_registry, test_layer_io
 │   │   ├── regions/                     # ✓ test_resolver.py
 │   │   ├── api/                         # ✓ test_crops, test_regions, test_emerging, test_runs, test_packages, test_transitions, test_plugins
 │   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_landsat, test_mutation_audit
@@ -236,8 +237,7 @@ groundshift/
 │       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
 │       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled monthly projections (free, ~1.6 GB for defaults)
 │       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
-│       ├── download_cooperative_infra.py # ✓ queries OSM Overpass API, writes cooperative_infra_access.nc
-│       └── download_land_tenure.py      # ✓ normalises PRINDEX scores, writes land_tenure_security.nc
+│       └── download_land_tenure.py      # ✓ Prindex round two microdata → weighted national tenure insecurity → data/context/prindex_2024_national.json
 │
 ├── infrastructure/
 │   └── aws/                             # Lambda, S3, RDS terraform/CDK
@@ -301,12 +301,12 @@ Each analysis run executes one or more phases in sequence. Phases share a common
 - `LossZoneDetector` is the mirror counterpart — cells currently above the suitability threshold but declining significantly. Same per-scenario+horizon boolean mask and same confidence tier logic, with signs flipped: Landsat must show negative slope, Sentinel-2 must show positive divergence.
 - `TransitionRecommender` takes the current crop profile and a list of candidate profiles and ranks them by Jaccard overlap of their viable climate ranges, averaged across all shared variables. Score of 1.0 means identical envelope; 0.0 means no overlap. This answers: *given that this region suits crop X, which alternatives have the most similar requirements?*
 - All three are wired into `run_prescribe`; the CLI prints opportunity zone counts, loss zone counts, and transition suggestions per scenario+horizon.
-- `CooperativeInfraPlugin` and `LandTenurePlugin` are prescribe-phase plugins: context beside recommendations, never multiplied into a score. No phase runs them yet.
+- Prescribe ends with **context, not scored**: for each country the region is named for (`region_countries`), the share of adults who think it likely they could lose their home or land against their will (Prindex round two, 2023–2024; `core/context/land_tenure.py`). The national share is the PRINDEX_WT-weighted share of adults 18+ answering likely or very likely about at least one property, don't know counted among all adults; computed that way the microdata give Prindex's published 23% (108 countries) and Madagascar 19%. National, all property, not farmland only; CC BY-NC 4.0.
 
 **Inputs:**
 - Phase 1 and Phase 2 outputs (DescribeResult + PredictResult)
 - All active plugin modifier surfaces (planned)
-- Cooperative/mill infrastructure locations (where available, planned)
+- Cooperative/mill infrastructure locations (planned; needs a facility list whose coverage is known — OpenStreetMap's was not)
 - OSM road network and port proximity (planned)
 - SPAM smallholder farm density (planned)
 
@@ -407,7 +407,7 @@ CREATE TABLE emerging_regions (
     aggregate_confidence NUMERIC(5,4) NOT NULL,
     trend_years          INTEGER,
     signals_agreeing     JSONB NOT NULL,         -- {cmip6: true, sentinel2: true, landsat: true, plugins: [...]}
-    infrastructure_score NUMERIC(5,4),           -- from cooperative_infra plugin if active
+    infrastructure_score NUMERIC(5,4),           -- planned; no infrastructure source yet
     geom                 GEOMETRY(POLYGON, 4326) NOT NULL,
     exported_geojson     TEXT                    -- S3 path of the dated GeoJSON export
 );
@@ -907,7 +907,7 @@ See [PLUGIN.md](PLUGIN.md) for the full plugin development guide.
 
 An audit in December 2026 found that no plugin had been run on real data, and that the engine did not keep the contract plugins declared: every registered plugin ran in describe and in predict, whatever `phase_applicability` said; the CMIP6-backed plugins fell back to SSP2-4.5 and 2040 when a run named no scenario; outputs never said which plugins had changed a score; and the limits the plugins used were uncited. Now:
 
-- **Phases.** `Scorer.run(..., phase=)` takes `describe` or `predict` and runs only the plugins that name that phase. Prescribe plugins never change a score. `PluginMetadata` refuses an empty or unknown phase.
+- **Phases.** `Scorer.run(..., phase=)` takes `describe` or `predict` and runs only the plugins that name that phase. `PluginMetadata` refuses an empty or unknown phase, and refuses prescribe: plugins change scores, and what prescribe shows beside its recommendations is context (`core/context`), cited and never multiplied into a score.
 - **The run's own period.** A plugin receives the run's `TimeRange`; in predict it carries the projection's scenario and horizon, and a plugin uses those or raises. No plugin has a default scenario or year.
 - **Named data.** `LayerData.provenance` is required. The scorer puts one line per plugin that ran into `SuitabilityResult.plugins`, and the CLI prints them as `plugins:` with every describe and predict result (`plugins: none` when none ran).
 - **Cited limits.** Plugin thresholds need sources, like envelope thresholds.
@@ -918,10 +918,7 @@ Six plugins were retired in that audit: frost risk, drought stress, heat stress,
 
 ### Remaining plugins
 
-| Plugin | Phase | Data file | Notes |
-|---|---|---|---|
-| `CooperativeInfraPlugin` | prescribe | `cooperative_infra_access.nc` | Distance to OpenStreetMap facilities, exponential decay over 50 km; not yet run on real data |
-| `LandTenurePlugin` | prescribe | `land_tenure_security.nc` | Not yet run on real data |
+None. The cooperative access plugin was retired too: its OpenStreetMap query mostly matched tags with no mapped points (amenity=coffee_mill: none worldwide), and what it did match was city roasters and cooperative offices of any kind. Land tenure became prescribe context (above).
 
 ### Auto-Registration
 
@@ -931,8 +928,7 @@ Plugins register themselves automatically. `build_plugin_registry(plugin_data_di
 from groundshift.plugins.auto_registry import build_plugin_registry
 
 registry = build_plugin_registry(Path("data/plugin_data"))
-# → CooperativeInfraPlugin if cooperative_infra_access*.nc exists
-# → LandTenurePlugin       if land_tenure_security*.nc exists
+# → empty today; a new plugin adds its file pattern here
 ```
 
 All CLI phase runners and `create_app()` call `build_plugin_registry(_PLUGIN_DATA_DIR)` automatically — no configuration change is needed to activate a plugin once its data files land in `data/plugin_data/`.
@@ -1124,7 +1120,7 @@ GROUNDSHIFT_API_PORT=8000
 |---|---|---|
 | Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --baseline --imagery --gaez`. | ✓ Functional |
 | Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections provisional until crop profiles move to growing-season variables. | ✓ Functional |
-| Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Infrastructure and tenure context delivered via `CooperativeInfraPlugin` and `LandTenurePlugin`. | ✓ Functional |
+| Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Land tenure context (Prindex, national, not scored) follows the suggestions; infrastructure context awaits a facility list whose coverage is known. | ✓ Functional |
 | API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |
-| Plugins | Contract enforced (phases, the run's own period and scenario, data named with every score). Frost, drought, heat, phenology, coffee leaf rust and groundwater retired December 2026 for want of daily data and cited limits. CooperativeInfraPlugin and LandTenurePlugin are prescribe-phase context, not yet run on real data. | Contract ✓; no score-changing plugin |
+\1 Cooperative access retired; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
 | Additional crops | Wine grape, olive, wheat profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

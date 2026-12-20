@@ -53,3 +53,10 @@ def test_a_plugin_names_known_phases_only(phases):
     # list would silently keep it out of every phase, or let it into the wrong one.
     with pytest.raises(ValueError, match="phase_applicability"):
         _make_meta(phase_applicability=phases)
+
+
+def test_prescribe_is_not_a_plugin_phase():
+    # Plugins change scores. What prescribe shows beside its recommendations is
+    # context (groundshift/core/context), cited and never multiplied into a score.
+    with pytest.raises(ValueError, match="core/context"):
+        _make_meta(phase_applicability=["prescribe"])

@@ -193,13 +193,6 @@ class TestPhases:
         result = Scorer(registry).run(_da(0.8), REGION, TIME_RANGE, CROP_PROFILE, phase="predict")
         assert float(result.score.mean()) == pytest.approx(0.0)
 
-    def test_a_prescribe_plugin_never_touches_a_score(self, make_plugin):
-        registry = PluginRegistry()
-        registry.register(make_plugin("context", factor=0.0, phases=("prescribe",)))
-        for phase in ("describe", "predict"):
-            result = Scorer(registry).run(_da(0.8), REGION, TIME_RANGE, CROP_PROFILE, phase=phase)
-            assert float(result.score.mean()) == pytest.approx(0.8)
-
     @pytest.mark.parametrize("phase", ["prescribe", "forecast", ""])
     def test_only_describe_and_predict_produce_scores(self, phase):
         with pytest.raises(ValueError, match="describe or predict"):

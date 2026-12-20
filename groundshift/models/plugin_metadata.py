@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 _VALID_TIERS = {"existential", "stress", "custom"}
-# describe and predict plugins change scores; prescribe plugins add context
-# beside recommendations and never touch a score.
-PHASES = ("describe", "predict", "prescribe")
+# Plugins change scores, so they run in the phases that make them. What
+# prescribe shows beside its recommendations is context (core/context), cited
+# and never multiplied into a score.
+PHASES = ("describe", "predict")
 
 
 @dataclass
@@ -28,7 +29,12 @@ class PluginMetadata:
             )
         unknown = [p for p in self.phase_applicability if p not in PHASES]
         if not self.phase_applicability or unknown:
+            hint = (
+                " (prescribe context is not a plugin: see groundshift/core/context)"
+                if "prescribe" in unknown
+                else ""
+            )
             raise ValueError(
                 f"Plugin '{self.plugin_id}': phase_applicability must name one or more of "
-                f"{', '.join(PHASES)}; got {self.phase_applicability}"
+                f"{', '.join(PHASES)}; got {self.phase_applicability}{hint}"
             )

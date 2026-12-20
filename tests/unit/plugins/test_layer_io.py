@@ -1,8 +1,7 @@
 """read_layer: a plugin's NetCDF layer, clipped to the region, north first.
 
-The ingest scripts write latitude south to north (download_land_tenure.py,
-download_cooperative_infra.py: np.arange from the south); slicing such a file
-north to south once returned no rows at all.
+Plugin ingest scripts wrote latitude south to north (np.arange from the
+south); slicing such a file north to south once returned no rows at all.
 """
 
 import numpy as np
@@ -24,7 +23,7 @@ def _write(path, lats, lons):
 
 @pytest.mark.parametrize("order", ["south to north", "north to south"])
 def test_either_latitude_order_gives_the_region_north_first(tmp_path, order):
-    lats = np.arange(-89.5, 90.0, 1.0)  # 1° cell centres, as download_land_tenure.py
+    lats = np.arange(-89.5, 90.0, 1.0)  # 1° cell centres, south to north
     if order == "north to south":
         lats = lats[::-1]
     _write(tmp_path / "layer.nc", lats, np.arange(-179.5, 180.0, 1.0))

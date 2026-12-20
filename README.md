@@ -126,6 +126,9 @@ python scripts/ingest/download_gaez.py
 # Where crops are grown (Monfreda et al. 2008), so calibration anchors are judged on the crop's own cells
 # (~240MB download, ~60MB kept for the shipped crops); research, study or teaching use; never re-released
 python scripts/ingest/download_monfreda.py
+
+# Land tenure context for Prescribe (Prindex 2023-2024 survey, ~6MB) — free, CC BY-NC 4.0 (non-commercial)
+python scripts/ingest/download_land_tenure.py
 ```
 
 ### Run your first analysis
@@ -241,6 +244,18 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   [ssp585 / 2021-2040]    55 cells  confidence=low
 #   [ssp585 / 2041-2060]   241 cells  confidence=low
 #   [ssp585 / 2081-2100]   465 cells  confidence=low
+#
+#   transition suggestions (crops with most similar climate envelopes):
+#     1. Tea                   overlap=0.87
+#     2. Cacao                 overlap=0.59
+#     3. Olive                 overlap=0.39
+#     4. Maize                 overlap=0.28
+#     5. Wheat                 overlap=0.22
+#     6. Wine Grape            overlap=0.12
+#
+#   context (not scored):
+#     land tenure: adults who think it likely they could lose the right to use their home or other property against their will in the next five years (Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)
+#       Ethiopia: 21% (914 adults surveyed)
 ```
 
 ### Run tests
@@ -277,7 +292,7 @@ Groundshift is designed for extensibility. Evidence layers beyond the core clima
 
 No plugin changes a score today. The frost, drought, heat, phenology, coffee leaf rust and groundwater plugins were retired in December 2026: they scored the envelope's own variables a second time, used annual means for what happens on single nights and days, or rested on uncited limits. [PLUGIN.md](docs/PLUGIN.md#retired-plugins) says what a sound version of each needs; frost and heat need daily weather, as the winter wheat fix does.
 
-Two prescribe-phase plugins remain, `cooperative_infra` (OpenStreetMap facilities) and `land_tenure`. Prescribe plugins never change a score, and no phase runs them yet.
+The cooperative access plugin was retired too: its OpenStreetMap query mostly matched tags with no mapped points. Land tenure is no longer a plugin. Prescribe shows it as context beside its recommendations, never multiplied into a score: for each country the region is named for, the share of adults who think it likely they could lose their home or land against their will, from Prindex's 2023–2024 survey (`python scripts/ingest/download_land_tenure.py`).
 
 A plugin activates when its data files exist in `data/plugin_data/`, runs only in the phases it names, and is listed with its data (`plugins:`) beside every score it changes; runs without one say `plugins: none`.
 
@@ -331,8 +346,7 @@ Every output names the climate data that produced it: the `baseline:` line (Desc
 | Climate normals (1970–2000) and historical monthly weather (1960–2021) | WorldClim v2.1 (historical from CRU-TS 4.06) | CC BY 4.0 | ✓ Integrated |
 | Recent observed climate (2015–present) | ERA5 (Copernicus/ECMWF) | Copernicus licence | ✓ Integrated |
 | Climate projections (Predict, Prescribe) | WorldClim 2.1 CMIP6 downscaled (Fick & Hijmans 2017; CMIP6 modelling groups) | CC BY 4.0 | ✓ Integrated |
-| Infrastructure locations (prescribe plugin; not yet run) | OpenStreetMap (Overpass API) | ODbL | Script only |
-| Perceived land tenure insecurity (prescribe plugin; not yet run) | Prindex | CC BY-NC 4.0 | Script only |
+| Perceived land tenure insecurity, national (Prescribe context) | Prindex round two, 2023–2024 | CC BY-NC 4.0 (non-commercial) | ✓ Integrated |
 | Crop suitability reference (benchmark only) | FAO GAEZ v5 (FAO & IIASA) | CC BY 4.0 | ✓ Integrated |
 | Where crops are grown (calibration anchors) | Monfreda, Ramankutty & Foley 2008 (EarthStat), via UC Davis | Research, study or teaching; no re-release without permission | ✓ Integrated |
 | Satellite imagery | Sentinel-2 (AWS Earth Search) | CC BY 4.0 | ✓ Integrated |
@@ -361,7 +375,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). No plugin changes a score: six climate plugins were retired in December 2026 (docs/PLUGIN.md says why), and the two prescribe-phase plugins (cooperative infrastructure, land tenure) are not yet run by any phase. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -419,7 +433,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | KMZ export script (`scripts/export_kmz.py` — CivTAK polygon overlay, stdlib only) | ✓ Complete |
 | Plugin contract enforced: phases, the run's own period and scenario, data named with every score (`plugins:`) | ✓ Complete |
 | Frost, drought, heat, phenology, coffee leaf rust and groundwater plugins | Retired December 2026 (docs/PLUGIN.md) |
-| CooperativeInfraPlugin, LandTenurePlugin (prescribe-phase context; no phase runs them yet) | Not run on real data |
+| Cooperative access plugin | Retired December 2026 (docs/PLUGIN.md) |
+| Land tenure context in Prescribe (Prindex national shares; reproduces Prindex's published 23% and Madagascar 19%) | ✓ Complete |
 | Plugin auto-registry (`build_plugin_registry` — data-presence-based wiring, zero config) | ✓ Complete |
 | Mutation audit script (`scripts/mutation_audit.py` — operator-flip survivor reporting) | ✓ Complete |
 | REST API — GET /api/v1/plugins (availability status for all known plugins) | ✓ Complete |

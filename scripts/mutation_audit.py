@@ -46,12 +46,6 @@ _TARGETS: dict[Path, Path] = {
         "tests/unit/models/test_suitability_modifier.py"
     ),
     Path("groundshift/models/bounding_box.py"): Path("tests/unit/models/test_bounding_box.py"),
-    Path("groundshift/plugins/cooperative_infra.py"): Path(
-        "tests/unit/plugins/test_cooperative_infra_plugin.py"
-    ),
-    Path("groundshift/plugins/land_tenure.py"): Path(
-        "tests/unit/plugins/test_land_tenure_plugin.py"
-    ),
 }
 
 # Operator substitutions: (find, replace).

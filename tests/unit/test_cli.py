@@ -1273,6 +1273,57 @@ class TestOutputsNameTheirPlugins:
         assert "  plugins: none\n" in capsys.readouterr().out
 
 
+class TestPrescribeContext:
+    """Land tenure is shown beside prescribe's recommendations, cited, never scored."""
+
+    @staticmethod
+    def _run(capsys, context_dir, region="ethiopia"):
+        with patch("groundshift.cli._CONTEXT_DIR", context_dir):
+            with patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ):
+                with patch(
+                    "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+                ):
+                    with patch(
+                        "groundshift.cli.PrescribePhaseRunner.run",
+                        return_value=_fake_prescribe_result(),
+                    ):
+                        run_prescribe(
+                            build_arg_parser().parse_args(
+                                ["run", "--crop", "coffee", "--region", region]
+                                + ["--phase", "prescribe"]
+                            )
+                        )
+        return capsys.readouterr().out
+
+    def test_the_region_countries_land_tenure_follows_the_suggestions(self, capsys, tmp_path):
+        import json
+
+        (tmp_path / "prindex_2024_national.json").write_text(
+            json.dumps(
+                {
+                    "source": "Prindex round two (2023-2024)",
+                    "license": "CC BY-NC 4.0",
+                    "countries": {"ETH": {"insecure": 0.208, "adults": 914}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        out = self._run(capsys, tmp_path)
+        context = out.index("  context (not scored):\n    land tenure: adults who think it likely")
+        assert "(Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)\n" in out
+        assert "\n      Ethiopia: 21% (914 adults surveyed)\n" in out
+        assert context > out.index("transition suggestions")
+
+    def test_without_the_data_it_says_how_to_get_it(self, capsys, tmp_path):
+        out = self._run(capsys, tmp_path)
+        assert (
+            "  context (not scored):\n"
+            "    land tenure: no data (run python scripts/ingest/download_land_tenure.py)\n"
+        ) in out
+
+
 class TestAnchorCells:
     """Anchors are judged where the crop is grown when the crop map is on disk."""
 

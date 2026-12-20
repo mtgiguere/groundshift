@@ -9,7 +9,8 @@ from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.registry import PluginRegistry
 
-# Prescribe plugins add context beside recommendations; they never change a score.
+# Prescribe compares these scores and adds context (core/context) beside its
+# recommendations; it produces no scores of its own.
 _SCORING_PHASES = ("describe", "predict")
 
 

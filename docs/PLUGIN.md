@@ -9,11 +9,11 @@ For system architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What a Plugin Does
 
-Groundshift's core pipeline computes crop suitability from climate projections and satellite imagery. A plugin adds an additional evidence layer — pest and disease risk, frost events, groundwater stress, land tenure context, or anything else that affects whether a location is a real opportunity or a real threat for a given crop.
+Groundshift's core pipeline computes crop suitability from climate projections and satellite imagery. A plugin adds an additional evidence layer — pest and disease risk, frost events, groundwater stress, or anything else that changes how suitable a location is for a given crop.
 
-Plugins do not replace the core calculation. Describe and predict plugins submit **signed modifiers** — adjustments with confidence weights — that the core aggregator combines with the base score. Prescribe plugins add context beside recommendations and never change a score. This keeps the core stable and the plugin simple.
+Plugins do not replace the core calculation. They submit **signed modifiers** — adjustments with confidence weights — that the core aggregator combines with the base score, in the describe and predict phases. What Prescribe shows beside its recommendations, such as land tenure, is not a plugin: it is context (`groundshift/core/context`), cited and never multiplied into a score. This keeps the core stable and the plugin simple.
 
-No plugin ships that changes a score today. Six did until December 2026; they were retired because they counted the envelope's own variables twice, used annual means for what happens on single days, or rested on numbers no one had cited (see [Retired plugins](#retired-plugins), which also says what a sound version of each would need).
+No plugin ships today. Seven did until December 2026; they were retired because they counted the envelope's own variables twice, used annual means for what happens on single days, rested on numbers no one had cited, or matched almost nothing in their data (see [Retired plugins](#retired-plugins), which also says what a sound version of each would need).
 
 A plugin author's job is:
 1. Know something the core doesn't (pest spread risk, aquifer depletion, frost frequency)
@@ -140,7 +140,7 @@ class GroundshiftPlugin(ABC):
 
 These are the same rules the climate envelope keeps (ARCHITECTURE.md, "Provenance").
 
-1. **Run only in the phases you name.** Describe and predict plugins change scores. Prescribe plugins give context beside a recommendation and never change a score.
+1. **Run only in the phases you name**, describe and/or predict. Context for Prescribe's recommendations is not a plugin (see `groundshift/core/context`).
 2. **Use the run's own period and scenario, or refuse.** See `fetch_data` above.
 3. **Name your data.** `LayerData.provenance` is printed with every result your plugin changes.
 4. **Cite every threshold.** A number that decides a score, whether it is a profile key your plugin reads or a constant in your code, needs a source in the code and in this document's plugin index, as envelope thresholds do. If no source exists, say so with the number rather than leave it bare.
@@ -165,10 +165,10 @@ class PluginMetadata:
                                 # Use ["*"] to indicate all crops
     data_sources: list[str]     # Names of external data sources used
     requires_network: bool      # True if fetch_data calls external APIs
-    phase_applicability: list[str]  # one or more of "describe", "predict", "prescribe"
+    phase_applicability: list[str]  # one or both of "describe", "predict"
                                     # The scorer runs a plugin only in the phases it
-                                    # names; anything else is refused when the metadata
-                                    # is built. Prescribe plugins never change a score.
+                                    # names; anything else, prescribe included, is
+                                    # refused when the metadata is built.
     threat_tier: str            # "existential" | "stress" | "custom"
                                 # existential: hard ceiling — if P(stressor) * (1 - factor) > 0
                                 #   reduces score to 0 regardless of climate envelope
@@ -573,10 +573,9 @@ The registration logic lives in `groundshift/plugins/auto_registry.py`:
 ```python
 def build_plugin_registry(plugin_data_dir: Path) -> PluginRegistry:
     registry = PluginRegistry()
-    if any(plugin_data_dir.glob("cooperative_infra_access*.nc")):
-        registry.register(CooperativeInfraPlugin(plugin_data_dir))
-    if any(plugin_data_dir.glob("land_tenure_security*.nc")):
-        registry.register(LandTenurePlugin(plugin_data_dir))
+    # No plugin ships today. A new one adds a check like:
+    # if any(plugin_data_dir.glob("frost_nights_*.nc")):
+    #     registry.register(FrostNightsPlugin(plugin_data_dir))
     return registry
 ```
 
@@ -649,7 +648,7 @@ If you are building one of these, comment on the relevant issue before starting 
 
 ## Retired plugins
 
-Retired in December 2026, after an audit found that none had been run on real data and that the engine applied them in every phase, whatever they declared. Their code, data scripts and the profile keys only they read (`frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`, none of them cited) are gone; old data files left in `data/plugin_data/` register nothing.
+Retired in December 2026 (cooperative access a little after the six), after an audit found that none had been run on real data and that the engine applied them in every phase, whatever they declared. Their code, data scripts and the profile keys only they read (`frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`, none of them cited) are gone; old data files left in `data/plugin_data/` register nothing.
 
 | Plugin | What it did | Why it was retired | What a sound version needs |
 |---|---|---|---|
@@ -659,8 +658,11 @@ Retired in December 2026, after an audit found that none had been run on real da
 | `phenology` | Growing degree days as annual mean temperature × 365, against the envelope's temperature limits × 365 | The envelope's temperature, rescaled | Heat units over the crop's own cycle, as GAEZ computes them (the winter wheat season already does this) |
 | `pest_disease` | A coffee leaf rust index peaking at 18–22 °C and 2000 mm of rain, existential tier | The index was uncited, and as a ceiling it gave arabica's best climates (20 °C, 2000 mm) a score of 0 | A published infection model on daily or hourly weather, combined as its source supports |
 | `groundwater` | GRACE-FO water storage anomaly (2018–2023) against an uncited 50 cm, for every crop | Applied to rain-fed crops, and to future periods it did not observe (it declared describe only, but the engine ignored that) | A water-supply check for irrigated runs, with a cited depletion limit |
+| `cooperative_infra` | Distance to OpenStreetMap coffee facilities, decaying over an uncited 50 km, for every crop; declared prescribe-only | Of its tags, `amenity=coffee_mill` has no objects worldwide and `industrial=coffee` no points (OSM taginfo, 20 December 2026); the rest were 282 coffee roasters, mostly in cities, and 1,576 cooperative offices of any kind. A missing point on the map says little about a missing mill | A facility list whose coverage is known (for example a national registry of washing stations or cooperatives), per crop, shown as context, not scored |
 
 Frost and heat need the same thing the winter wheat fix needs: daily weather on an open, https-served dataset. They can come back on that.
+
+Land tenure, the eighth plugin, is now Prescribe context (`groundshift/core/context/land_tenure.py`), not a plugin. Its old script called an API Prindex does not document, for a 0–100 score Prindex does not publish. It now computes each country's share of insecure adults from Prindex's survey data, the way Prindex does (`scripts/ingest/download_land_tenure.py`; the method reproduces Prindex's published 23% and Madagascar 19%).
 
 ---
 

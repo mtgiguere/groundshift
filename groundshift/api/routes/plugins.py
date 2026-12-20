@@ -4,13 +4,8 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from groundshift.plugins.cooperative_infra import CooperativeInfraPlugin
-from groundshift.plugins.land_tenure import LandTenurePlugin
-
-_KNOWN_PLUGINS = [
-    (CooperativeInfraPlugin, "cooperative_infra_access*.nc"),
-    (LandTenurePlugin, "land_tenure_security*.nc"),
-]
+# (plugin class, data file pattern). Empty: no plugin ships today (docs/PLUGIN.md).
+_KNOWN_PLUGINS: list[tuple[type, str]] = []
 
 
 class PluginSummary(BaseModel):

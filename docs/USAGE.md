@@ -207,9 +207,12 @@ python scripts/ingest/download_gaez.py
 
 # Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
 python scripts/ingest/download_monfreda.py
+
+# Land tenure context for Prescribe (Prindex 2023-2024 survey) — free, CC BY-NC 4.0: non-commercial use only
+python scripts/ingest/download_land_tenure.py
 ```
 
-No plugin changes a score today: the frost, drought, heat, phenology, coffee leaf rust and groundwater plugins were retired in December 2026 (docs/PLUGIN.md, "Retired plugins", says why and what a sound version needs). Every run says so with `plugins: none`; when a plugin does run, that line names it and its data.
+No plugin changes a score today: the frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access plugins were retired in December 2026 (docs/PLUGIN.md, "Retired plugins", says why and what a sound version needs). Every run says so with `plugins: none`; when a plugin does run, that line names it and its data.
 
 ---
 
@@ -386,6 +389,16 @@ transition suggestions (crops with most similar climate envelopes):
 ```
 
 Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
+
+**Context (not scored):**
+
+```
+context (not scored):
+  land tenure: adults who think it likely they could lose the right to use their home or other property against their will in the next five years (Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)
+    Ethiopia: 21% (914 adults surveyed)
+```
+
+Whether a farmer can act on a recommendation depends on more than climate. Prescribe ends with context for the countries the region is named for (Central America lists its seven countries; Belize was not surveyed). Land tenure is the share of adults who think it likely they could lose the right to use their home or other property against their will in the next five years, from Prindex's 2023–2024 survey (914 adults in Ethiopia, 953 in Colombia, 945 to 979 in each Central American country), so a figure can be a few points off either way. It is national and covers all property, not farmland only, so treat it as a reason to ask about tenure locally, not as a measure of any one place. It is never multiplied into a score. Without the data (`python scripts/ingest/download_land_tenure.py`) the line says so. Prindex data is CC BY-NC 4.0: non-commercial use only.
 
 ---
 
@@ -586,15 +599,12 @@ curl http://localhost:8000/api/v1/plugins
 
 # Response shows each plugin's status:
 # {
-#   "plugins": [
-#     {"plugin_id": "cooperative_infra", "status": "unavailable", ...},
-#     {"plugin_id": "land_tenure", "status": "unavailable", ...}
-#   ],
-#   "total": 2
+#   "plugins": [],
+#   "total": 0
 # }
 ```
 
-`unavailable` means the plugin's NetCDF data file is missing from `data/plugin_data/`. Both plugins listed are prescribe-phase context: they never change a score, and no phase runs them yet. The CLI's `plugins:` line, printed with every describe and predict result, is the record of what changed a score.
+No plugin ships today, so the list is empty. Once one does, `unavailable` means its data file is missing from `data/plugin_data/`. The CLI's `plugins:` line, printed with every describe, predict and prescribe result, is the record of what changed a score.
 
 ---
 

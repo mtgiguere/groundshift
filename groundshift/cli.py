@@ -13,6 +13,7 @@ from groundshift.core.calibration.crop_area import (
     CropAreaDataNotFoundError,
     MonfredaSource,
 )
+from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureContext
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
@@ -49,7 +50,7 @@ from groundshift.models.gaez_comparison_result import GaezComparisonResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.auto_registry import build_plugin_registry
-from groundshift.regions.resolver import UnknownRegionError, resolve_region
+from groundshift.regions.resolver import UnknownRegionError, region_countries, resolve_region
 
 _PROFILES_DIR = Path(__file__).parents[1] / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
@@ -58,6 +59,7 @@ _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
+_CONTEXT_DIR = Path(__file__).parents[1] / "data" / "context"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 _MONFREDA_DIR = Path(__file__).parents[1] / "data" / "monfreda"
 
@@ -566,6 +568,22 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print("  transition suggestions (crops with most similar climate envelopes):")
     for i, s in enumerate(transition.suggestions, 1):
         print(f"    {i}. {s.crop_name:<20}  overlap={s.overlap_score:.2f}")
+
+    _print_context(args.region)
+
+
+def _print_context(region_id: str) -> None:
+    # Beside the recommendations, never multiplied into a score (core/context).
+    print()
+    print("  context (not scored):")
+    try:
+        block = LandTenureContext(_CONTEXT_DIR).block(region_countries(region_id))
+    except FileNotFoundError:
+        print(f"    land tenure: no data (run {INGEST_COMMAND})")
+        return
+    print(f"    {block.heading}")
+    for line in block.lines:
+        print(f"      {line}")
 
 
 def _replace_what_the_console_cannot_show() -> None:

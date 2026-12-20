@@ -55,6 +55,8 @@ outputs/
 *.mbtiles
 # Except the small, openly licensed CRU TS test fixture (tests/fixtures/cruts/NOTICE.md)
 !tests/fixtures/cruts/*.nc
+# Prindex microdata and the national shares made from it (CC BY-NC 4.0; not redistributed)
+data/context/
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store

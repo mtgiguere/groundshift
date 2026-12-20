@@ -1,3 +1,5 @@
+from typing import NamedTuple
+
 from groundshift.models.bounding_box import BoundingBox
 
 
@@ -14,6 +16,39 @@ _REGISTRY: dict[str, BoundingBox] = {
     "colombia": BoundingBox(min_lon=-79.0, min_lat=-4.0, max_lon=-67.0, max_lat=13.0),
     "central_america": BoundingBox(min_lon=-92.0, min_lat=7.0, max_lon=-77.0, max_lat=18.0),
 }
+
+
+class Country(NamedTuple):
+    iso3: str  # ISO 3166-1 alpha-3, as survey data such as Prindex keys countries
+    name: str
+
+
+# The countries each region is named for. The boxes reach into neighbours
+# (Ethiopia's into Kenya and Sudan, Central America's into southern Mexico);
+# national context, such as land tenure, is given for these countries only.
+_COUNTRIES: dict[str, list[Country]] = {
+    "ethiopia": [Country("ETH", "Ethiopia")],
+    "colombia": [Country("COL", "Colombia")],
+    "central_america": [
+        Country("BLZ", "Belize"),
+        Country("GTM", "Guatemala"),
+        Country("HND", "Honduras"),
+        Country("SLV", "El Salvador"),
+        Country("NIC", "Nicaragua"),
+        Country("CRI", "Costa Rica"),
+        Country("PAN", "Panama"),
+    ],
+}
+
+
+def region_countries(region_id: str) -> list[Country]:
+    """Return the countries a named region is for.
+
+    Raises UnknownRegionError if the id is not in the registry.
+    """
+    if region_id not in _REGISTRY:
+        raise UnknownRegionError(region_id)
+    return list(_COUNTRIES[region_id])
 
 
 def resolve_region(region_id: str) -> BoundingBox:
