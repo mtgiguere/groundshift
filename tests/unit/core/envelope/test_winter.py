@@ -1,13 +1,14 @@
 """GAEZ v4's test for hibernating (winter) crops, on monthly climate.
 
 FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en:
-dormancy is the winter run of days below 5 °C, at most 200 days (Ch. 4,
-Appendix 4-3); on those days the mean temperature must stay above a minimum
-"between -8°C and -11°C depending on severity of continentality" (Table A4-3.2
-note); vernalization days accumulate over dormancy plus 60 days (Appendix 4-4,
-Table A4-4.1); post-dormancy heat units must fall in the LUT's range
-(Appendix 4-1, Table A4-1.3). Monthly means become pseudo-daily values, as
-earlier GAEZ versions did (Fischer et al. 2002, IIASA RR-02-002).
+dormancy is the days below 5 °C, at most 200 (Ch. 4, Appendix 4-3); on those
+days the mean temperature must stay above a minimum "between -8°C and -11°C
+depending on severity of continentality" (Table A4-3.2 note), lowered under
+snow (Fischer et al. 2002, IIASA RR-02-002, Eq. 3.6); vernalization days
+accumulate over dormancy plus 60 days (Appendix 4-4, Table A4-4.1);
+post-dormancy heat units must fall in the LUT's range (Appendix 4-1, Table
+A4-1.3). Monthly means become pseudo-daily values, the seasonal curve GAEZ
+reads its temperature profile from (Fischer et al. 2002; GAEZ v4 Appendix 4-3).
 """
 
 import numpy as np
@@ -19,6 +20,8 @@ from groundshift.core.envelope.winter import (
     WinterSeason,
     cold_kill_c,
     pseudo_daily,
+    snow_balance,
+    snow_kill_c,
     wang_engel,
 )
 
@@ -49,18 +52,22 @@ _TROPICS = [25] * 12
 _SIBERIA = [-25, -22, -12, -2, 7, 14, 17, 14, 6, -4, -16, -23]
 
 
-def _climate(tavg, y=40.0):
+def _climate(tavg, y=40.0, prec=50.0, spread=5.0):
     tavg = np.asarray(tavg, dtype="float64")
     grid = lambda v: xr.DataArray(  # noqa: E731
         v.reshape(12, 1, 1),
         dims=("month", "y", "x"),
         coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
     )
-    return MonthlyClimate(tmin=grid(tavg - 5), tmax=grid(tavg + 5), prec=grid(np.full(12, 50.0)))
+    return MonthlyClimate(
+        tmin=grid(tavg - spread),
+        tmax=grid(tavg + spread),
+        prec=grid(np.full(12, float(prec))),
+    )
 
 
-def _score(tavg, block=WINTER_WHEAT):
-    return float(WinterSeason.from_profile(block).score(_climate(tavg)).squeeze())
+def _score(tavg, block=WINTER_WHEAT, **kwargs):
+    return float(WinterSeason.from_profile(block).score(_climate(tavg, **kwargs)).squeeze())
 
 
 # Any amount of post-winter warmth passes, so a test can isolate the other rules.
@@ -124,10 +131,19 @@ class TestWinterSeason:
         assert _score(_KANSAS, {**WINTER_WHEAT, "dormancy_max_days": 110}) > 0.99
         assert _score(_KANSAS, {**WINTER_WHEAT, "dormancy_max_days": 60}) == 0.0
 
-    def test_two_separate_winters_are_not_one_dormancy(self):
-        # A February thaw to 8 °C splits the winter in two.
-        assert _score([2, 8, 2, 10, 20, 25, 27, 26, 20, 14, 6, 1], _ANY_HEAT) == 0.0
-        assert _score([2, 2, 2, 10, 20, 25, 27, 26, 20, 14, 6, 1], _ANY_HEAT) > 0.99
+    def test_a_thaw_does_not_end_the_winter(self):
+        # GAEZ counts days below 5 °C (LGPt5 is "the number of days"); real winters
+        # come in spells, so a February thaw to 8 °C does not end dormancy.
+        assert _score([2, 8, 2, 10, 20, 25, 27, 26, 20, 14, 6, 1], _ANY_HEAT) > 0.99
+
+    def test_the_200_day_limit_counts_cold_days_not_the_span(self):
+        # A cold December and February around a 15 °C January: 43 days below
+        # 5 °C in two spells, spread over about 93 days.
+        split = [15, 1, 10, 15, 20, 25, 27, 26, 20, 15, 10, 1]
+        no_cycle_rule = {**_ANY_HEAT, "cycles": [{"pre_days": 1, "post_days": 1,
+                         "heat_units": [0, 1, 1e6, 1e7]}]}  # fmt: skip
+        assert _score(split, {**no_cycle_rule, "dormancy_max_days": 43}) > 0.99
+        assert _score(split, {**no_cycle_rule, "dormancy_max_days": 42}) == 0.0
 
     def test_winter_colder_than_the_cold_kill_limit_kills_the_crop(self):
         # Kansas's coldest day is -1 °C: survived at -8, killed at a limit of 0.
@@ -137,9 +153,10 @@ class TestWinterSeason:
         )
 
     def test_a_continental_winter_is_survived_colder_than_an_oceanic_one(self):
-        # Seasonality above 35 °C: the limit is -11, so -9.5 is survived and -12 is not.
-        assert _score([-9.5, -5, 3, 13, 18, 24, 27, 26, 21, 14, 4, -4]) > 0.95
-        assert _score([-12, -6, 3, 13, 18, 24, 27, 26, 21, 14, 4, -5]) == 0.0
+        # Seasonality above 35 °C: the limit is -11, so -9.5 is survived and -12 is
+        # not. No precipitation, so no snow.
+        assert _score([-9.5, -5, 3, 13, 18, 24, 27, 26, 21, 14, 4, -4], prec=0) > 0.95
+        assert _score([-12, -6, 3, 13, 18, 24, 27, 26, 21, 14, 4, -5], prec=0) == 0.0
 
     def test_too_little_cold_to_vernalize_scores_zero(self):
         # A winter that only just dips below 5 °C and warms past 15 within weeks
@@ -204,6 +221,27 @@ class TestWinterSeason:
         assert season.heat_factor(np.array(1800.0), (1400, 1500, 2200, 2500)) == pytest.approx(1.0)
         assert season.heat_factor(np.array(2600.0), (1400, 1500, 2200, 2500)) == 0.0
 
+    def test_snow_cover_lets_the_crop_survive_a_colder_winter(self):
+        # The -12 °C winter above, with 80 mm a month falling as snow on days
+        # below 0 °C: the snow lowers the limit (Fischer et al. 2002, Eq. 3.6).
+        cold = [-12, -6, 3, 13, 18, 24, 27, 26, 21, 14, 4, -5]
+        assert _score(cold, prec=0) == 0.0
+        assert _score(cold, prec=80) > 0.95
+
+    def test_the_snow_must_be_deep_enough(self):
+        # About a month of snow lies by the coldest day (-12 °C). At 20 mm a
+        # month that is 21 mm of water, 7.9 cm: the limit falls from -11 to
+        # -11.87, not enough. At 30 mm, 11.9 cm: -12.31, enough.
+        cold = [-12, -6, 3, 13, 18, 24, 27, 26, 21, 14, 4, -5]
+        assert _score(cold, prec=20) == 0.0
+        assert _score(cold, prec=30) > 0.95
+
+    def test_snow_needs_days_whose_maximum_stays_below_0_c(self):
+        # The same winter with days 15 °C warmer than the mean at their peak:
+        # the precipitation falls as rain, and the crop is unprotected.
+        cold = [-12, -6, 3, 13, 18, 24, 27, 26, 21, 14, 4, -5]
+        assert _score(cold, prec=80, spread=15) == 0.0
+
     def test_missing_climate_stays_missing(self):
         climate = _climate(_KANSAS)
         climate = MonthlyClimate(tmin=climate.tmin * np.nan, tmax=climate.tmax, prec=climate.prec)
@@ -216,4 +254,31 @@ class TestWinterSeason:
     def test_the_definition_and_caveat_say_what_is_and_is_not_modelled(self):
         calc = WinterSeason.from_profile(WINTER_WHEAT).calculator()
         assert "GAEZ v4" in calc.definition and "vernalization" in calc.definition
-        assert "snow" in calc.caveat and "monthly" in calc.caveat
+        assert "snow" in calc.definition and "Fischer" in calc.definition
+        assert "monthly means" in calc.caveat and "cold snaps" in calc.caveat
+
+
+class TestSnow:
+    def test_snow_falls_below_0_c_and_melts_5_5_mm_per_degree(self):
+        # GAEZ v4 Ch. 3: snow when the maximum is below 0 °C; melt 5.5 mm/°C.
+        tx = np.array([[-5.0, -5.0, 2.0, 2.0]])
+        ta = np.array([[-8.0, -8.0, -1.0, -1.0]])
+        pr = np.array([[20.0, 10.0, 5.0, 0.0]])
+        swe = snow_balance(ta, tx, pr, et0=np.zeros_like(pr))
+        np.testing.assert_allclose(swe, [[20.0, 30.0, 19.0, 8.0]])
+
+    def test_sublimation_takes_a_share_of_et0_when_above_freezing(self):
+        # ks: 0 below 0 °C maximum; 0.1 with the mean below 0; 0.2 with it from 0 to 5.
+        tx = np.array([[-5.0, 0.5, 0.5]])
+        ta = np.array([[-8.0, -1.0, 1.0]])
+        pr = np.array([[50.0, 0.0, 0.0]])
+        et0 = np.array([[10.0, 10.0, 10.0]])
+        swe = snow_balance(ta, tx, pr, et0)
+        np.testing.assert_allclose(swe, [[50.0, 50 - 2.75 - 1.0, 50 - 2.75 - 1.0 - 2.75 - 2.0]])
+
+    def test_snow_lowers_the_kill_limit_0_11_c_per_cm_down_to_minus_22(self):
+        # Fischer et al. 2002 Eq. 3.6; depth from water at 0.26 g/cm3 (Sturm et
+        # al. 2010, prairie snow): 26 mm of water is 10 cm of snow.
+        assert snow_kill_c(np.array(-8.0), np.array(0.0)) == pytest.approx(-8.0)
+        assert snow_kill_c(np.array(-8.0), np.array(26.0)) == pytest.approx(-9.1)
+        assert snow_kill_c(np.array(-11.0), np.array(1000.0)) == pytest.approx(-22.0)

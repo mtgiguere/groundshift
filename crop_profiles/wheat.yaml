@@ -51,17 +51,26 @@ threshold_sources:
   winter_season: >-
     FAO & IIASA (2021), Global Agro-ecological Zones v4 Model Documentation,
     doi:10.4060/cb4744en (IIASA copy, read directly). Dormancy: days with mean
-    temperature below 5 °C, at most 200 (Ch. 4; Appendix 4-3). Cold kill: on dormancy
-    days the mean must stay above "a value between -8°C and -11°C depending on severity
-    of continentality" (Table A4-3.2 note); continentality classes from Fischer et al.
-    (2002), IIASA RR-02-002, Table 3.2 (warmest minus coldest month: oceanic below
-    20 °C, continental above 35); the straight line between the two classes is ours.
-    Vernalization: Tvn -1, Tvopt 5, Tvx 15 °C, VD0 10, VD100 45 days, accumulated over
-    dormancy plus 60 days (Appendix 4-4, Table A4-4.1). Cycles: the four winter-wheat
-    LUTs (35+105 to 50+150 days) with their accumulated heat units (Appendix 4-1, Table
-    A4-1.3), counted after dormancy as Fischer et al. (2002, Table 2.1) count
-    post-dormancy accumulated temperature; no post-dormancy day above 30 °C (L1 = 0,
-    Table A4-3.2). Not applied: the rest of GAEZ's temperature profile, snow cover.
+    temperature below 5 °C, counted as GAEZ counts its temperature growing periods
+    ("the number of days in the year"), at most 200 (Ch. 3, Ch. 4; Appendix 4-3); taken
+    from the first cold day to the last (ours: GAEZ does not say how a broken winter is
+    placed). Cold kill: on dormancy days the mean must stay above "a value between -8°C
+    and -11°C depending on severity of continentality", "snow-adjusted" (Table A4-3.2
+    note); continentality classes from Fischer et al. (2002), IIASA RR-02-002, Table 3.2
+    (warmest minus coldest month: oceanic below 20 °C, continental above 35); the
+    straight line between the two classes is ours. Snow lowers the limit 0.11 °C per cm,
+    to no lower than -22 °C (Fischer et al. 2002, Eq. 3.6); snow from GAEZ v4's snow
+    balance (Ch. 3: snow below a 0 °C maximum, melt 5.5 mm per °C, sublimation 0.1 or
+    0.2 of ET0; 0.2 is ours above a 5 °C mean, where GAEZ is silent), depth at
+    0.26 g/cm3, prairie snow's mean bulk density (Sturm et al. 2010, J. Hydrometeorology
+    11:1380, Table 3). Vernalization: Tvn -1, Tvopt 5, Tvx 15 °C, VD0 10, VD100 45
+    days, accumulated over dormancy plus 60 days (Appendix 4-4, Table A4-4.1). Cycles:
+    the four winter-wheat LUTs (35+105 to 50+150 days) with their accumulated heat
+    units (Appendix 4-1, Table A4-1.3), counted after dormancy as Fischer et al. (2002,
+    Table 2.1) count post-dormancy accumulated temperature; no post-dormancy day above
+    30 °C (L1 = 0, Table A4-3.2). All read from the pseudo-daily seasonal curve, as
+    GAEZ reads its temperature profile (Appendix 4-3). Not applied: the rest of GAEZ's
+    temperature profile.
   annual_precipitation_mm: >-
     FAO Ecocrop, Triticum aestivum (id 2114): "Rainfall (annual)" optimal 750-900,
     absolute 300-1600 mm, scored against annual rainfall as the datasheet labels it.

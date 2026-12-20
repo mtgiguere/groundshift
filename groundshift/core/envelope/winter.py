@@ -5,30 +5,51 @@ cold to flower (vernalization), and finishes in spring and early summer.
 FAO & IIASA (2021), GAEZ v4 Model Documentation (doi:10.4060/cb4744en), tests
 it like this, and this module follows it:
 
-1. Dormancy is the winter run of days with mean temperature below 5 °C. It
-   must exist, be one run, and last at most 200 days (Ch. 4; Appendix 4-3).
+1. Dormancy is the days with mean temperature below 5 °C. GAEZ counts them, as
+   it counts its temperature growing periods ("the number of days in the year
+   when average daily temperature (Ta) is above" 5 °C, Ch. 3), so a mild spell
+   does not end the winter. There must be some, and at most 200 (Ch. 4;
+   Appendix 4-3). The dormant span, from the first of them to the last, is
+   ours: GAEZ does not say how a broken winter is placed.
 2. On dormancy days the mean temperature must stay above a minimum "between
    -8°C and -11°C depending on severity of continentality" (Table A4-3.2
-   note). Continentality is the difference between the warmest and coldest
-   month: oceanic below 20 °C, continental above 35 (Fischer et al. 2002,
-   IIASA RR-02-002, Table 3.2). Between the two the limit is interpolated
-   linearly; GAEZ does not say how, so that line is ours.
-3. Vernalization days accumulate over dormancy plus 60 days at the Wang-Engel
-   rate for the crop's cardinal temperatures; at most VD0 means no crop, and
-   the factor is VD^5 / (VD50^5 + VD^5) (Appendix 4-4, Table A4-4.1).
-4. After dormancy, each crop cycle (pre + post days, Table A4-1.3) is scored on
+   note), "snow-adjusted". Continentality is the difference between the
+   warmest and coldest month: oceanic below 20 °C, continental above 35
+   (Fischer et al. 2002, IIASA RR-02-002, Table 3.2). Between the two the
+   limit is interpolated linearly; GAEZ does not say how, so that line is
+   ours. Snow lowers it by 0.11 °C per cm of depth, to no lower than -22 °C
+   (Fischer et al. 2002, Eq. 3.6, there from a base of -8 °C).
+3. Snow is GAEZ v4's snow balance (Ch. 3): precipitation is snow when the
+   day's maximum is below 0 °C; it melts at 5.5 mm per °C of maximum above 0,
+   and sublimates at 0.1 (mean below 0 °C) or 0.2 (above) of reference
+   evapotranspiration once the maximum is above 0 °C. GAEZ gives 0.2 for means
+   from 0 to 5 °C and is silent above; 0.2 is used there too. Water depth
+   becomes snow depth at 0.26 g/cm3, the mean bulk density of prairie snow,
+   the snow class of the steppe and plains wheat belts, in Sturm et al. (2010,
+   J. Hydrometeorology 11:1380, Table 3, test dataset); GAEZ does not give one.
+4. Vernalization days accumulate over the dormant span plus 60 days at the
+   Wang-Engel rate for the crop's cardinal temperatures; at most VD0 means no
+   crop, and the factor is VD^5 / (VD50^5 + VD^5) (Appendix 4-4, Table A4-4.1).
+5. After dormancy, each crop cycle (pre + post days, Table A4-1.3) is scored on
    heat units above 0 °C over its post-dormancy days: 1 in the optimum range,
    0.75 at the edge of the suitable range, 0 outside it (Ch. 4, "Accumulated
    temperature sum"). No post-dormancy day may average above 30 °C (L1 = 0,
-   Table A4-3.2). The year must hold the whole cycle: dormancy plus pre plus
-   post days. The best cycle counts.
+   Table A4-3.2). The year must hold the whole cycle: pre days, the dormant
+   span and post days. The best cycle counts.
 
-The score is the smaller of the vernalization and heat factors. Monthly means
-become pseudo-daily values by linear interpolation between mid-month days;
-GAEZ versions before v4 used quadratic splines for the same step (Fischer et
-al. 2002), and v4 moved to daily data because pseudo-daily values hide
-extremes. Other GAEZ tests (the rest of the temperature profile, snow cover)
-are not applied; the caveat says which matter.
+The score is the smaller of the vernalization and heat factors.
+
+Monthly means become pseudo-daily values by linear interpolation between
+mid-month days; GAEZ versions before v4 used quadratic splines for the same
+step (Fischer et al. 2002). The tests are read from this seasonal curve, as
+GAEZ's are: its temperature-profile classes are counted separately for the
+"increasing" and "decreasing temperature trend" of the year (Appendix 4-3),
+which only a seasonal curve has, and GAEZ v4 uses daily weather "in the water
+balance calculations" (Ch. 1), not here. The limits above are therefore set
+for the seasonal curve: applied to real days, the -8 to -11 °C limit would
+fail Kansas in most winters, where hardened winter wheat survives. Single
+cold snaps and heat waves are not seen. Other GAEZ tests (the rest of the
+temperature profile) are not applied; the caveat says which matter.
 """
 
 from __future__ import annotations
@@ -39,8 +60,10 @@ import numpy as np
 import xarray as xr
 
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
+from groundshift.core.envelope.water_balance import monthly_et0
 
 _DAYS = 365
+_DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 # 0-based day of the 15th of each month in a 365-day year.
 _MID_MONTH = np.array([14, 44, 73, 104, 134, 165, 195, 226, 257, 287, 318, 348])
 # Fischer et al. 2002, Table 3.2: seasonality (warmest minus coldest month).
@@ -80,6 +103,40 @@ def wang_engel(t: np.ndarray, tn: float, topt: float, tx: float) -> np.ndarray:
 def cold_kill_c(seasonality: np.ndarray, oceanic: float, continental: float) -> np.ndarray:
     """The lowest daily mean a dormant crop survives, by continentality."""
     return np.interp(seasonality, [_OCEANIC_BELOW_C, _CONTINENTAL_ABOVE_C], [oceanic, continental])
+
+
+# GAEZ v4 Ch. 3 snow balance (also Fischer et al. 2002): snow below a 0 °C
+# maximum, melt 5.5 mm per °C of maximum above it.
+_SNOW_BELOW_C = 0.0
+_MELT_MM_PER_C = 5.5
+# Sturm et al. (2010), Table 3: prairie snow, test dataset mean bulk density.
+_SNOW_DENSITY_G_CM3 = 0.26
+# Fischer et al. (2002), Eq. 3.6: the limit falls 0.11 °C per cm of snow, to -22.
+_KILL_C_PER_SNOW_CM = 0.11
+_KILL_FLOOR_C = -22.0
+
+
+def snow_balance(ta: np.ndarray, tx: np.ndarray, pr: np.ndarray, et0: np.ndarray) -> np.ndarray:
+    """Snow water on the ground at the end of each day, mm (rows, days).
+
+    GAEZ v4 Ch. 3: Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow.
+    """
+    sb = np.zeros(ta.shape[0])
+    out = np.empty_like(ta, dtype="float64")
+    for j in range(ta.shape[1]):
+        warm = tx[:, j] > _SNOW_BELOW_C
+        snow = np.where(warm, 0.0, pr[:, j])
+        melt = np.where(warm, np.minimum(_MELT_MM_PER_C * (tx[:, j] - _SNOW_BELOW_C), sb), 0.0)
+        ks = np.where(warm, np.where(ta[:, j] < 0.0, 0.1, 0.2), 0.0)
+        sb = np.maximum(sb - melt - ks * et0[:, j] + snow, 0.0)
+        out[:, j] = sb
+    return out
+
+
+def snow_kill_c(base_c: np.ndarray, snow_water_mm: np.ndarray) -> np.ndarray:
+    """The kill limit under snow: 0.11 °C lower per cm, never below -22 °C."""
+    depth_cm = snow_water_mm / (10.0 * _SNOW_DENSITY_G_CM3)
+    return np.maximum(base_c - _KILL_C_PER_SNOW_CM * depth_cm, _KILL_FLOOR_C)
 
 
 @dataclass(frozen=True)
@@ -131,63 +188,98 @@ class WinterSeason:
         factor = np.where(tsum < opt_lo, rising, np.where(tsum > opt_hi, falling, 1.0))
         return np.where((tsum < lo) | (tsum > hi), 0.0, factor)
 
+    @property
+    def _extra_days(self) -> int:
+        # Days past the year that vernalization and the last cycle may reach.
+        return max([self.after_days] + [post for _, post, _ in self.cycles])
+
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
         tavg = climate.tavg.transpose(..., "month")
-        monthly = tavg.values
-        flat = monthly.reshape(-1, 12)
-        missing = np.isnan(flat).any(axis=1)
-        flat = np.where(missing[:, None], 0.0, flat)
+        dims = [d for d in tavg.dims if d != "month"]
+        monthly = tavg.values.reshape(-1, 12)
+        tmax = climate.tmax.transpose(..., "month").values.reshape(-1, 12)
+        rain = climate.prec.transpose(..., "month").values.reshape(-1, 12)
+        et0 = monthly_et0(climate).transpose(..., "month").values.reshape(-1, 12)
+        missing = np.isnan(monthly).any(axis=1) | np.isnan(tmax).any(axis=1)
+        missing |= np.isnan(rain).any(axis=1)
+        clean = lambda a: np.where(missing[:, None], 0.0, a)  # noqa: E731
+        per_day = np.array(_DAYS_IN_MONTH, dtype="float64")
+        curves = {
+            "ta": pseudo_daily(clean(monthly)),
+            "tx": pseudo_daily(clean(tmax)),
+            "pr": pseudo_daily(clean(rain) / per_day),
+            "et0": pseudo_daily(clean(et0) / per_day),
+        }
+        seasonality = clean(monthly).max(axis=1) - clean(monthly).min(axis=1)
+        base_kill = cold_kill_c(seasonality, self.cold_kill_oceanic_c, self.cold_kill_continental_c)
+        result = self._score_rows(*self._rows(curves), base_kill)
+        result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
+        return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
-        ta = pseudo_daily(flat)
-        cold = ta < self.dormancy_below_c
-        starts = cold & ~np.roll(cold, 1, axis=1)
-        length = cold.sum(axis=1)
-        ok = (starts.sum(axis=1) == 1) & (length <= self.dormancy_max_days)
+    def _rows(self, curves: dict) -> tuple[np.ndarray, ...]:
+        """Daily ta, tx, pr, et0 for each cell, (cells, days).
 
-        offset = (np.arange(_DAYS) - np.argmax(starts, axis=1)[:, None]) % _DAYS
-        dormant = offset < length[:, None]
-        coldest = np.where(dormant, ta, np.inf).min(axis=1)
-        limit = cold_kill_c(
-            flat.max(axis=1) - flat.min(axis=1),
-            self.cold_kill_oceanic_c,
-            self.cold_kill_continental_c,
-        )
-        ok &= coldest >= limit
+        Each row starts on the cell's warmest day, so the winter falls inside it,
+        and runs a year plus the days vernalization and the cycles may reach."""
+        length = _DAYS + self._extra_days
+        warmest = curves["ta"].argmax(axis=1)
+        doy = (warmest[:, None] + np.arange(length)[None, :]) % _DAYS
+        return tuple(np.take_along_axis(curves[c], doy, axis=1) for c in ("ta", "tx", "pr", "et0"))
 
-        window = offset < (length + self.after_days)[:, None]
+    def _score_rows(self, ta, tx, pr, et0, base_kill) -> np.ndarray:
+        count = (ta[:, :_DAYS] < self.dormancy_below_c).sum(axis=1)
+        dormant = np.flatnonzero((count > 0) & (count <= self.dormancy_max_days))
+        result = np.zeros(len(ta))
+        if dormant.size:
+            # Only cells with a dormancy can score; the rest are 0 and skip the work.
+            rows = (a[dormant] for a in (ta, tx, pr, et0, base_kill))
+            result[dormant] = self._score_dormant(*rows)
+        return result
+
+    def _score_dormant(self, ta, tx, pr, et0, base_kill) -> np.ndarray:
+        year = ta[:, :_DAYS]
+        cold = year < self.dormancy_below_c
+        first = np.argmax(cold, axis=1)
+        last = _DAYS - 1 - np.argmax(cold[:, ::-1], axis=1)
+        span = last - first + 1
+
+        limit = snow_kill_c(base_kill[:, None], snow_balance(ta, tx, pr, et0)[:, :_DAYS])
+        ok = ~(cold & (year < limit)).any(axis=1)
+
+        day = np.arange(ta.shape[1])[None, :]
+        window = (day >= first[:, None]) & (day <= (last + self.after_days)[:, None])
         vd = (wang_engel(ta, self.tvn, self.tvopt, self.tvx) * window).sum(axis=1)
         ok &= vd > self.vd0
         vd50 = self.vd100 / 2
         vernalization = vd**5 / (vd50**5 + vd**5)
 
-        heat = np.zeros(len(flat))
+        heat = np.zeros(len(ta))
         for pre, post, limits in self.cycles:
-            in_cycle = (offset >= length[:, None]) & (offset < (length + post)[:, None])
+            in_cycle = (day > last[:, None]) & (day <= (last + post)[:, None])
             tsum = np.where(in_cycle & (ta > 0), ta, 0.0).sum(axis=1)
             cool = ~(in_cycle & (ta > _HOT_DAY_C)).any(axis=1)
-            fits = _DAYS - length >= pre + post
+            fits = pre + span + post <= _DAYS
             heat = np.maximum(heat, np.where(cool & fits, self.heat_factor(tsum, limits), 0.0))
 
-        result = np.where(ok, np.minimum(vernalization, heat), 0.0)
-        result = np.where(missing, np.nan, result).reshape(monthly.shape[:-1])
-        dims = [d for d in tavg.dims if d != "month"]
-        return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
+        return np.where(ok, np.minimum(vernalization, heat), 0.0)
 
     def calculator(self) -> Calculator:
         cycles = ", ".join(f"{pre}+{post}" for pre, post, _ in self.cycles)
         definition = (
-            "GAEZ v4 winter-crop test (FAO & IIASA 2021): a single winter of days below "
-            f"{self.dormancy_below_c:g} °C, at most {self.dormancy_max_days} days, whose coldest "
-            f"day stays above {self.cold_kill_oceanic_c:g} to {self.cold_kill_continental_c:g} °C "
-            f"by continentality; vernalization from days at {self.tvn:g} to {self.tvx:g} °C "
-            f"(optimum {self.tvopt:g}, full at {self.vd100:g} days); then the best crop cycle "
-            f"({cycles} days) by heat units above 0 °C after the winter, with no day above "
-            f"{_HOT_DAY_C:g} °C"
+            "GAEZ v4 winter-crop test (FAO & IIASA 2021): days below "
+            f"{self.dormancy_below_c:g} °C, at least one and at most {self.dormancy_max_days}, "
+            f"each above {self.cold_kill_oceanic_c:g} to {self.cold_kill_continental_c:g} °C by "
+            "continentality, lower under snow (0.11 °C per cm, to -22 °C; Fischer et al. 2002; "
+            "snow from GAEZ's snow balance at 0.26 g/cm3, Sturm et al. 2010); vernalization "
+            f"from days at {self.tvn:g} to {self.tvx:g} °C (optimum {self.tvopt:g}, full at "
+            f"{self.vd100:g} days); then the best crop cycle ({cycles} days) by heat units above "
+            f"0 °C after the winter, with no day above {_HOT_DAY_C:g} °C"
         )
         caveat = (
-            "daily values are interpolated from monthly means, which smooths out cold spells "
-            "(winter kill may be missed), and snow cover, which lets the crop survive colder "
-            "winters (to -22 °C under deep snow, Fischer et al. 2002), is not modelled, so "
-            "snowy continental winters may be rated too harsh"
+            "daily values are interpolated from monthly means, as GAEZ reads its temperature "
+            "profile from the seasonal curve, so single cold snaps and heat waves are not seen; "
+            "snow depth uses prairie snow's density, so deep maritime or alpine snow may be "
+            "misjudged; GAEZ does not say how a winter broken by a mild month is placed, so "
+            "dormancy is taken from the first cold day to the last"
         )
         return Calculator(self.score, definition, caveat)
