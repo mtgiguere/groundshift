@@ -59,3 +59,14 @@ class TestRegionCountries:
 
         with pytest.raises(UnknownRegionError):
             region_countries("atlantis")
+
+
+class TestRegionIds:
+    def test_every_region_that_resolves_is_listed(self):
+        from groundshift.regions.resolver import region_countries, region_ids
+
+        ids = region_ids()
+        assert ids == ["ethiopia", "colombia", "central_america"]
+        for region_id in ids:
+            resolve_region(region_id)
+            region_countries(region_id)

@@ -41,6 +41,11 @@ _COUNTRIES: dict[str, list[Country]] = {
 }
 
 
+def region_ids() -> list[str]:
+    """The named regions a run accepts, in registry order."""
+    return list(_REGISTRY)
+
+
 def region_countries(region_id: str) -> list[Country]:
     """Return the countries a named region is for.
 

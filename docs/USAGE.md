@@ -518,8 +518,11 @@ The following crop profiles are included:
 | Tea | `tea.yaml` | Darjeeling (origin), Kenya Highlands Kericho (production), Assam Brahmaputra (stress) |
 | Cacao | `cacao.yaml` | Côte d'Ivoire Southwest (origin), Ghana Ashanti (production), Central Sulawesi (stress) |
 | Maize | `maize.yaml` | Iowa Corn Belt (origin), Ethiopia Jimma/Wolega (production), NE Brazil Nordeste (stress) |
+| Olive | `olive.yaml` | Levant: Galilee/Western Syria (origin), Tunisia Sfax (production), Andalucía Interior Jaén (stress) |
+| Wheat | `wheat.yaml` | Karacadağ, Southern Anatolia (origin), Punjab, Pakistan/NW India (production, irrigated), Rajasthan (stress) |
+| Wine Grape | `wine_grape.yaml` | Bordeaux Médoc/Saint-Émilion (origin), Mendoza Luján de Cuyo/Valle de Uco (production, irrigated), Guadalquivir Lowlands (stress) |
 
-To run any crop, use its file stem as the `--crop` argument:
+`groundshift list` prints the crops and regions your copy of Groundshift has (`--json` for programs such as the QGIS plugin). To run any crop, use its file stem as the `--crop` argument:
 
 ```bash
 groundshift run --crop tea --region ethiopia --phase describe
@@ -539,7 +542,7 @@ colombia
 central_america
 ```
 
-These are defined in `groundshift/regions/resolver.py`. Passing any other value raises an `UnknownRegionError`. If you need a region that is not listed, open an issue on GitHub.
+These are defined in `groundshift/regions/resolver.py`, and `groundshift list` shows them with the countries each is for. Passing any other value raises an `UnknownRegionError`. If you need a region that is not listed, open an issue on GitHub.
 
 ---
 

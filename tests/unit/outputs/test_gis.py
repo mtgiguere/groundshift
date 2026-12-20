@@ -49,7 +49,10 @@ def _finish(tmp_path, build, about=ABOUT, report="Groundshift — Describe phase
 class TestRasters:
     def test_a_grid_is_written_where_it_lies(self, tmp_path):
         folder = _finish(
-            tmp_path, lambda o: o.raster("suitability", _grid([[0.1, 0.2], [0.3, np.nan]]), "x")
+            tmp_path,
+            lambda o: o.raster(
+                "suitability", _grid([[0.1, 0.2], [0.3, np.nan]]), "x", kind="suitability"
+            ),
         )
         with rasterio.open(folder / "suitability.tif") as src:
             assert src.crs.to_epsg() == 4326
@@ -63,14 +66,16 @@ class TestRasters:
 
     def test_a_south_first_grid_is_written_north_up(self, tmp_path):
         da = _grid([[0.1, 0.2], [0.3, 0.4]], north_first=False)
-        folder = _finish(tmp_path, lambda o: o.raster("s", da, "x"))
+        folder = _finish(tmp_path, lambda o: o.raster("s", da, "x", kind="suitability"))
         with rasterio.open(folder / "s.tif") as src:
             assert src.transform.e < 0
             np.testing.assert_allclose(src.read(1), [[0.1, 0.2], [0.3, 0.4]], rtol=1e-6)
 
     def test_every_layer_says_what_it_is_and_carries_the_run_s_provenance(self, tmp_path):
         da = _grid([[0.5, 0.5], [0.5, 0.5]])
-        folder = _finish(tmp_path, lambda o: o.raster("s", da, "coffee suitability, 0 to 1"))
+        folder = _finish(
+            tmp_path, lambda o: o.raster("s", da, "coffee suitability, 0 to 1", kind="suitability")
+        )
         with rasterio.open(folder / "s.tif") as src:
             tags = src.tags()
             assert src.descriptions == ("coffee suitability, 0 to 1",)
@@ -84,7 +89,7 @@ class TestRasters:
     def test_a_grid_without_a_crs_takes_the_one_the_caller_names(self, tmp_path):
         out = GisOutput(tmp_path / "run", crs_if_unset="EPSG:4326")
         out.about(**ABOUT)
-        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]], crs=None), "x")
+        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]], crs=None), "x", kind="suitability")
         out.finish("")
         with rasterio.open(tmp_path / "run" / "s.tif") as src:
             assert src.crs.to_epsg() == 4326
@@ -93,30 +98,32 @@ class TestRasters:
         out = GisOutput(tmp_path / "run")
         out.about(**ABOUT)
         with pytest.raises(ValueError, match="coordinate reference system"):
-            out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]], crs=None), "x")
+            out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]], crs=None), "x", kind="suitability")
 
     def test_a_grid_that_is_not_on_a_map_is_refused(self, tmp_path):
         out = GisOutput(tmp_path / "run")
         with pytest.raises(ValueError, match="map coordinates"):
-            out.raster("s", xr.DataArray(np.ones((2, 2))), "x")
+            out.raster("s", xr.DataArray(np.ones((2, 2))), "x", kind="suitability")
 
     def test_a_grid_with_more_than_one_value_per_cell_is_refused(self, tmp_path):
         # Twelve monthly values per cell are twelve layers, not one.
         monthly = _grid([[0.5, 0.5], [0.5, 0.5]]).expand_dims(month=12)
         out = GisOutput(tmp_path / "run")
         with pytest.raises(ValueError, match="one value per cell"):
-            out.raster("s", monthly, "x")
+            out.raster("s", monthly, "x", kind="suitability")
 
     @pytest.mark.parametrize("values", [[[0.5, 0.5]], [[0.5], [0.5]]])
     def test_a_grid_too_small_to_know_its_cell_size_is_refused(self, tmp_path, values):
         # GDAL would write it with no georeference at all, and say nothing.
         out = GisOutput(tmp_path / "run")
         with pytest.raises(ValueError, match="cell size"):
-            out.raster("s", _grid(values), "x")
+            out.raster("s", _grid(values), "x", kind="suitability")
 
     def test_a_mask_is_written_as_ones_and_zeros(self, tmp_path):
         mask = _grid([[1.0, 0.0], [0.0, 1.0]]) > 0.5
-        folder = _finish(tmp_path, lambda o: o.raster("zone", mask, "opportunity zone"))
+        folder = _finish(
+            tmp_path, lambda o: o.raster("zone", mask, "opportunity zone", kind="opportunity")
+        )
         with rasterio.open(folder / "zone.tif") as src:
             assert src.dtypes[0] == "uint8"
             assert src.read(1).tolist() == [[1, 0], [0, 1]]
@@ -146,14 +153,29 @@ class TestAnchors:
 class TestRunRecord:
     def test_run_json_lists_every_file_and_the_run_s_provenance(self, tmp_path):
         def build(o):
-            o.raster("suitability", _grid([[0.5, 0.5], [0.5, 0.5]]), "coffee suitability, 0 to 1")
+            o.raster(
+                "suitability",
+                _grid([[0.5, 0.5], [0.5, 0.5]]),
+                "coffee suitability, 0 to 1",
+                kind="suitability",
+            )
             o.anchors([((37.9, 5.8, 39.1, 7.2), {"name": "Sidama"})])
 
         folder = _finish(tmp_path, build)
         record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
         assert record["layers"] == [
-            {"file": "suitability.tif", "what": "coffee suitability, 0 to 1", "type": "raster"},
-            {"file": "anchors.gpkg", "what": "calibration anchors", "type": "vector"},
+            {
+                "file": "suitability.tif",
+                "what": "coffee suitability, 0 to 1",
+                "type": "raster",
+                "kind": "suitability",
+            },
+            {
+                "file": "anchors.gpkg",
+                "what": "calibration anchors",
+                "type": "vector",
+                "kind": "anchors",
+            },
         ]
         assert record["about"] == ABOUT
         assert record["report"] == "report.txt"
@@ -176,17 +198,26 @@ class TestTheFolder:
 
     def test_an_empty_folder_is_used(self, tmp_path):
         (tmp_path / "run").mkdir()
-        _finish(tmp_path, lambda o: o.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x"))
+        _finish(
+            tmp_path,
+            lambda o: o.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x", kind="suitability"),
+        )
         assert (tmp_path / "run" / "s.tif").exists()
 
     def test_nothing_is_written_until_the_run_finishes(self, tmp_path):
         out = GisOutput(tmp_path / "run")
         out.about(**ABOUT)
-        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x")
+        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x", kind="suitability")
         assert not (tmp_path / "run").exists()
+
+    def test_a_layer_of_an_unknown_kind_is_refused(self, tmp_path):
+        # Tools style layers by kind; a misspelt kind would load unstyled, unnoticed.
+        out = GisOutput(tmp_path / "run")
+        with pytest.raises(ValueError, match="kind"):
+            out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x", kind="suitabilty")
 
     def test_two_layers_cannot_share_a_name(self, tmp_path):
         out = GisOutput(tmp_path / "run")
-        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x")
+        out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "x", kind="suitability")
         with pytest.raises(ValueError, match="already"):
-            out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "y")
+            out.raster("s", _grid([[0.5, 0.5], [0.5, 0.5]]), "y", kind="suitability")

@@ -1,12 +1,14 @@
 import argparse
 import contextlib
 import io
+import json
 import math
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from groundshift.core.calibration.anchor_loader import load_anchors_from_profile
 from groundshift.core.calibration.anchor_scorer import score_anchors
@@ -53,7 +55,12 @@ from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.outputs.gis import GisOutput
 from groundshift.plugins.auto_registry import build_plugin_registry
-from groundshift.regions.resolver import UnknownRegionError, region_countries, resolve_region
+from groundshift.regions.resolver import (
+    UnknownRegionError,
+    region_countries,
+    region_ids,
+    resolve_region,
+)
 
 _PROFILES_DIR = Path(__file__).parents[1] / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
@@ -151,7 +158,47 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "QGIS, ArcGIS Pro or any GIS, with run.json and the report. Must be new or empty."
         ),
     )
+
+    listing = sub.add_parser("list", help="List the crops, regions and options a run accepts.")
+    listing.add_argument(
+        "--json", action="store_true", help="As JSON, for programs such as the QGIS plugin."
+    )
     return parser
+
+
+def _choices() -> dict:
+    # Read from where a run reads them: a profile added to crop_profiles/ or a
+    # region added to the resolver is listed with no other change.
+    crops = []
+    for path in sorted(_PROFILES_DIR.glob("*.yaml")):
+        profile = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        crops.append({"id": path.stem, "name": str(profile.get("name", path.stem))})
+    regions = [{"id": r, "countries": [c.name for c in region_countries(r)]} for r in region_ids()]
+    return {
+        "crops": crops,
+        "regions": regions,
+        "phases": list(_RUNNERS),
+        "water": list(WATER_REGIMES),
+        "default_baseline": DEFAULT_BASELINE,
+        "default_gcms": list(DEFAULT_GCMS),
+    }
+
+
+def run_list(args: argparse.Namespace) -> None:
+    choices = _choices()
+    if args.json:
+        print(json.dumps(choices, ensure_ascii=False, indent=1))
+        return
+    width = max((len(c["id"]) for c in choices["crops"]), default=0)
+    print("crops:")
+    for crop in choices["crops"]:
+        print(f"  {crop['id']:<{width}}  {crop['name']}")
+    width = max((len(r["id"]) for r in choices["regions"]), default=0)
+    print("regions:")
+    for region in choices["regions"]:
+        print(f"  {region['id']:<{width}}  {', '.join(region['countries'])}")
+    print(f"phases:  {', '.join(choices['phases'])}")
+    print(f"water:   {', '.join(choices['water'])}")
 
 
 def _is_manifest(text: str) -> bool:
@@ -322,19 +369,26 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
     if gis is not None:
         baseline = source.provenance_for(scored_variables(profile))
         gis.about(**_about(args, profile, [baseline], result.suitability.plugins))
-        gis.raster("suitability", result.suitability.score, _suitability_what(args.crop, None))
+        gis.raster(
+            "suitability",
+            result.suitability.score,
+            _suitability_what(args.crop, None),
+            kind="suitability",
+        )
         if result.divergence is not None:
             gis.raster(
                 "divergence",
                 result.divergence.surface,
                 "climate suitability minus Sentinel-2 NDVI rescaled to 0-1: above 0, the "
                 "climate scores higher than the vegetation seen",
+                kind="divergence",
             )
         if result.trend is not None:
             gis.raster(
                 "ndvi_trend",
                 result.trend.slope,
                 "Landsat NDVI trend, NDVI per year (least-squares slope over the archive)",
+                kind="trend",
             )
         if anchor_scores:
             gis.anchors([_anchor_row(a) for a in anchor_scores])
@@ -532,6 +586,7 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
                 f"suitability_{_projection_tag(proj.scenario, proj.horizon_year)}",
                 proj.suitability.score,
                 _suitability_what(args.crop, (proj.scenario, proj.horizon_year)),
+                kind="suitability",
             )
 
 
@@ -639,6 +694,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
             "suitability_baseline",
             describe_result.suitability.score,
             _suitability_what(args.crop, None),
+            kind="suitability",
         )
         for proj, gain, lose in zip(result.change_projections, opportunity.zones, loss.zones):
             tag = _projection_tag(proj.scenario, proj.horizon_year)
@@ -647,6 +703,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
                 f"change_{tag}",
                 proj.delta,
                 f"change in {args.crop} suitability, baseline climate to {when} (-1 to +1)",
+                kind="change",
             )
             for kind, zone, detector in (
                 ("opportunity", gain, gain_detector),
@@ -657,6 +714,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
                     f"{kind}_{tag}",
                     zone.mask.where(proj.delta.notnull()),
                     f"{kind} zone, {when}: 1 = {detector.definition}; 0 = not; blank = no data",
+                    kind=kind,
                 )
 
 
@@ -774,6 +832,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "run":
         _run(args)
+    elif args.command == "list":
+        run_list(args)
 
 
 if __name__ == "__main__":
