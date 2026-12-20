@@ -24,6 +24,7 @@ from groundshift.core.envelope.climate_envelope import scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.era5_source import ERA5Source
+from groundshift.core.envelope.gaez_profile import ProfileSeason
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
@@ -467,9 +468,10 @@ def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
 
 
 def _season_lines(profile: dict) -> list[str]:
-    # How a growing season is scored (core/envelope/ecocrop.py, winter.py).
+    # How a growing season is scored (core/envelope/ecocrop.py, winter.py, gaez_profile.py).
     season = profile["climate_envelope"].get("growing_season")
     winter = profile["climate_envelope"].get("winter_season")
+    subtropical = profile["climate_envelope"].get("subtropical_season")
     lines = []
     if season:
         lines.append(
@@ -477,10 +479,13 @@ def _season_lines(profile: dict) -> list[str]:
         )
     if winter:
         lines.append(f"winter season: {WinterSeason.from_profile(winter).calculator().definition}")
-    if season and winter:
+    if subtropical:
+        typed = ProfileSeason.from_profile(subtropical)
+        lines.append(f"{typed.name}: {typed.calculator().definition}")
+    if len([s for s in (season, winter, subtropical) if s]) > 1:
         lines.append(
-            "seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
-            "(the better of spring and winter wheat)"
+            "seasons: each cell scores the best of its seasons, as GAEZ v4 scores wheat "
+            '(the better of spring wheat and "winter, sub-tropical and tropical highland wheat")'
         )
     return lines
 

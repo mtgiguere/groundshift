@@ -8,8 +8,10 @@ monfreda_crop: wheat  # Monfreda et al. 2008 crop map: anchors are judged where 
 # own season, so they are scored by Ecocrop's planting-window method (best
 # 120-day season; core/envelope/ecocrop.py) rather than against the annual mean.
 # Annual mean temperature and altitude (uncited) were dropped. Winter wheat is
-# scored by GAEZ v4's test for hibernating crops (core/envelope/winter.py); each
-# cell takes the better of the two seasons, as GAEZ v4's wheat does.
+# scored by GAEZ v4's test for hibernating crops (core/envelope/winter.py), and
+# wheat sown in autumn and grown through a mild winter by GAEZ v4's sub-tropical
+# wheat (core/envelope/gaez_profile.py); each cell takes the best of the three
+# seasons, as GAEZ v4's wheat takes the best of its wheat types.
 climate_envelope:
   growing_season:
     method: ecocrop
@@ -32,6 +34,23 @@ climate_envelope:
       - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}
       - {pre_days: 45, post_days: 135, heat_units: [1500, 1600, 2350, 2700]}
       - {pre_days: 50, post_days: 150, heat_units: [1600, 1700, 2500, 2900]}
+
+  subtropical_season:
+    method: gaez_profile
+    name: sub-tropical wheat
+    trend: downward
+    lgpt5_min_days: 365
+    not_in: [tropical lowland]
+    cycles:
+      - {days: 105, heat_units: [1400, 1500, 2050, 2300]}
+      - {days: 120, heat_units: [1500, 1600, 2200, 2500]}
+      - {days: 135, heat_units: [1600, 1700, 2350, 2700]}
+      - {days: 150, heat_units: [1700, 1800, 2500, 2900]}
+    constraints:  # days in each class, as fractions of the cycle: optimum, sub-optimum, not suitable
+      - {days_in: [L6a, L6b], at_most: [0.333, 0.5, 0.5]}
+      - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0.167, 0.167]}
+      - {days_in: [L2a, L2b], at_most: [0.333, 0.4, 0.4]}
+      - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
 
   thresholds:
     annual_precipitation_mm:
@@ -71,6 +90,23 @@ threshold_sources:
     30 °C (L1 = 0, Table A4-3.2). All read from the pseudo-daily seasonal curve, as
     GAEZ reads its temperature profile (Appendix 4-3). Not applied: the rest of GAEZ's
     temperature profile.
+  subtropical_season: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, with its
+    tables in GAEZv4_Appendices.xlsx (FAO's GAEZ v4 data repository,
+    data/documentation/; read directly). "Wheat (subtropical cultivars)": cycles of
+    105, 120, 135 and 150 days with their heat units, and the thermal climates it is
+    grown in (not tropical lowland, boreal or arctic), Table A4-6.1. "Sub-tropical
+    wheat" temperature profile: L6 days at most 0.333/0.5/0.5 of the cycle; days at
+    5-20 °C at least 0.333/0.167/0.167; L2 days at most 0.333/0.4/0.4; no L1 day;
+    LGPT05 at least 365 days; temperature trend downward, Table A4-3.3. Classes
+    from Table A4-3.1 (5 °C bands, a rising, b falling); constraint factors by Type B
+    (Figure A4-3.1); heat units as the sum of mean daily temperatures above 0 °C
+    (Ch. 4); thermal climates from Table 3-1 (tropics: every month above 18 °C at
+    sea level, 0.55 °C per 100 m; lowland: annual mean above 20 °C, Ch. 3). Ours:
+    a class holds its upper bound; the trend is the slope of the seasonal curve and
+    "downward" means a start on a falling day; boreal and arctic are not tested,
+    as no cell there has every day above 5 °C and reaches a heat-unit range. All read
+    from the pseudo-daily seasonal curve (Appendix 4-3).
   annual_precipitation_mm: >-
     FAO Ecocrop, Triticum aestivum (id 2114): "Rainfall (annual)" optimal 750-900,
     absolute 300-1600 mm, scored against annual rainfall as the datasheet labels it.

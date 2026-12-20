@@ -1,5 +1,6 @@
-"""Wheat's Ecocrop planting window on real climate: wheat regions score, places
-wheat cannot grow do not, and the limitation the profile declares shows.
+"""Wheat's seasons on real climate (Ecocrop's planting window, GAEZ v4's winter
+wheat and sub-tropical wheat): wheat regions score, places wheat cannot grow do
+not, and the limitation the profile declares shows.
 
 Uses the CLI's default baseline (WorldClim 2.1 historical monthly weather,
 1981-2000); skipped when it is missing (python scripts/ingest/download_worldclim_historical.py).
@@ -100,3 +101,48 @@ def test_winter_wheat_belts_with_enough_rain_score_well(score, place):
     # pass the winter test but are held down by annual rainfall (Ecocrop's
     # optimum 750-900 mm).
     assert score(_WINTER_BELTS[place]) > 0.5
+
+
+@pytest.fixture(scope="module")
+def subtropical_test():
+    """GAEZ v4's sub-tropical wheat alone, with its thermal climates, on WorldClim 1981-2000."""
+    from groundshift.core.envelope.climate_envelope import profile_season_score
+
+    source, time_range = baseline_source()
+    block = load_profile_from_yaml(_PROFILE)["climate_envelope"]["subtropical_season"]
+
+    def _score(bbox):
+        region = BoundingBox(min_lon=bbox[0], min_lat=bbox[1], max_lon=bbox[2], max_lat=bbox[3])
+        return float(np.nanmean(profile_season_score(block, source, region, time_range).values))
+
+    return _score
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "bbox",
+    [(40, 36, 42, 37), (116, -33, 118, -31), (-62, -36, -60, -34), (73.0, 29.0, 77.0, 32.5),
+     (39.0, 7.5, 39.8, 8.3)],
+    ids=["NE Syria", "WA wheatbelt", "Pampas", "Punjab", "Arsi (tropical highland)"],
+)  # fmt: skip
+def test_subtropical_wheat_suits_wheat_lands_with_mild_winters(subtropical_test, bbox):
+    assert subtropical_test(bbox) > 0.9
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "bbox",
+    [_WINTER_BELTS["Kansas"], _WINTER_BELTS["Poltava, Ukraine"], (1.2, 48.0, 2.0, 48.5),
+     (-65, -5, -60, 0), (20, -2, 24, 2)],
+    ids=["Kansas", "Poltava", "Beauce", "Amazon", "Congo basin"],
+)  # fmt: skip
+def test_subtropical_wheat_needs_mild_winters_outside_the_tropical_lowland(subtropical_test, bbox):
+    # A day below 5 °C rules it out (LGPT05 >= 365), and so does the tropical lowland.
+    assert subtropical_test(bbox) == 0.0
+
+
+@pytest.mark.integration
+def test_the_karacadag_lowland_scores_autumn_sown_wheat(score):
+    # The southern strip of the Karacadağ anchor, two-thirds of it lowland with no
+    # day below 5 °C: 0.24 before sub-tropical wheat was scored, 0.35 with it.
+    assert score((38.0, 37.0, 40.5, 37.3)) > 0.3

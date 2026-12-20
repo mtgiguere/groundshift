@@ -154,10 +154,16 @@ class WorldClimFutureSource(ClimateDataSource):
         self._elevation = WorldClimElevationSource(baseline_dir)
 
     def provenance(self) -> str:
-        return describe_models(self._gcms) + derived_definitions(self._calculators)
+        return self._provenance(None)
 
     def provenance_for(self, variables: list[str]) -> str:
-        return describe_models(self._gcms) + derived_definitions(self._calculators, list(variables))
+        return self._provenance(list(variables))
+
+    def _provenance(self, only: list[str] | None) -> str:
+        text = describe_models(self._gcms) + derived_definitions(self._calculators, only)
+        if only is None or "altitude_m" in only:
+            text += f"; altitude from {self._elevation.provenance()}"
+        return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES:

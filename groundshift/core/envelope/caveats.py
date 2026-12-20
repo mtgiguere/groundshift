@@ -9,6 +9,7 @@ known weaknesses of the methods behind the variables scored.
 import math
 
 from groundshift.core.envelope.ecocrop import EcocropSeason
+from groundshift.core.envelope.gaez_profile import ProfileSeason
 from groundshift.core.envelope.monthly import Calculator
 from groundshift.core.envelope.winter import WinterSeason
 
@@ -57,6 +58,10 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
     winter = (profile.get("climate_envelope") or {}).get("winter_season")
     if winter:
         caveats.append(f"winter season: {WinterSeason.from_profile(winter).calculator().caveat}")
+    subtropical = (profile.get("climate_envelope") or {}).get("subtropical_season")
+    if subtropical:
+        season = ProfileSeason.from_profile(subtropical)
+        caveats.append(f"{season.name}: {season.calculator().caveat}")
     return caveats
 
 

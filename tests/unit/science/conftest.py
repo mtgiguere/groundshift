@@ -1,4 +1,5 @@
-"""Real climate, offline: CRU TS 4.10 clips (tests/fixtures/cruts/, see NOTICE.md).
+"""Real climate, offline: CRU TS 4.10 clips (tests/fixtures/cruts/, see NOTICE.md),
+with altitude on the same grid from ETOPO1 (tests/fixtures/etopo/).
 
 These tests run the real engine (profiles, calculators, Ecocrop seasons, water
 regimes) on real climate in CI, with no data server. CRU's 0.5° grid is
@@ -16,6 +17,7 @@ import xarray as xr
 
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.climate_envelope import compute_envelope
+from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.water import for_water_regime
@@ -24,6 +26,7 @@ from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "cruts"
+ELEVATION = Path(__file__).parents[2] / "fixtures" / "etopo"
 PROFILES = Path(__file__).parents[3] / "crop_profiles"
 _TIME_RANGE = TimeRange(start=datetime(1981, 1, 1), end=datetime(2000, 12, 31))
 
@@ -43,13 +46,49 @@ class CruFixtureProvider(MonthlyClimateProvider):
         return MonthlyClimate(**grids)
 
 
+class EtopoFixtureSource(ClimateDataSource):
+    """One place's altitude on its CRU TS clip's grid (the region is the clip)."""
+
+    def __init__(self, place: str) -> None:
+        self._path = ELEVATION / f"{place}.nc"
+
+    def provenance(self) -> str:
+        return f"ETOPO1 fixture ({self._path.stem}), land mean per 0.5° cell"
+
+    def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        if variable != "altitude_m":
+            raise UnsupportedVariableError(variable)
+        with xr.open_dataset(self._path) as ds:
+            return ds["altitude_m"].astype("float64").load()
+
+
 def mean_score(crop: str, place: str, water: str = "rainfed") -> float:
     profile = for_water_regime(load_profile_from_yaml(PROFILES / f"{crop}.yaml"), water)
-    source = MonthlyClimateSource(CruFixtureProvider(place), calculators=load_calculators())
+    source = MonthlyClimateSource(
+        CruFixtureProvider(place), static=EtopoFixtureSource(place), calculators=load_calculators()
+    )
     region = BoundingBox(min_lon=0.0, min_lat=0.0, max_lon=1.0, max_lat=1.0)  # unused
     return float(np.nanmean(compute_envelope(profile, source, region, _TIME_RANGE).values))
+
+
+def subtropical_score(crop: str, place: str) -> float:
+    """The profile's sub-tropical season alone, with its thermal climates."""
+    from groundshift.core.envelope.climate_envelope import profile_season_score
+
+    block = load_profile_from_yaml(PROFILES / f"{crop}.yaml")["climate_envelope"]
+    source = MonthlyClimateSource(
+        CruFixtureProvider(place), static=EtopoFixtureSource(place), calculators=load_calculators()
+    )
+    region = BoundingBox(min_lon=0.0, min_lat=0.0, max_lon=1.0, max_lat=1.0)  # unused
+    season = profile_season_score(block["subtropical_season"], source, region, _TIME_RANGE)
+    return float(np.nanmean(season.values))
 
 
 @pytest.fixture
 def score():
     return mean_score
+
+
+@pytest.fixture
+def subtropical():
+    return subtropical_score
