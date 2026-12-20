@@ -195,3 +195,26 @@ def test_output_score_never_exceeds_envelope(envelope_val, factors, probs):
     modifiers = [_modifier(f, p) for f, p in zip(factors, probs)]
     result = aggregate_modifiers(envelope=_envelope(envelope_val), modifiers=modifiers)
     assert float(result.score.mean()) <= envelope_val + 1e-9
+
+
+def test_a_modifier_on_another_grid_is_refused_not_silently_joined():
+    # xarray keeps only the coordinates both sides share: a 1° plugin layer
+    # against a 10′ score once left no cells at all.
+    envelope = xr.DataArray(
+        np.full((4, 4), 0.8),
+        coords={"y": [9.9, 9.7, 9.6, 9.4], "x": [30.1, 30.2, 30.4, 30.6]},
+        dims=("y", "x"),
+    )
+    other = xr.DataArray(
+        np.full((2, 2), 0.5), coords={"y": [9.5, 8.5], "x": [30.5, 31.5]}, dims=("y", "x")
+    )
+    modifier = SuitabilityModifier(
+        plugin_id="frost_risk",
+        region=REGION,
+        factor_value=xr.zeros_like(other),
+        probability=other,
+        confidence=other,
+        metadata={"threat_tier": "stress"},
+    )
+    with pytest.raises(ValueError, match="frost_risk"):
+        aggregate_modifiers(envelope, [modifier])

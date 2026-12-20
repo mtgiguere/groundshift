@@ -26,11 +26,11 @@ import numpy as np
 import rioxarray
 import xarray as xr
 import yaml
-from rasterio.enums import Resampling
 from rioxarray.exceptions import NoDataInBounds
 
 from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
+from groundshift.core.grid import on_grid
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
@@ -164,14 +164,10 @@ class ManifestProvider(MonthlyClimateProvider):
             )
         except NoDataInBounds:
             raise ManifestError(f"{path} does not cover the region {region}") from None
-        source = source.astype("float64").rio.write_nodata(np.nan, encoded=False)
-        regridded = source.rio.reproject_match(template, resampling=Resampling.average)
-        # Same cells as the template, by construction; take its coordinates
-        # exactly so later arithmetic never drops a cell to rounding.
-        regridded = regridded.assign_coords(x=template.x, y=template.y)
+        regridded = on_grid(source, template)
         if bool(regridded.isnull().all()):
             raise ManifestError(f"{path} does not cover the region {region}")
-        return regridded.drop_vars("spatial_ref", errors="ignore").load()
+        return regridded.load()
 
     def _check(self, tmin: xr.DataArray, tmax: xr.DataArray, prec: xr.DataArray) -> None:
         low, high = _TEMPERATURE_RANGE

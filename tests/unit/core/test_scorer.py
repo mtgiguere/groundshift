@@ -103,3 +103,36 @@ def test_existential_tier_plugin_applies_liebig_ceiling_not_multiplicative(make_
     registry.register(make_plugin("p1", factor=0.3, probability=1.0, threat_tier="existential"))
     result = Scorer(registry).run(_da(0.8), REGION, TIME_RANGE, CROP_PROFILE)
     assert float(result.score.mean()) == pytest.approx(0.3)
+
+
+def test_a_plugin_on_its_own_grid_is_placed_on_the_score_grid(tmp_path):
+    # The ingest scripts write 1° and 0.1° grids, latitude south to north; the
+    # score is on WorldClim's 10′ grid. Combined as they were, no cell was left.
+    from groundshift.plugins.frost_risk import FrostRiskPlugin
+
+    lats = np.arange(-89.5, 90.0, 1.0)
+    lons = np.arange(-179.5, 180.0, 1.0)
+    cold = np.where(lats[:, None] > 9.0, -5.0, 20.0) * np.ones(
+        (1, lons.size)
+    )  # frost north of 9° N
+    xr.DataArray(cold, coords={"lat": lats, "lon": lons}, dims=["lat", "lon"]).to_dataset(
+        name="min_annual_temp_c"
+    ).to_netcdf(tmp_path / "frost_risk_min_temp_ssp245_2040.nc")
+    registry = PluginRegistry()
+    registry.register(FrostRiskPlugin(tmp_path))
+
+    region = BoundingBox(min_lon=35.0, min_lat=3.0, max_lon=42.0, max_lat=15.0)
+    y = np.arange(15.0 - 1 / 12, 3.0, -1 / 6)
+    x = np.arange(35.0 + 1 / 12, 42.0, 1 / 6)
+    envelope = xr.DataArray(
+        np.full((y.size, x.size), 0.8), coords={"y": y, "x": x}, dims=("y", "x")
+    )
+    result = Scorer(registry).run(
+        envelope, region, TIME_RANGE, {"crop_id": "coffee", "frost_threshold_c": 0.0}
+    )
+
+    assert result.score.shape == envelope.shape
+    np.testing.assert_array_equal(result.score.y.values, y)
+    assert not bool(result.score.isnull().any())
+    assert float(result.score.sel(y=12.0, method="nearest").max()) == 0.0  # frost: ceiling 0
+    assert float(result.score.sel(y=5.0, method="nearest").min()) == pytest.approx(0.8)
