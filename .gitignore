@@ -43,7 +43,9 @@ htmlcov/
 *.swo
 
 # ── Outputs ───────────────────────────────────────────────────────────────────
-outputs/
+# Run results at the top level (e.g. --out outputs/coffee); not the
+# groundshift/outputs package that writes them.
+/outputs/
 
 # ── Large geospatial data files ────────────────────────────────────────────────
 *.tif

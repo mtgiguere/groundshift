@@ -177,7 +177,9 @@ groundshift/
 │   │   ├── __init__.py
 │   │   └── resolver.py                  # ✓ resolve_region(id) → BoundingBox; region_countries(id) → the countries it is named for
 │   │
-│   └── cli.py                           # ✓ run_describe + run_predict + run_prescribe; groundshift run --phase describe|predict|prescribe
+│   ├── outputs/
+│   │   └── gis.py                       # ✓ GisOutput: a run's grids as GeoTIFF, anchors as GeoPackage, run.json + report.txt; provenance in every layer's metadata
+│   └── cli.py                           # ✓ run_describe + run_predict + run_prescribe; groundshift run --phase describe|predict|prescribe [--out folder]
 │
 ├── crop_profiles/
 │   ├── coffee.yaml                      # ✓ Coffea arabica — literature optimum + Ecocrop limits, cited; Sidama/Huila/Pacific coast anchors
@@ -203,7 +205,9 @@ groundshift/
 │   │   ├── regions/                     # ✓ test_resolver.py
 │   │   ├── api/                         # ✓ test_crops, test_regions, test_emerging, test_runs, test_packages, test_transitions, test_plugins
 │   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_landsat, test_mutation_audit
-│   │   └── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
+│   │   ├── outputs/                     # ✓ test_gis.py
+│   │   ├── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
+│   │   └── test_cli_files.py            # ✓ --out: the files each phase writes, and the provenance they carry
 │   ├── integration/
 │   │   └── test_describe_phase_smoke.py # ✓ WorldClim + ERA5 + Sentinel-2 + Landsat smoke tests (skip if data absent)
 │   └── fixtures/                        # synthetic datasets — not yet written
@@ -328,7 +332,7 @@ Each analysis run executes one or more phases in sequence. Phases share a common
 
 **Emerging region persistence:** A region's confidence tier can increase over time as more imagery accumulates, or decrease if trend data reverses. To prevent spurious oscillation (e.g. a zone bouncing in and out of the list due to cloud contamination or seasonal Sentinel-2 variation), a minimum persistence rule applies: a zone must score at or above the `low` confidence threshold for at least `emergence_criteria.min_suitability_trend_years` consecutive years before appearing in outputs. Once surfaced, it is retained until it fails the threshold for two consecutive runs. The full history of scores is always preserved in `emerging_regions` — the persistence rule only governs what appears in dated GeoJSON exports.
 
-**Key design note on delivery:** The Prescribe phase is only as useful as its delivery mechanism. Raw GeoJSON outputs are provided for NGO GIS teams. Simplified human-readable reports are generated for cooperative partners. The core platform does not make decisions — it surfaces information that enables better ones.
+**Key design note on delivery:** The Prescribe phase is only as useful as its delivery mechanism. NGO GIS teams get GeoTIFF and GeoPackage files (`--out`, `outputs/gis.py`), which QGIS and ArcGIS Pro open natively, so they can work in the tools they already use. Simplified human-readable reports are generated for cooperative partners. The core platform does not make decisions — it surfaces information that enables better ones.
 
 ---
 
@@ -809,7 +813,7 @@ Plugins that assume a profile shape must check it in `validate_config` and opt o
 
 ### Provenance
 
-Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); …") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
+Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); …") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. GIS files (`--out`) carry the same lines in every layer's metadata (`data_1`, `caveat_1`, …, `plugins`), beside a `run.json` that lists every layer and a `report.txt` that is the report as printed, so a layer opened in QGIS or ArcGIS Pro, or copied elsewhere, still names its data. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
 
 **Only what was scored.** Results print `provenance_for(variables)`: the source's data plus the definitions of the variables this crop scores (and altitude only when scored), not every definition the run knows. A source without per-variable definitions gives its full `provenance()`.
 

@@ -139,3 +139,17 @@ class TestLossZoneDetector:
         assert mask[0, 1] is np.bool_(False)  # current too low
         assert mask[1, 0] is np.bool_(False)  # delta not severe enough
         assert mask[1, 1] is np.bool_(False)  # positive delta
+
+
+class TestDefinition:
+    """The rule in words, for anyone reading a zone layer outside Groundshift."""
+
+    def test_says_the_rule_with_the_thresholds_in_use(self):
+        assert LossZoneDetector().definition == (
+            "suitability now 0.3 or more and falling by more than 0.1"
+        )
+
+    def test_follows_the_thresholds_it_was_given(self):
+        assert LossZoneDetector(current_threshold=0.25, delta_threshold=0.15).definition == (
+            "suitability now 0.25 or more and falling by more than 0.15"
+        )

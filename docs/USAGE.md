@@ -402,6 +402,31 @@ Whether a farmer can act on a recommendation depends on more than climate. Presc
 
 ---
 
+### Using the results in QGIS or ArcGIS Pro
+
+Any phase can also write its results as files a GIS opens directly, so you can work with them in the tools you already use. Add `--out` and a new (or empty) folder:
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase prescribe --out outputs/coffee_ethiopia
+```
+
+The report prints as usual and ends with `files:   outputs/coffee_ethiopia (run.json lists each layer)`. The folder holds:
+
+| Phase | Files |
+|-------|-------|
+| describe | `suitability.tif`; `divergence.tif` with `--imagery sentinel2`; `ndvi_trend.tif` with `--imagery landsat`; `anchors.gpkg`, the calibration anchors' boxes with their scores |
+| predict | `suitability_<scenario>_<period>.tif` for each projection, e.g. `suitability_ssp245_2021-2040.tif` |
+| prescribe | `suitability_baseline.tif`, and for each projection `change_…tif` (−1 to +1), `opportunity_…tif` and `loss_…tif` |
+| all | `run.json` (every layer, what it is, and the run's provenance) and `report.txt` (the report exactly as printed) |
+
+Grids are GeoTIFF, on the climate data's own longitude/latitude grid (EPSG:4326; WorldClim's cells are 10′, about 18 km); anchors are a GeoPackage. Cells with no score (sea, or outside the data) are blank. In the opportunity and loss layers 1 means the cell is in the zone, 0 that it is not, and blank that there is no data: Groundshift does not know, which is not the same as "not a zone". Each layer's name says its rule, e.g. "1 = suitability now below 0.3 and rising by more than 0.1".
+
+Open them as you would any raster or vector file: drag them into QGIS, or use Add Data in ArcGIS Pro. Each layer carries the run's provenance in its metadata (in QGIS: Layer Properties → Information): the crop, region and phase, the climate data and models (`data_1`, `data_2`), the water regime, every caveat (`caveat_1`, …), season definitions where the crop has them, and the plugins (`none` today). A layer copied out of the folder still says what it rests on. The files were checked by opening a real run in QGIS 3.20; ArcGIS Pro reads GeoTIFF and GeoPackage, but they have not yet been tested in it.
+
+The folder must be new or empty, so one run's files are never mixed with another's; nothing is written if the run fails. The files carry the same licences as the data behind them; prescribe's `run.json` includes the Prindex land tenure figures, which are CC BY-NC 4.0 (non-commercial use only).
+
+---
+
 ### Using Your Own Climate Data
 
 An organisation with better local data, such as a national meteorological service's gridded climate, can use it as the baseline. Put the 36 monthly GeoTIFFs (minimum and maximum temperature, and precipitation, one file per month) in a folder with a manifest:

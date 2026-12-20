@@ -58,6 +58,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **REST API** — FastAPI service; crops, regions, emerging, runs, packages, and transitions endpoints all live; `GET /api/v1/packages/{crop_id}/{region_id}` streams a pre-generated MBTiles file for offline download
 - **MBTiles export** — `scripts/export_mbtiles.py` converts any zone mask to a CivTAK-compatible MBTiles tile archive (zoom 4–10, TMS y-flip, configurable RGBA overlay colour)
 - **KMZ export** — `scripts/export_kmz.py` converts any zone mask to KMZ (ZIP-compressed KML); one Polygon placemark per zone cell, ABGR colour-coded; CivTAK native format for polygon overlays
+- **GIS files for QGIS and ArcGIS Pro** — `--out folder` writes a run's grids as GeoTIFF (suitability, change, opportunity and loss zones, imagery) and its calibration anchors as a GeoPackage, with `run.json` and the printed report; every layer carries the run's data, caveats and plugins in its metadata, so it still says what it rests on when opened elsewhere (docs/USAGE.md, "Using the results in QGIS or ArcGIS Pro")
 - **Opportunity zone identification with infrastructure context** — scoring against cooperative and market access layers (planned)
 - **Plugin architecture** — evidence layers drop in without touching core logic and auto-register on data file presence; each runs only in the phases it names, uses the run's own period and scenario, and is named with its data beside every score it changes
 - **Confidence visualization** — uncertainty surfaces alongside every suitability output
@@ -375,7 +376,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -416,6 +417,7 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | TransitionRecommender (Jaccard envelope overlap across candidate crop profiles) | ✓ Complete |
 | LandsatSource (file-backed ImagerySource, OLS trend slope GeoTIFF) | ✓ Complete |
 | CLI (`groundshift run --crop --region --phase --source --baseline --imagery`) | ✓ Complete |
+| GIS files (`--out`: GeoTIFF grids and GeoPackage anchors carrying the run's provenance; opened in QGIS 3.20, not yet tested in ArcGIS Pro) | ✓ Complete |
 | Raster utility (geodataframe_to_modifier) | ✓ Complete |
 | WorldClim download script | ✓ Complete |
 | ERA5 download script | ✓ Complete |
