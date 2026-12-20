@@ -284,3 +284,20 @@ def test_an_irrigated_anchor_must_say_how_we_know(tmp_path):
 def test_an_unknown_anchor_water_regime_is_refused_on_load(tmp_path):
     with pytest.raises(ValueError, match="rainfed, irrigated"):
         load_profile_from_yaml(_anchor_file(tmp_path, "    water: flooded\n"))
+
+
+def test_an_anchor_with_an_elevation_band_and_its_source_loads(tmp_path):
+    lines = "    elevation_m: [991, 2263]\n    elevation_source: Moat et al. 2017\n"
+    assert load_profile_from_yaml(_anchor_file(tmp_path, lines))
+
+
+def test_an_elevation_band_must_say_where_it_comes_from(tmp_path):
+    with pytest.raises(ValueError, match="elevation_source"):
+        load_profile_from_yaml(_anchor_file(tmp_path, "    elevation_m: [991, 2263]\n"))
+
+
+@pytest.mark.parametrize("band", ["[991]", "[991, 2263, 3000]", "[low, high]", "1500"])
+def test_an_elevation_band_is_two_numbers(tmp_path, band):
+    lines = f"    elevation_m: {band}\n    elevation_source: Moat et al. 2017\n"
+    with pytest.raises(ValueError, match="elevation_m"):
+        load_profile_from_yaml(_anchor_file(tmp_path, lines))

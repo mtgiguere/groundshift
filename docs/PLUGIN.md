@@ -493,9 +493,12 @@ calibration_anchors:
   - id: yirgacheffe_sidama               # unique id, snake_case
     name: Yirgacheffe / Sidama           # human-readable name for output
     role: origin_center                  # origin_center | production_reference | stress_reference
-    bbox: [37.0, 5.0, 40.0, 9.0]        # [min_lon, min_lat, max_lon, max_lat]
+    bbox: [37.90, 5.84, 39.14, 7.17]    # [min_lon, min_lat, max_lon, max_lat]
     notes: "Coffea arabica origin. Declining scores here are the most important
             signal the platform can produce."
+    bbox_source: "Sidama and Gedio zones, geoBoundaries ETH ADM2 ..."  # optional: where the box comes from
+    elevation_m: [991, 2263]             # optional: judge only cells in this band (metres, inclusive)
+    elevation_source: "Moat et al. 2017 ..."  # required with elevation_m: where the band comes from
 
   - id: colombia_huila
     name: Colombia Huila
@@ -527,6 +530,8 @@ calibration_anchors:
     water_source: >-                     # required when irrigated
       "These [rivers] provide water for ... irrigated lands, composed of vineyards" ...
 ```
+
+**Elevation band.** Where the crop map can't place a crop (national statistics only), an anchor can be limited to a published elevation range. Only cells within `elevation_m` (inclusive, by WorldClim's elevation on the score grid) are judged, and the output says so: `cells at 991-2263 m only (43 cells)`. `elevation_source` is required, and the profile loader refuses a band that isn't two numbers or doesn't run low to high. A band where the box has no cells scores `n/a`, not an alert. Use a range measured where the crop grows (a field survey, say), not one read off a climate model, or the anchor stops being an independent check.
 
 Anchors outside the current run region produce `n/a (outside region)` — not an alert.
 This is safe: `NaN < 0.70` is `False` in Python.
