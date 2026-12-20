@@ -105,3 +105,25 @@ def test_missing_file_error_is_gaez_specific_but_still_a_file_not_found_error(tm
 def test_filename_is_the_gaez_file_the_source_reads(tmp_path):
     # Ingest asks the source for file names, so the two cannot drift apart.
     assert _make_source(tmp_path).filename("COF") == COFFEE_BASELINE
+
+
+def test_the_climate_only_layer_is_read_from_its_own_mapset(tmp_path):
+    # GAEZ v5's agro-climatic module (RES02) publishes FC0, the combined
+    # temperature, moisture and agro-climatic constraint factor, 0-10000 like
+    # the suitability index, under 4-letter crop codes.
+    from groundshift.core.reference.gaez_source import CLIMATE_ONLY, GaezSource
+
+    name = "GAEZ-V5.RES02-FC0.HP8100.AGERA5.HIST.WHEA.LRLM.tif"
+    _write_gaez_tif(tmp_path / name, np.full((25, 20), 6000))
+    source = GaezSource(tmp_path, mapset=CLIMATE_ONLY)
+    assert source.filename("WHEA") == name
+    assert float(source.fetch("WHEA", REGION).mean()) == pytest.approx(0.6)
+
+
+def test_the_default_mapset_is_the_suitability_index(tmp_path):
+    from groundshift.core.reference.gaez_source import SUITABILITY, GaezSource
+
+    assert SUITABILITY == "RES05-SXX"
+    assert GaezSource(tmp_path).filename("COF") == GaezSource(
+        tmp_path, mapset=SUITABILITY
+    ).filename("COF")

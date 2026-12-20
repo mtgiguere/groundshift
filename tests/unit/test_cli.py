@@ -410,9 +410,10 @@ class TestRunDescribe:
 
     # --- GAEZ v5 reference comparison ---
 
-    def _run_with_comparison(self, comparison, **arg_overrides):
+    def _run_with_comparison(self, comparison, climate=None, **arg_overrides):
         result = _fake_describe_result()
         result.gaez_comparison = comparison
+        result.gaez_climate_comparison = climate
         with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
             with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
                 run_describe(self._args(gaez=True, **arg_overrides))
@@ -425,6 +426,9 @@ class TestRunDescribe:
             with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
                 run_describe(self._args(gaez=True))
         assert isinstance(runner_cls.call_args.kwargs["gaez_source"], GaezSource)
+        # and GAEZ's climate-only layer, read from its agro-climatic module
+        climate = runner_cls.call_args.kwargs["gaez_climate_source"]
+        assert climate.filename("WHEA").startswith("GAEZ-V5.RES02-FC0.")
 
     def test_without_gaez_flag_the_runner_gets_no_gaez_source(self):
         with patch("groundshift.cli.DescribePhaseRunner") as runner_cls:
@@ -432,6 +436,26 @@ class TestRunDescribe:
             with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
                 run_describe(self._args())
         assert runner_cls.call_args.kwargs["gaez_source"] is None
+        assert runner_cls.call_args.kwargs["gaez_climate_source"] is None
+
+    def test_both_gaez_references_print_labelled(self, capsys):
+        from groundshift.models.gaez_comparison_result import GaezComparisonResult
+
+        def comparison(r, diff):
+            return GaezComparisonResult(
+                surface=xr.DataArray(np.zeros((2, 2))),
+                n_cells=4,
+                mean_difference=diff,
+                mean_absolute_difference=abs(diff),
+                correlation=r,
+            )
+
+        self._run_with_comparison(comparison(0.57, 0.213), climate=comparison(0.641, 0.063))
+        lines = capsys.readouterr().out.splitlines()
+        soil = next(line for line in lines if "soil and terrain included" in line)
+        climate = next(line for line in lines if "climate only" in line)
+        assert "r=0.570" in soil and "mean diff=+0.213" in soil
+        assert "r=0.641" in climate and "mean diff=+0.063" in climate
 
     def test_gaez_comparison_line_shows_correlation_and_differences(self, capsys):
         from groundshift.models.gaez_comparison_result import GaezComparisonResult
@@ -463,9 +487,8 @@ class TestRunDescribe:
             mean_absolute_difference=0.2,
             correlation=0.5,
         )
-        self._run_with_comparison(comparison)
-        gaez_line = next(line for line in capsys.readouterr().out.splitlines() if "GAEZ" in line)
-        gaez_line.encode("cp1252")
+        self._run_with_comparison(comparison, climate=comparison)
+        capsys.readouterr().out.encode("cp1252")
 
     def test_gaez_comparison_with_no_overlapping_cells_says_so(self, capsys):
         from groundshift.models.gaez_comparison_result import GaezComparisonResult
@@ -501,7 +524,8 @@ class TestRunDescribe:
 
     def test_gaez_flag_on_a_crop_gaez_does_not_model_says_so(self, capsys):
         self._run_with_comparison(None, crop="wine_grape")
-        assert "GAEZ v5 has no layer for this crop" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert out.count("GAEZ v5 has no layer for this crop") == 2
 
     def test_missing_gaez_data_raises_system_exit_naming_the_ingest_script(self):
         from groundshift.core.reference.gaez_source import GaezDataNotFoundError
