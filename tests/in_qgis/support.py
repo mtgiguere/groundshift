@@ -33,7 +33,7 @@ ABOUT = {
 }
 
 
-def write_tif(path, values):
+def write_tif(path, values, what=""):
     rows, cols = len(values), len(values[0])
     ds = gdal.GetDriverByName("GTiff").Create(str(path), cols, rows, 1, gdal.GDT_Float32)
     ds.SetGeoTransform((38.0, 1.0, 0.0, 8.0, 0.0, -1.0))
@@ -42,6 +42,7 @@ def write_tif(path, values):
     ds.SetProjection(srs.ExportToWkt())
     band = ds.GetRasterBand(1)
     band.SetNoDataValue(float("nan"))
+    band.SetDescription(what)  # as the engine writes it (its long_name)
     for r, row in enumerate(values):
         band.WriteArray(_array([row]), 0, r)
     band.FlushCache()
@@ -88,7 +89,7 @@ def write_run(folder, layers, about=None):
             write_anchors(folder / file, content)
             entries.append({"file": file, "what": what, "type": "vector", "kind": kind})
         else:
-            write_tif(folder / file, content)
+            write_tif(folder / file, content, what)
             entries.append({"file": file, "what": what, "type": "raster", "kind": kind})
     record = {"groundshift": "0.1.0", "about": about or ABOUT, "layers": entries,
               "report": "report.txt"}  # fmt: skip

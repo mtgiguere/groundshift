@@ -79,6 +79,7 @@ class TestDialog(unittest.TestCase):
         log = self.dialog.log.toPlainText()
         self.assertIn("Groundshift — Describe phase (Karacadağ)", log)
         self.assertIn("--crop coffee --region ethiopia --phase describe", log)
+        self.assertIn("Loaded 1 layer into 'Groundshift: coffee, ethiopia, describe", log)
 
     def test_qgis_s_python_and_gdal_settings_do_not_reach_groundshift(self):
         # python-qgis.bat sets PYTHONHOME, PYTHONPATH, PROJ_LIB and GDAL_DATA, as QGIS does.

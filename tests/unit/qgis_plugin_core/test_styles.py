@@ -9,13 +9,47 @@ from qgis_plugin.groundshift_qgis import styles
 
 
 class TestSuitability:
-    def test_one_hue_from_light_at_zero_to_dark_at_one(self):
-        style = styles.raster_style("suitability")
-        assert style.interpolated
-        assert [s.value for s in style.stops][0] == 0.0
-        assert [s.value for s in style.stops][-1] == 1.0
-        assert style.stops[0].color == "#cce3fd"
-        assert style.stops[-1].color == "#0e3d7e"
+    def test_unsuitable_is_a_faint_veil_so_the_basemap_shows(self):
+        # Most of a region scores 0; drawn in blue it buried borders and place
+        # names. Faint grey still tells it apart from blank (no data).
+        first = styles.raster_style("suitability").stops[0]
+        assert (first.value, first.color, first.label) == (0.0, "#efefef", "0: unsuitable")
+        assert first.opacity == styles.NOT_OPACITY < 1
+
+    def test_where_the_crop_can_grow_one_hue_light_to_dark(self):
+        blues = styles.raster_style("suitability").stops[1:]
+        assert [(b.value, b.color) for b in blues] == [
+            (0.01, "#84b9f3"),
+            (0.25, "#519ced"),
+            (0.5, "#257de0"),
+            (0.75, "#1757ac"),
+            (1.0, "#0e3d7e"),
+        ]
+        assert all(b.opacity == 1 for b in blues)
+
+    def test_the_key_says_what_each_shade_means_in_numbers_not_invented_classes(self):
+        # No "marginal" or "good": those would need cited cut-offs.
+        labels = [s.label for s in styles.raster_style("suitability").stops]
+        assert labels == ["0: unsuitable", "just above 0", "0.25", "0.5", "0.75", "1: optimal"]
+
+
+class TestOpacity:
+    @pytest.mark.parametrize("kind", ["suitability", "opportunity", "loss"])
+    def test_grids_let_the_basemap_show_through(self, kind):
+        assert styles.raster_style(kind).layer_opacity == styles.GRID_OPACITY == 0.75
+
+    def test_signed_grids_too(self):
+        assert styles.raster_style("change", extent=0.5).layer_opacity == 0.75
+
+    def test_not_a_zone_and_unsuitable_share_one_veil(self):
+        not_in = styles.raster_style("loss").stops[1]
+        assert not_in.opacity == styles.NOT_OPACITY
+
+
+class TestLabels:
+    def test_labels_have_a_white_halo_to_read_over_any_colour(self):
+        assert styles.LABEL_HALO_COLOR == "#ffffff"
+        assert styles.LABEL_HALO_MM > 0
 
 
 class TestChange:
@@ -26,6 +60,40 @@ class TestChange:
             (0.0, "#efefef"),
             (0.6, "#1b64be"),
         ]
+
+    @pytest.mark.parametrize("kind", ["change", "divergence", "trend"])
+    def test_no_change_is_the_faint_veil_so_the_basemap_shows(self, kind):
+        # Most cells barely change; drawn solid grey, they hid the whole region.
+        low, middle, high = styles.raster_style(kind, extent=0.6).stops
+        assert middle.opacity == styles.NOT_OPACITY
+        assert low.opacity == high.opacity == 1
+
+    @pytest.mark.parametrize(
+        ("kind", "labels"),
+        [
+            (
+                "change",
+                ["-0.6 or less: less suitable", "0: no change", "+0.6 or more: more suitable"],
+            ),
+            ("trend", ["-0.6 or less: browning", "0: no trend", "+0.6 or more: greening"]),
+            (
+                "divergence",
+                [
+                    "-0.6 or less: vegetation above its climate score",
+                    "0: they agree",
+                    "+0.6 or more: vegetation below its climate score",
+                ],
+            ),
+        ],
+    )
+    def test_the_key_says_what_each_end_means(self, kind, labels):
+        assert [s.label for s in styles.raster_style(kind, extent=0.6).stops] == labels
+
+    def test_the_scale_ignores_the_most_extreme_two_percent_at_each_end(self):
+        # QGIS's own default range for its cumulative count cut: one extreme
+        # cell (ssp585 2081-2100 reached +0.97 where most change is under 0.3)
+        # would otherwise wash every other cell out to grey.
+        assert styles.CUMULATIVE_CUT == (0.02, 0.98)
 
     @pytest.mark.parametrize("kind", ["change", "divergence", "trend"])
     def test_signed_layers_need_their_extent(self, kind):

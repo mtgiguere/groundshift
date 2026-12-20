@@ -12,6 +12,7 @@ from __future__ import annotations
 from qgis.core import (
     Qgis,
     QgsCategorizedSymbolRenderer,
+    QgsColorRampLegendNodeSettings,
     QgsColorRampShader,
     QgsFillSymbol,
     QgsPalettedRasterRenderer,
@@ -21,6 +22,7 @@ from qgis.core import (
     QgsRasterShader,
     QgsRendererCategory,
     QgsSingleBandPseudoColorRenderer,
+    QgsUnitTypes,
     QgsVectorLayer,
     QgsVectorLayerSimpleLabeling,
 )
@@ -40,6 +42,7 @@ def load_run(run: engine.Run, project: QgsProject | None = None):
     layers = [(entry, _open(entry)) for entry in run.layers]
     extents = _signed_extents(layers)
     ordered = sorted(layers, key=lambda pair: _DRAW_ORDER.index(pair[0].kind))
+    shown = engine.visible_by_default(run.layers)
     for entry, layer in ordered:
         if not layer.isValid():
             raise ValueError(f"QGIS could not open {entry.path}")
@@ -52,7 +55,10 @@ def load_run(run: engine.Run, project: QgsProject | None = None):
         else:
             _style_raster(layer, styles.raster_style(entry.kind, extents.get(entry.kind)))
         project.addMapLayer(layer, False)
-        group.addLayer(layer)
+        node = group.addLayer(layer)
+        # Stacked grids hide each other: the rest load switched off, their keys shut.
+        node.setItemVisibilityChecked(entry.name in shown)
+        node.setExpanded(entry.name in shown)
     return group
 
 
@@ -63,12 +69,13 @@ def _open(entry: engine.Layer):
 
 
 def _signed_extents(layers) -> dict:
-    """One scale per signed kind across the run, so every change layer reads alike."""
+    """One scale per signed kind across the run, so every change layer reads alike,
+    from each layer's 2-98% cumulative cut (styles.CUMULATIVE_CUT)."""
     ranges = {}
     for entry, layer in layers:
         if entry.kind in styles.SIGNED_KINDS and layer.isValid():
-            stats = layer.dataProvider().bandStatistics(1)
-            ranges.setdefault(entry.kind, []).append((stats.minimumValue, stats.maximumValue))
+            cut = layer.dataProvider().cumulativeCut(1, *styles.CUMULATIVE_CUT)
+            ranges.setdefault(entry.kind, []).append(cut)
     # A Landsat NDVI trend is thousandths per year: its scale steps in thousandths.
     return {
         kind: styles.symmetric_extent(r, step=0.001 if kind == "trend" else 0.1)
@@ -99,6 +106,11 @@ def _style_raster(layer: QgsRasterLayer, style: styles.RasterStyle) -> None:
         )
         shader = QgsRasterShader()
         shader.setRasterShaderFunction(ramp)
+        # The key lists each labelled stop; QGIS's default is a bare gradient
+        # headed "Band 1 (Gray)", which says nothing about what a shade means.
+        legend = QgsColorRampLegendNodeSettings()
+        legend.setUseContinuousLegend(False)
+        ramp.setLegendSettings(legend)
         renderer = QgsSingleBandPseudoColorRenderer(provider, 1, shader)
         renderer.setClassificationMin(low)
         renderer.setClassificationMax(high)
@@ -109,6 +121,7 @@ def _style_raster(layer: QgsRasterLayer, style: styles.RasterStyle) -> None:
             [QgsPalettedRasterRenderer.Class(s.value, _color(s), s.label) for s in style.stops],
         )
     layer.setRenderer(renderer)
+    layer.setOpacity(style.layer_opacity)
 
 
 def _outline(color: str, width: str) -> QgsFillSymbol:
@@ -130,6 +143,14 @@ def _style_anchors(layer: QgsVectorLayer) -> None:
     settings = QgsPalLayerSettings()
     settings.fieldName = styles.ANCHOR_LABEL_EXPRESSION
     settings.isExpression = True
+    text = settings.format()
+    halo = text.buffer()
+    halo.setEnabled(True)
+    halo.setSize(styles.LABEL_HALO_MM)
+    halo.setSizeUnit(QgsUnitTypes.RenderMillimeters)
+    halo.setColor(QColor(styles.LABEL_HALO_COLOR))
+    text.setBuffer(halo)
+    settings.setFormat(text)
     layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
     layer.setLabelsEnabled(True)
 
