@@ -31,6 +31,7 @@ def _make_layer(security_value: float) -> LayerData:
         time_range=_TIME_RANGE,
         data=da,
         metadata={},
+        provenance="test security scores",
     )
 
 

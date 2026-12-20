@@ -157,3 +157,19 @@ def test_coffee_scores_the_coldest_months_minimum_from_sys_via_gruter():
     source = profile["threshold_sources"]["coldest_month_min_temp_c"]
     assert "Grüter" in source and "Sys" in source
     assert "frost" not in (profile.get("not_scored") or {})
+
+
+_RETIRED_PLUGIN_KEYS = (
+    "frost_threshold_c",
+    "precip_viable_min_mm",
+    "precip_optimal_min_mm",
+    "heat_max_threshold_c",
+)
+
+
+@pytest.mark.parametrize("path", sorted(_PROFILES_DIR.glob("*.yaml")), ids=lambda p: p.stem)
+def test_no_profile_keeps_the_retired_plugins_uncited_thresholds(path):
+    # Read by the frost, drought and heat plugins, retired December 2026: they
+    # were never cited, and the drought keys repeated the envelope's rainfall.
+    profile = load_profile_from_yaml(path)
+    assert [k for k in _RETIRED_PLUGIN_KEYS if k in profile] == []

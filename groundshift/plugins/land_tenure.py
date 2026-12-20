@@ -55,6 +55,7 @@ class LandTenurePlugin(GroundshiftPlugin):
             time_range=time_range,
             data=clipped,
             metadata={"variable": "security_score", "source": "prindex"},
+            provenance=f"{path.name}: built by scripts/ingest/download_land_tenure.py",
         )
 
     def score(self, layer_data: LayerData, crop_profile: dict) -> SuitabilityModifier:

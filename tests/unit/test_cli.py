@@ -1208,6 +1208,52 @@ class TestRunPrescribe:
         assert "0.82" in out
 
 
+class TestOutputsNameTheirPlugins:
+    """Every output names its data, plugins included: a run says which plugins
+    changed its scores and what data they used, or that none did."""
+
+    @staticmethod
+    def _with_plugins(*lines):
+        suitability = _fake_suitability()
+        return SuitabilityResult(
+            score=suitability.score, confidence=suitability.confidence, plugins=tuple(lines)
+        )
+
+    def test_describe_says_when_no_plugin_changed_the_score(self, capsys):
+        result = DescribeResult(suitability=self._with_plugins())
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(TestRunDescribe()._args())
+        assert "  plugins: none\n" in capsys.readouterr().out
+
+    def test_describe_names_each_plugin_and_its_data(self, capsys):
+        result = DescribeResult(
+            suitability=self._with_plugins("Frost: ERA5 daily minimum, 1981-2000")
+        )
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(TestRunDescribe()._args())
+        assert "  plugins:\n    - Frost: ERA5 daily minimum, 1981-2000\n" in capsys.readouterr().out
+
+    def test_predict_names_the_plugins_of_its_projections_once(self, capsys):
+        lines = ("Frost: projected daily minimum",)
+        result = PredictResult(
+            projections=[
+                PredictProjection("ssp245", 2040, self._with_plugins(*lines)),
+                PredictProjection("ssp585", 2100, self._with_plugins(*lines)),
+            ]
+        )
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=result):
+            run_predict(TestRunPredict()._args())
+        out = capsys.readouterr().out
+        assert out.count("Frost: projected daily minimum") == 1
+
+    def test_predict_says_when_no_plugin_changed_a_projection(self, capsys):
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(TestRunPredict()._args())
+        assert "  plugins: none\n" in capsys.readouterr().out
+
+
 class TestAnchorCells:
     """Anchors are judged where the crop is grown when the crop map is on disk."""
 

@@ -39,10 +39,6 @@ not_scored:
     556:231-241, Table 1) give at most 3 consecutive months under 100 mm, but
     the Côte d'Ivoire and Ghana belt averages 3.7 (Schroth et al. 2016).
 
-frost_threshold_c: 15.0
-precip_viable_min_mm: 1250.0
-precip_optimal_min_mm: 1500.0
-heat_max_threshold_c: 32.0
 
 calibration_anchors:
   - id: cote_divoire_southwest

@@ -47,10 +47,6 @@ not_scored:
     withstand minimum temperatures much below 15° F", Hartmann & Porlingis 1957),
     but monthly mean minimums cannot show single cold nights.
 
-frost_threshold_c: -7.0
-precip_viable_min_mm: 200.0
-precip_optimal_min_mm: 400.0
-heat_max_threshold_c: 40.0
 
 calibration_anchors:
   - id: levant_origin

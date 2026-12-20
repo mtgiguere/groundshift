@@ -11,7 +11,9 @@ For system architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Groundshift's core pipeline computes crop suitability from climate projections and satellite imagery. A plugin adds an additional evidence layer — pest and disease risk, frost events, groundwater stress, land tenure context, or anything else that affects whether a location is a real opportunity or a real threat for a given crop.
 
-Plugins do not replace the core calculation. They submit **signed modifiers** — adjustments with confidence weights — that the core aggregator combines with the base score. This keeps the core stable and the plugin simple.
+Plugins do not replace the core calculation. Describe and predict plugins submit **signed modifiers** — adjustments with confidence weights — that the core aggregator combines with the base score. Prescribe plugins add context beside recommendations and never change a score. This keeps the core stable and the plugin simple.
+
+No plugin ships that changes a score today. Six did until December 2026; they were retired because they counted the envelope's own variables twice, used annual means for what happens on single days, or rested on numbers no one had cited (see [Retired plugins](#retired-plugins), which also says what a sound version of each would need).
 
 A plugin author's job is:
 1. Know something the core doesn't (pest spread risk, aquifer depletion, frost frequency)
@@ -62,7 +64,15 @@ class GroundshiftPlugin(ABC):
     ) -> LayerData:
         """
         Retrieve whatever external data your plugin needs.
-        Return it as a LayerData object.
+        Return it as a LayerData object, with provenance naming the
+        dataset, its period and (for a projection) its scenario.
+
+        time_range is the run's own: in predict it carries the projection's
+        scenario and horizon_year. Data that depends on them must be the
+        data for those values; if you have none, raise FileNotFoundError
+        naming the file and how to make it. Never fall back to a default
+        scenario or year: the score would be labelled with one period and
+        computed from another.
 
         Keep I/O here — keep score() pure.
 
@@ -126,6 +136,19 @@ class GroundshiftPlugin(ABC):
 
 ---
 
+## Rules every plugin keeps
+
+These are the same rules the climate envelope keeps (ARCHITECTURE.md, "Provenance").
+
+1. **Run only in the phases you name.** Describe and predict plugins change scores. Prescribe plugins give context beside a recommendation and never change a score.
+2. **Use the run's own period and scenario, or refuse.** See `fetch_data` above.
+3. **Name your data.** `LayerData.provenance` is printed with every result your plugin changes.
+4. **Cite every threshold.** A number that decides a score, whether it is a profile key your plugin reads or a constant in your code, needs a source in the code and in this document's plugin index, as envelope thresholds do. If no source exists, say so with the number rather than leave it bare.
+5. **Measure something the envelope does not.** A plugin that scores annual rainfall or annual mean temperature again counts the same variable twice.
+6. **Match the measure to the harm.** Frost, heat and disease happen on days and nights, not in monthly or annual means. A plugin for them needs daily (or hourly) data.
+
+---
+
 ## Data Models
 
 ### PluginMetadata
@@ -142,8 +165,10 @@ class PluginMetadata:
                                 # Use ["*"] to indicate all crops
     data_sources: list[str]     # Names of external data sources used
     requires_network: bool      # True if fetch_data calls external APIs
-    phase_applicability: list[str]  # ["describe", "predict", "prescribe"]
-                                    # Which phases this plugin is meaningful for
+    phase_applicability: list[str]  # one or more of "describe", "predict", "prescribe"
+                                    # The scorer runs a plugin only in the phases it
+                                    # names; anything else is refused when the metadata
+                                    # is built. Prescribe plugins never change a score.
     threat_tier: str            # "existential" | "stress" | "custom"
                                 # existential: hard ceiling — if P(stressor) * (1 - factor) > 0
                                 #   reduces score to 0 regardless of climate envelope
@@ -186,8 +211,21 @@ class LayerData:
     data: Any                   # Your plugin's native data structure
                                 # Can be a GeoDataFrame, xarray Dataset,
                                 # numpy array, dict — whatever makes sense
-    metadata: dict              # Source, retrieval timestamp, any provenance
+    metadata: dict              # Anything score() needs: units, retrieval timestamp
+    provenance: str             # Required: the dataset, its period and, for a
+                                # projection, its scenario, e.g.
+                                # "CHIRPS v2.0 daily rainfall, 1981-2010".
+                                # A blank one is refused.
 ```
+
+Every output names its data. The scorer collects one line per plugin that ran, `name: provenance`, into `SuitabilityResult.plugins`, and the CLI prints them with every score they changed:
+
+```
+  plugins:
+    - Your Plugin Name: CHIRPS v2.0 daily rainfall, 1981-2010
+```
+
+or `plugins: none` when no plugin ran.
 
 ### SuitabilityModifier
 
@@ -232,123 +270,81 @@ from `PluginMetadata` into the modifier's `metadata` dict in your `score()` meth
 
 ## Minimal Working Example
 
-Here is the simplest possible plugin — a groundwater stress layer using GRACE satellite data:
+Here is a small plugin, illustrative and not shipped: frost nights from daily minimum temperature, read from a file prepared for each period and scenario. The limit and its citation come from the crop profile, so the plugin holds no uncited numbers.
 
 ```python
-# groundshift/plugins/stretch/groundwater/plugin.py
+# groundshift/plugins/frost_nights.py  (illustrative)
 
-import requests
-import geopandas as gpd
+from pathlib import Path
+
+import xarray as xr
+
+from groundshift.models.bounding_box import BoundingBox
+from groundshift.models.layer_data import LayerData
+from groundshift.models.plugin_metadata import PluginMetadata
+from groundshift.models.suitability_modifier import SuitabilityModifier
+from groundshift.models.time_range import TimeRange
 from groundshift.plugins.base import GroundshiftPlugin
-from groundshift.models import (
-    BoundingBox, TimeRange, LayerData,
-    SuitabilityModifier, PluginMetadata
-)
+from groundshift.plugins.layer_io import read_layer
 
-class GroundwaterPlugin(GroundshiftPlugin):
+
+class FrostNightsPlugin(GroundshiftPlugin):
+    def __init__(self, data_dir: Path) -> None:
+        self._data_dir = Path(data_dir)
 
     @property
     def metadata(self) -> PluginMetadata:
         return PluginMetadata(
-            plugin_id="groundwater",
-            name="Groundwater Stress (GRACE)",
+            plugin_id="frost_nights",
+            name="Frost nights",
             version="0.1.0",
-            description=(
-                "Applies a negative modifier in regions with significant "
-                "aquifer depletion as measured by GRACE satellite gravity anomalies. "
-                "Relevant for irrigation-dependent crops in water-stressed regions."
-            ),
+            description="Share of years with a night below the crop's frost limit.",
             author="Your Name",
-            compatible_crops=["*"],   # applies to all crops
-            data_sources=["NASA GRACE-FO Terrestrial Water Storage Anomaly"],
-            requires_network=True,
-            phase_applicability=["describe", "predict"]
+            compatible_crops=["*"],
+            data_sources=["a daily minimum temperature dataset"],
+            requires_network=False,
+            phase_applicability=["describe", "predict"],
+            threat_tier="stress",
         )
 
     def validate_config(self, crop_profile: dict) -> bool:
-        # Groundwater stress is relevant for explicitly irrigation-dependent crops,
-        # but also for any crop where regional groundwater depletion has been
-        # documented. Crops with irrigation_dependent: false (e.g. coffee) rely
-        # on rainfall, but can still be affected by aquifer depletion where
-        # smallholders draw on shallow wells during dry seasons.
-        #
-        # We run for all crops rather than silently skipping — the score()
-        # method will return a near-zero modifier with low confidence in
-        # regions where depletion data is absent or mild. Silent skips hide
-        # legitimate signals in edge cases (e.g. parts of Ethiopia).
-        return True
+        # Opt out unless the profile gives a limit with its source.
+        frost = crop_profile.get("frost_nights", {})
+        return "below_c" in frost and bool(frost.get("source"))
 
-    def fetch_data(
-        self,
-        region: BoundingBox,
-        time_range: TimeRange
-    ) -> LayerData:
-        # Fetch GRACE TWS anomaly data for region
-        # (Implementation connects to NASA GRACE data service)
-        tws_data = self._fetch_grace_tws(region, time_range)
-
+    def fetch_data(self, region: BoundingBox, time_range: TimeRange) -> LayerData:
+        # The run's own period: a projection names its scenario and horizon.
+        period = (
+            f"{time_range.scenario}_{time_range.horizon_year}"
+            if time_range.scenario
+            else "baseline"
+        )
+        path = self._data_dir / f"frost_nights_{period}.nc"
+        if not path.exists():
+            raise FileNotFoundError(f"{path} not found: run your ingest script for {period}")
         return LayerData(
-            plugin_id=self.metadata.plugin_id,
+            plugin_id="frost_nights",
             region=region,
             time_range=time_range,
-            data=tws_data,
-            metadata={"source": "NASA GRACE-FO", "units": "cm equivalent water height"}
+            data=read_layer(path, region),
+            metadata={"units": "share of years"},
+            provenance=f"{path.name}: daily minimum temperature, {period}",
         )
 
-    def score(
-        self,
-        layer_data: LayerData,
-        crop_profile: dict
-    ) -> SuitabilityModifier:
-        import numpy as np
-        import xarray as xr
-
-        tws = layer_data.data
-
-        # factor_value: 1.0 = no effect, 0.0 = eliminates viability entirely.
-        # Groundwater depletion reduces suitability — clamp to [0, 1].
-        raw_factor = 1.0 + (tws.anomaly_mean / 50.0)   # anomaly is negative → factor < 1
-        factor = float(np.clip(raw_factor, 0.0, 1.0))
-        conf = 0.7 if tws.record_length_years >= 10 else 0.4
-
-        # Wrap scalars as DataArrays — the aggregator expects spatial grids.
-        def _da(v: float) -> xr.DataArray:
-            return xr.DataArray(np.array([[v]]))
-
+    def score(self, layer_data: LayerData, crop_profile: dict) -> SuitabilityModifier:
+        share = layer_data.data.clip(0.0, 1.0)  # share of years with a frost night
         return SuitabilityModifier(
-            plugin_id=self.metadata.plugin_id,
+            plugin_id="frost_nights",
             region=layer_data.region,
-            factor_value=_da(factor),
-            probability=_da(1.0),       # groundwater depletion is a certain condition
-            confidence=_da(conf),
-            metadata={
-                "threat_tier": self.metadata.threat_tier,     # required by aggregator
-                "custom_weight": self.metadata.custom_weight, # required if tier is "custom"
-                "anomaly_cm": tws.anomaly_mean,
-                "record_years": tws.record_length_years,
-            },
+            factor_value=xr.zeros_like(share),  # a frost night kills the season's growth
+            probability=share,
+            confidence=xr.full_like(share, 0.7),
+            metadata={"threat_tier": self.metadata.threat_tier},
         )
 
     def describe(self, score: SuitabilityModifier) -> str:
-        anomaly = score.metadata.get("anomaly_cm", 0)
-        mean_factor = float(score.factor_value.mean())
-        if mean_factor < 0.5:
-            return (
-                f"Severe groundwater depletion detected in this region "
-                f"(GRACE anomaly: {anomaly:.1f}cm below baseline). "
-                f"Irrigation-dependent cultivation faces significant long-term water risk."
-            )
-        elif mean_factor < 0.8:
-            return (
-                f"Moderate groundwater stress detected (GRACE anomaly: {anomaly:.1f}cm). "
-                f"Water availability should be verified before investment decisions."
-            )
-        else:
-            return "Groundwater levels within normal range for this region."
-
-    def _fetch_grace_tws(self, region, time_range):
-        # ... implementation
-        pass
+        share = float(score.probability.mean())
+        return f"In about {share:.0%} of years this area has a night cold enough to damage the crop."
 ```
 
 ---
@@ -572,12 +568,10 @@ The registration logic lives in `groundshift/plugins/auto_registry.py`:
 ```python
 def build_plugin_registry(plugin_data_dir: Path) -> PluginRegistry:
     registry = PluginRegistry()
-    if any(plugin_data_dir.glob("frost_risk_min_temp_*.nc")):
-        registry.register(FrostRiskPlugin(plugin_data_dir))
-    if any(plugin_data_dir.glob("drought_stress_precip_*.nc")):
-        registry.register(DroughtStressPlugin(plugin_data_dir))
-    if any(plugin_data_dir.glob("heat_stress_mean_temp_*.nc")):
-        registry.register(HeatStressPlugin(plugin_data_dir))
+    if any(plugin_data_dir.glob("cooperative_infra_access*.nc")):
+        registry.register(CooperativeInfraPlugin(plugin_data_dir))
+    if any(plugin_data_dir.glob("land_tenure_security*.nc")):
+        registry.register(LandTenurePlugin(plugin_data_dir))
     return registry
 ```
 
@@ -586,7 +580,7 @@ To ship a new plugin:
 1. Implement `GroundshiftPlugin` and place the file in `groundshift/plugins/`
 2. Define a sentinel file pattern that uniquely matches your plugin's data files (e.g. `my_plugin_variable_*.nc`)
 3. Add a glob check for that pattern in `build_plugin_registry`
-4. Run `scripts/prepare_plugin_data.py` (or your own ingest script) to place data files in `data/plugin_data/`
+4. Run your ingest script to place data files in `data/plugin_data/`
 
 The plugin fires automatically on the next run. No env vars, no flags, no restarts required.
 
@@ -597,55 +591,36 @@ The plugin fires automatically on the next run. No env vars, no flags, no restar
 Every plugin must ship with tests. Minimum required test coverage:
 
 ```python
-# tests/unit/plugins/test_groundwater_plugin.py
+# tests/unit/plugins/test_frost_nights_plugin.py
 
-def test_validate_config_returns_true_for_all_crops():
-    # Groundwater runs for all crops — silent skips hide legitimate signals.
-    # See validate_config docstring for rationale.
-    plugin = GroundwaterPlugin()
-    for profile in [
-        {"profile_id": "coffee", "irrigation_dependent": False},
-        {"profile_id": "wheat", "irrigation_dependent": True},
-        {"profile_id": "wine_grape", "irrigation_dependent": False},
-    ]:
-        assert plugin.validate_config(profile) is True
+def test_opts_out_when_the_profile_gives_no_cited_limit(tmp_path):
+    plugin = FrostNightsPlugin(tmp_path)
+    assert plugin.validate_config({"frost_nights": {"below_c": -2.0}}) is False
+    assert plugin.validate_config({"frost_nights": {"below_c": -2.0, "source": "..."}}) is True
 
-def test_score_returns_factor_value_in_unit_range(mock_layer_data, coffee_profile):
-    plugin = GroundwaterPlugin()
-    result = plugin.score(mock_layer_data, coffee_profile)
-    assert 0.0 <= float(result.factor_value.min()) <= float(result.factor_value.max()) <= 1.0
+def test_refuses_a_scenario_it_has_no_data_for(tmp_path):
+    plugin = FrostNightsPlugin(tmp_path)
+    projection = TimeRange(START, END, scenario="ssp585", horizon_year=2060)
+    with pytest.raises(FileNotFoundError, match="ssp585_2060"):
+        plugin.fetch_data(REGION, projection)
 
-def test_score_returns_confidence_in_unit_range(mock_layer_data, coffee_profile):
-    plugin = GroundwaterPlugin()
-    result = plugin.score(mock_layer_data, coffee_profile)
-    assert 0.0 <= float(result.confidence.min()) <= float(result.confidence.max()) <= 1.0
+def test_the_layer_names_its_period(tmp_path, write_layer):
+    write_layer(tmp_path / "frost_nights_ssp245_2040.nc", 0.2)
+    projection = TimeRange(START, END, scenario="ssp245", horizon_year=2040)
+    layer = FrostNightsPlugin(tmp_path).fetch_data(REGION, projection)
+    assert "ssp245_2040" in layer.provenance
 
-def test_describe_returns_nonempty_string(mock_modifier):
-    plugin = GroundwaterPlugin()
-    result = plugin.describe(mock_modifier)
-    assert isinstance(result, str) and len(result) > 0
-
-def test_describe_is_human_readable_for_severe_depletion():
-    import numpy as np
-    import xarray as xr
-    plugin = GroundwaterPlugin()
-    modifier = SuitabilityModifier(
-        plugin_id="groundwater",
-        region=SOME_REGION,
-        factor_value=xr.DataArray(np.array([[0.2]])),   # severe depletion → low factor
-        probability=xr.DataArray(np.array([[1.0]])),
-        confidence=xr.DataArray(np.array([[0.7]])),
-        metadata={"anomaly_cm": -42.0, "record_years": 15, "threat_tier": "stress"},
-    )
-    description = plugin.describe(modifier)
-    # Should not contain raw numbers as the primary message
-    assert "depletion" in description.lower() or "stress" in description.lower()
+def test_describe_is_plain_language(mock_modifier):
+    text = FrostNightsPlugin(Path(".")).describe(mock_modifier)
+    assert "years" in text and "modifier" not in text
 ```
+
+Test what the plugin decides (opting out, refusing, naming its data), not only that values stay in range.
 
 Run tests with:
 
 ```bash
-pytest tests/unit/plugins/test_groundwater_plugin.py -v
+pytest tests/unit/plugins/test_frost_nights_plugin.py -v
 ```
 
 ---
@@ -654,19 +629,33 @@ pytest tests/unit/plugins/test_groundwater_plugin.py -v
 
 The following plugins have been identified as high-value and are available for community development. Each has an open GitHub issue with more detail.
 
-The following plugins have been identified as high-value. Shipped plugins (frost risk, drought stress, heat stress) are not listed here — see [ARCHITECTURE.md](ARCHITECTURE.md) for the shipped plugin index.
-
 | Plugin ID | Description | Primary Data Source | Crops | Priority |
 |---|---|---|---|---|
+| `frost_nights`, `heat_days` | Nights below and days above a crop's cited limits, from daily weather (see Retired plugins) | A daily weather dataset with open terms | all | High |
 | `pest_disease` | Climate-driven range expansion of crop pathogens — coffee leaf rust, grapevine downy mildew, wheat blast | CABI CPC, FAO EMPRES | coffee, wine_grape, wheat | High |
 | `phenology` | Flowering and harvest timing shifts from MODIS/Sentinel time series | MODIS MCD12Q2, Sentinel-2 | coffee, wine_grape | Medium |
-| `groundwater` | Aquifer depletion from GRACE satellite gravity anomalies | NASA GRACE-FO | wheat, olive | Medium |
-| `land_tenure` | Land ownership type context for prescribe-phase recommendations | FAO Land Tenure data, national cadasters | all | Medium |
-| `cooperative_infra` | Mill, processing, and export route accessibility scoring | OSM, national cooperative registries | coffee, cocoa | High |
+| `groundwater` | Aquifer depletion, for irrigated runs' water supply | NASA GRACE-FO | wheat, olive | Medium |
 | `wildfire_risk` | Climate-projected wildfire risk surfaces | EFFIS, FIRMS | wine_grape, olive | Low |
 | `traditional_knowledge` | Integration of documented farmer observation datasets | Various NGO/academic sources | coffee, cocoa | Research |
 
 If you are building one of these, comment on the relevant issue before starting so we can coordinate.
+
+---
+
+## Retired plugins
+
+Retired in December 2026, after an audit found that none had been run on real data and that the engine applied them in every phase, whatever they declared. Their code, data scripts and the profile keys only they read (`frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`, none of them cited) are gone; old data files left in `data/plugin_data/` register nothing.
+
+| Plugin | What it did | Why it was retired | What a sound version needs |
+|---|---|---|---|
+| `frost_risk` | The year's lowest monthly mean daily minimum (CMIP6) against `frost_threshold_c`; the score's ceiling fell from 1 at the limit to 0 at 2 °C below it | A monthly mean cannot show a frost night; the limits were uncited. Coffee now scores the coldest month's nights (bio 6) from a cited table | Nights below a cited limit, counted from daily minimum temperature |
+| `heat_stress` | Annual mean temperature against `heat_max_threshold_c` (30–40 °C) | An annual mean averages the heat away; tea now scores the warmest month's maximum (bio 5) against a cited limit | Days above a cited limit in the months the crop is in the ground, from daily maximum temperature |
+| `drought_stress` | Annual rainfall against `precip_viable_min_mm` and `precip_optimal_min_mm` | Those were the envelope's own rainfall limits, so rainfall was scored twice | A measure the envelope does not score, such as dry spells within the season from daily rainfall, with cited limits |
+| `phenology` | Growing degree days as annual mean temperature × 365, against the envelope's temperature limits × 365 | The envelope's temperature, rescaled | Heat units over the crop's own cycle, as GAEZ computes them (the winter wheat season already does this) |
+| `pest_disease` | A coffee leaf rust index peaking at 18–22 °C and 2000 mm of rain, existential tier | The index was uncited, and as a ceiling it gave arabica's best climates (20 °C, 2000 mm) a score of 0 | A published infection model on daily or hourly weather, combined as its source supports |
+| `groundwater` | GRACE-FO water storage anomaly (2018–2023) against an uncited 50 cm, for every crop | Applied to rain-fed crops, and to future periods it did not observe (it declared describe only, but the engine ignored that) | A water-supply check for irrigated runs, with a cited depletion limit |
+
+Frost and heat need the same thing the winter wheat fix needs: daily weather on an open, https-served dataset. They can come back on that.
 
 ---
 

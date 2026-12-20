@@ -33,10 +33,6 @@ threshold_sources:
     FAO Ecocrop, Zea mays L. s. mays: RMIN 400, ROPMN 600, ROPMX 1200,
     RMAX 1800 mm (annual rainfall), via Recocrop 0.4-2 (Hijmans, CRAN 2025).
 
-frost_threshold_c: 2.0
-precip_viable_min_mm: 400.0
-precip_optimal_min_mm: 600.0
-heat_max_threshold_c: 35.0
 
 calibration_anchors:
   - id: iowa_corn_belt

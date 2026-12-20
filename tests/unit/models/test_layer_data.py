@@ -19,7 +19,25 @@ def test_layer_data_stores_fields():
         time_range=TIME_RANGE,
         data=data,
         metadata={"source": "Sentinel-2"},
+        provenance="Sentinel-2 L2A NDVI, 2022",
     )
     assert layer.plugin_id == "imagery"
+    assert layer.provenance == "Sentinel-2 L2A NDVI, 2022"
     assert isinstance(layer.data, xr.DataArray)
     assert layer.metadata["source"] == "Sentinel-2"
+
+
+def test_a_layer_must_say_what_data_it_is():
+    # Every output names its data: a plugin's layer is printed with the result it changes.
+    import pytest
+
+    data = xr.DataArray(np.array([[0.6]]))
+    with pytest.raises(ValueError, match="provenance"):
+        LayerData(
+            plugin_id="p",
+            region=REGION,
+            time_range=TIME_RANGE,
+            data=data,
+            metadata={},
+            provenance=" ",
+        )

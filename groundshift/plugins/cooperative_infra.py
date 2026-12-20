@@ -55,6 +55,10 @@ class CooperativeInfraPlugin(GroundshiftPlugin):
             time_range=time_range,
             data=clipped,
             metadata={"variable": "access_score", "source": "osm"},
+            provenance=(
+                f"{path.name}: distance to OpenStreetMap facilities (Overpass), "
+                "built by scripts/ingest/download_cooperative_infra.py"
+            ),
         )
 
     def score(self, layer_data: LayerData, crop_profile: dict) -> SuitabilityModifier:

@@ -201,12 +201,6 @@ python scripts/ingest/download_landsat.py --region ethiopia
 python scripts/ingest/download_worldclim_future.py
 # Choose other climate models with --gcm MODEL [MODEL ...] (see worldclim.org/data/cmip6)
 
-# Raw CMIP6 — only needed to derive drought and heat plugin data (next step)
-python scripts/ingest/download_cmip6.py
-
-# CMIP6 minimum temperature — required for FrostRiskPlugin
-python scripts/ingest/download_cmip6_tasmin.py
-
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
 
@@ -214,13 +208,7 @@ python scripts/ingest/download_gaez.py
 python scripts/ingest/download_monfreda.py
 ```
 
-After downloading CMIP6 data, run the plugin data preparation script to derive files for the drought and heat stress plugins:
-
-```bash
-python scripts/prepare_plugin_data.py
-```
-
-Plugin files land in `data/plugin_data/`. Once they are present, all three climate threat plugins (frost risk, drought stress, heat stress) activate automatically on the next run — no configuration change needed.
+No plugin changes a score today: the frost, drought, heat, phenology, coffee leaf rust and groundwater plugins were retired in December 2026 (docs/PLUGIN.md, "Retired plugins", says why and what a sound version needs). Every run says so with `plugins: none`; when a plugin does run, that line names it and its data.
 
 ---
 
@@ -572,8 +560,7 @@ Adding a crop requires only a YAML file in `crop_profiles/`. Copy an existing pr
 
 1. `crop_id`, `name`, `scientific_name`
 2. `climate_envelope.thresholds` — temperature, precipitation, altitude viable/optimal ranges
-3. Plugin threshold keys: `frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`
-4. `calibration_anchors` — at minimum one origin center and one production reference
+3. `calibration_anchors` — at minimum one origin center and one production reference
 
 See the full crop profile specification in [PLUGIN.md](PLUGIN.md).
 
@@ -588,22 +575,14 @@ curl http://localhost:8000/api/v1/plugins
 # Response shows each plugin's status:
 # {
 #   "plugins": [
-#     {"plugin_id": "frost_risk", "status": "available", ...},
-#     {"plugin_id": "drought_stress", "status": "unavailable", ...},
-#     ...
-#   ]
+#     {"plugin_id": "cooperative_infra", "status": "unavailable", ...},
+#     {"plugin_id": "land_tenure", "status": "unavailable", ...}
+#   ],
+#   "total": 2
 # }
 ```
 
-`unavailable` means the corresponding NetCDF data file is missing from `data/plugin_data/`. Run the relevant ingest script to activate it:
-
-```bash
-# Frost risk plugin:
-python scripts/ingest/download_cmip6_tasmin.py
-
-# Drought stress + heat stress plugins:
-python scripts/prepare_plugin_data.py  # requires CMIP6 data already downloaded
-```
+`unavailable` means the plugin's NetCDF data file is missing from `data/plugin_data/`. Both plugins listed are prescribe-phase context: they never change a score, and no phase runs them yet. The CLI's `plugins:` line, printed with every describe and predict result, is the record of what changed a score.
 
 ---
 

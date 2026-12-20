@@ -33,7 +33,7 @@ class PredictPhaseRunner:
                     horizon_year=horizon,
                 )
                 envelope = compute_envelope(profile, self._source, region, tr)
-                suitability = self._scorer.run(envelope, region, tr, profile)
+                suitability = self._scorer.run(envelope, region, tr, profile, phase="predict")
                 projections.append(
                     PredictProjection(
                         scenario=scenario, horizon_year=horizon, suitability=suitability

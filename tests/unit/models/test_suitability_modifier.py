@@ -14,19 +14,19 @@ def _da(value: float) -> xr.DataArray:
 
 def _make_modifier(**kwargs) -> SuitabilityModifier:
     defaults = dict(
-        plugin_id="groundwater",
+        plugin_id="water_table",
         region=REGION,
         factor_value=_da(0.7),
         probability=_da(1.0),
         confidence=_da(0.8),
-        metadata={"source": "GRACE"},
+        metadata={"source": "a well survey"},
     )
     return SuitabilityModifier(**{**defaults, **kwargs})
 
 
 def test_suitability_modifier_stores_fields():
     m = _make_modifier()
-    assert m.plugin_id == "groundwater"
+    assert m.plugin_id == "water_table"
     assert m.region == REGION
     assert float(m.factor_value.mean()) == pytest.approx(0.7)
     assert float(m.probability.mean()) == pytest.approx(1.0)

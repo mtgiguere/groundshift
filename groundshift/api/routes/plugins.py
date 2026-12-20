@@ -5,22 +5,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from groundshift.plugins.cooperative_infra import CooperativeInfraPlugin
-from groundshift.plugins.drought_stress import DroughtStressPlugin
-from groundshift.plugins.frost_risk import FrostRiskPlugin
-from groundshift.plugins.groundwater import GroundwaterPlugin
-from groundshift.plugins.heat_stress import HeatStressPlugin
 from groundshift.plugins.land_tenure import LandTenurePlugin
-from groundshift.plugins.pest_disease import PestDiseasePlugin
-from groundshift.plugins.phenology import PhenologyPlugin
 
 _KNOWN_PLUGINS = [
-    (FrostRiskPlugin, "frost_risk_min_temp_*.nc"),
-    (DroughtStressPlugin, "drought_stress_precip_*.nc"),
-    (HeatStressPlugin, "heat_stress_mean_temp_*.nc"),
-    (GroundwaterPlugin, "groundwater_tws_*.nc"),
-    (PestDiseasePlugin, "pest_disease_clr_*.nc"),
     (CooperativeInfraPlugin, "cooperative_infra_access*.nc"),
-    (PhenologyPlugin, "phenology_gdd_*.nc"),
     (LandTenurePlugin, "land_tenure_security*.nc"),
 ]
 

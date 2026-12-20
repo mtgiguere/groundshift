@@ -52,7 +52,7 @@ For plugin development, see [PLUGIN.md](PLUGIN.md).
 │                             │                     ▼            │
 │  ┌──────────────────────────┴──────────────────────────────┐   │
 │  │                      Plugin Registry                     │   │
-│  │  climate_envelope │ imagery │ frost_risk │ pest_disease  │   │
+│  │  climate_envelope │ imagery │ plugins (by phase)        │   │
 │  └──────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -123,7 +123,7 @@ groundshift/
 │   │   │   ├── transition_recommender.py # ✓ TransitionRecommender — Jaccard envelope overlap across candidate crops
 │   │   │   └── emergence_detector.py    # Multi-signal confidence tiers — planned
 │   │   ├── aggregator.py                # ✓ three-tier aggregation (existential/stress/custom), envelope gate
-│   │   ├── scorer.py                    # ✓ runs registry plugins against envelope, returns SuitabilityResult
+│   │   ├── scorer.py                    # ✓ runs the phase's plugins against the envelope; result names each plugin and its data
 │   │   └── utils/
 │   │       └── raster.py                # ✓ geodataframe_to_modifier — rasterize GeoDataFrame to SuitabilityModifier
 │   │
@@ -141,13 +141,7 @@ groundshift/
 │   ├── plugins/
 │   │   ├── base.py                      # ✓ GroundshiftPlugin ABC (5-method contract)
 │   │   ├── registry.py                  # ✓ register, get, list_plugins; duplicate guard
-│   │   ├── auto_registry.py             # ✓ build_plugin_registry(plugin_data_dir) — globs for 8 data file patterns
-│   │   ├── frost_risk.py                # ✓ FrostRiskPlugin — existential; CMIP6 min-temp → frost probability
-│   │   ├── drought_stress.py            # ✓ DroughtStressPlugin — stress; CMIP6 precip → drought factor
-│   │   ├── heat_stress.py               # ✓ HeatStressPlugin — stress; CMIP6 mean-temp → heat factor
-│   │   ├── groundwater.py               # ✓ GroundwaterPlugin — stress; GRACE-FO TWS anomaly → depletion factor
-│   │   ├── pest_disease.py              # ✓ PestDiseasePlugin — existential; CLR climate risk → rust probability (coffee only)
-│   │   ├── phenology.py                 # ✓ PhenologyPlugin — stress; CMIP6 GDD alignment → synchrony factor
+│   │   ├── auto_registry.py             # ✓ build_plugin_registry(plugin_data_dir) — globs for each plugin's data file pattern
 │   │   ├── cooperative_infra.py         # ✓ CooperativeInfraPlugin — stress; OSM proximity → market access (prescribe)
 │   │   └── land_tenure.py               # ✓ LandTenurePlugin — stress; PRINDEX → tenure security score (prescribe)
 │   │
@@ -204,10 +198,10 @@ groundshift/
 │   │   │   ├── test_aggregator.py       # ✓ three-tier logic, probability/expected value, property tests
 │   │   │   └── test_scorer.py           # ✓
 │   │   ├── models/                      # ✓ all models covered
-│   │   ├── plugins/                     # ✓ test_plugin_base, test_registry, test_frost_risk_plugin, test_drought_stress_plugin, test_heat_stress_plugin, test_auto_registry, test_profile_plugin_compatibility
+│   │   ├── plugins/                     # ✓ test_plugin_base, test_registry, test_cooperative_infra_plugin, test_land_tenure_plugin, test_auto_registry, test_profile_plugin_compatibility
 │   │   ├── regions/                     # ✓ test_resolver.py
 │   │   ├── api/                         # ✓ test_crops, test_regions, test_emerging, test_runs, test_packages, test_transitions, test_plugins
-│   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_cmip6, test_download_landsat, test_download_cmip6_tasmin, test_prepare_plugin_data, test_mutation_audit
+│   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_landsat, test_mutation_audit
 │   │   └── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
 │   ├── integration/
 │   │   └── test_describe_phase_smoke.py # ✓ WorldClim + ERA5 + Sentinel-2 + Landsat smoke tests (skip if data absent)
@@ -232,7 +226,6 @@ groundshift/
 │   ├── export_emerging.py               # ✓ runs prescribe pipeline, writes emerging zone JSON for API
 │   ├── export_mbtiles.py                # ✓ converts zone mask (xr.DataArray) to MBTiles for CivTAK offline
 │   ├── export_kmz.py                    # ✓ converts zone mask to KMZ (ZIP/KML) for CivTAK polygon overlays
-│   ├── prepare_plugin_data.py           # ✓ derives drought_stress and heat_stress NetCDFs from raw CMIP6 files
 │   ├── mutation_audit.py                # ✓ random-sample operator-flip mutation tester (47 candidates, 11 target files)
 │   └── ingest/                          # One-time and scheduled ingestion
 │       ├── __init__.py
@@ -241,12 +234,7 @@ groundshift/
 │       ├── download_era5.py             # ✓ downloads ERA5 reanalysis to data/era5/ (requires cdsapi)
 │       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
 │       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled monthly projections (free, ~1.6 GB for defaults)
-│       ├── download_cmip6.py            # ✓ downloads raw CMIP6 via Pangeo/Google Cloud (plugin data only)
 │       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
-│       ├── download_cmip6_tasmin.py     # ✓ downloads CMIP6 tasmin (min temp), K→°C, writes frost_risk_min_temp_*.nc
-│       ├── download_grace.py            # ✓ downloads GRACE-FO TWS via NASA Earthdata, writes groundwater_tws_baseline.nc
-│       ├── download_pest_disease.py     # ✓ derives CLR risk from CMIP6 temp+precip, writes pest_disease_clr_*.nc
-│       ├── download_phenology.py        # ✓ derives GDD grids from CMIP6 mean-temp, writes phenology_gdd_*.nc
 │       ├── download_cooperative_infra.py # ✓ queries OSM Overpass API, writes cooperative_infra_access.nc
 │       └── download_land_tenure.py      # ✓ normalises PRINDEX scores, writes land_tenure_security.nc
 │
@@ -312,7 +300,7 @@ Each analysis run executes one or more phases in sequence. Phases share a common
 - `LossZoneDetector` is the mirror counterpart — cells currently above the suitability threshold but declining significantly. Same per-scenario+horizon boolean mask and same confidence tier logic, with signs flipped: Landsat must show negative slope, Sentinel-2 must show positive divergence.
 - `TransitionRecommender` takes the current crop profile and a list of candidate profiles and ranks them by Jaccard overlap of their viable climate ranges, averaged across all shared variables. Score of 1.0 means identical envelope; 0.0 means no overlap. This answers: *given that this region suits crop X, which alternatives have the most similar requirements?*
 - All three are wired into `run_prescribe`; the CLI prints opportunity zone counts, loss zone counts, and transition suggestions per scenario+horizon.
-- `CooperativeInfraPlugin` and `LandTenurePlugin` provide infrastructure and tenure context for prescribe-phase interpretation.
+- `CooperativeInfraPlugin` and `LandTenurePlugin` are prescribe-phase plugins: context beside recommendations, never multiplied into a score. No phase runs them yet.
 
 **Inputs:**
 - Phase 1 and Phase 2 outputs (DescribeResult + PredictResult)
@@ -803,7 +791,7 @@ Coffee scores `coldest_month_min_temp_c` (bio 6, added December 2026) from the s
 
 Places checked by hand: Bordeaux 0.35 → 0.00, the Pampas 0.55 → 0.01, the Amazon lowland 0.56 → 0.32, Brazil's Sul de Minas 0.95 → 0.60 (a region with a history of coffee frosts), Yunnan's Pu'er 0.67 → 0.43. Sidama falls because 119 of its 432 cells have coldest-month nights below 10 °C, which the table rates S2. Colombia's correlation falls because GAEZ's coffee layer is the better of arabica and robusta: it rates Colombian cells whose coldest-month nights stay above 21 °C higher than the cooler ones (0.29 against 0.19), where arabica's table rates them lower. The two now agree on the warm cells (both 0.29); the difference left is the cooler cells, which Groundshift rates 0.50 and GAEZ 0.19.
 
-Plugins that assume a profile shape must check it in `validate_config` and opt out when it is absent, rather than fall back to defaults: `PhenologyPlugin` derives degree-days from the annual temperature range, so it does not score profiles without one (it used to score them against 0–50 °C defaults, which silently reported no stress).
+Plugins that assume a profile shape must check it in `validate_config` and opt out when it is absent, rather than fall back to defaults. The retired phenology plugin once scored profiles without an annual temperature range against 0–50 °C defaults, which silently reported no stress.
 
 ### Provenance
 
@@ -901,42 +889,25 @@ def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> Gae
 
 See [PLUGIN.md](PLUGIN.md) for the full plugin development guide.
 
-### Shipped Plugins
+### The plugin contract, enforced
 
-Eight plugins are shipped across three categories. All require NetCDF files in `data/plugin_data/`; run the corresponding ingest script to generate them.
+An audit in December 2026 found that no plugin had been run on real data, and that the engine did not keep the contract plugins declared: every registered plugin ran in describe and in predict, whatever `phase_applicability` said; the CMIP6-backed plugins fell back to SSP2-4.5 and 2040 when a run named no scenario; outputs never said which plugins had changed a score; and the limits the plugins used were uncited. Now:
 
-**CMIP6-backed describe-phase plugins** (scenario + horizon files: `_{scenario}_{horizon}.nc`):
+- **Phases.** `Scorer.run(..., phase=)` takes `describe` or `predict` and runs only the plugins that name that phase. Prescribe plugins never change a score. `PluginMetadata` refuses an empty or unknown phase.
+- **The run's own period.** A plugin receives the run's `TimeRange`; in predict it carries the projection's scenario and horizon, and a plugin uses those or raises. No plugin has a default scenario or year.
+- **Named data.** `LayerData.provenance` is required. The scorer puts one line per plugin that ran into `SuitabilityResult.plugins`, and the CLI prints them as `plugins:` with every describe and predict result (`plugins: none` when none ran).
+- **Cited limits.** Plugin thresholds need sources, like envelope thresholds.
 
-| Plugin | Tier | Data file pattern | Notes |
+### Retired plugins
+
+Six plugins were retired in that audit: frost risk, drought stress, heat stress, phenology, coffee leaf rust and groundwater. Drought re-scored annual rainfall with the envelope's own limits, and phenology rescaled the envelope's annual temperature; frost and heat used monthly and annual means for harm done on single nights and days; the leaf rust index was uncited and, as a ceiling, gave arabica's best climate (20 °C, 2000 mm) a score of 0; groundwater applied a 2018–2023 observation to rain-fed crops and future periods. Their code, data scripts, tests and profile keys are gone. [PLUGIN.md](PLUGIN.md#retired-plugins) gives each one's formula, the reason, and what a sound version needs; frost and heat need daily weather, which the winter wheat fix needs too.
+
+### Remaining plugins
+
+| Plugin | Phase | Data file | Notes |
 |---|---|---|---|
-| `FrostRiskPlugin` | existential | `frost_risk_min_temp_*.nc` | `frost_threshold_c` from profile (default `0.0`) |
-| `DroughtStressPlugin` | stress | `drought_stress_precip_*.nc` | `precip_viable_min_mm`, `precip_optimal_min_mm` from profile |
-| `HeatStressPlugin` | stress | `heat_stress_mean_temp_*.nc` | `heat_max_threshold_c` from profile |
-| `PestDiseasePlugin` | existential | `pest_disease_clr_*.nc` | Coffee only (`validate_config` returns False for others); CLR risk derived from CMIP6 temp + precip |
-| `PhenologyPlugin` | stress | `phenology_gdd_*.nc` | GDD thresholds derived from `climate_envelope.thresholds.mean_annual_temp_c` in profile |
-
-**Observational baseline plugin** (single static file, scenario/horizon ignored):
-
-| Plugin | Tier | Data file | Notes |
-|---|---|---|---|
-| `GroundwaterPlugin` | stress | `groundwater_tws_baseline.nc` | GRACE-FO TWS anomaly in cm; factor_value = 1 + TWS/50, clamped [0, 1] |
-
-**Prescribe-phase infrastructure plugins** (single static files, scenario/horizon ignored):
-
-| Plugin | Tier | Data file | Notes |
-|---|---|---|---|
-| `CooperativeInfraPlugin` | stress | `cooperative_infra_access.nc` | OSM facility proximity; exponential decay, 50km half-life |
-| `LandTenurePlugin` | stress | `land_tenure_security.nc` | PRINDEX score normalised 0–100 → 0–1 |
-
-**Scoring formulas (CMIP6 plugins):**
-
-- Frost: `probability = ((threshold − min_temp) / 2.0).clip(0, 1)`, `factor_value = 0.0` (existential — frost kills crop)
-- Drought: `probability = ((optimal_min − precip) / (optimal_min − viable_min)).clip(0, 1)`, `factor_value = 1 − probability`
-- Heat: `probability = ((mean_temp − threshold) / 5.0).clip(0, 1)`, `factor_value = 1 − probability`
-- Pest/disease: `factor_value = 0.0` (existential), `probability = clr_risk.clip(0, 1)` — CLR risk = temp_score × precip_score
-- Phenology: trapezoid over GDD thresholds derived from crop temperature envelope × 365; `probability = 1.0`
-
-**Crop profile threshold keys** live at the top level of each YAML file. All shipped profiles include `frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`. Plugins whose required keys are absent skip via `validate_config → False`.
+| `CooperativeInfraPlugin` | prescribe | `cooperative_infra_access.nc` | Distance to OpenStreetMap facilities, exponential decay over 50 km; not yet run on real data |
+| `LandTenurePlugin` | prescribe | `land_tenure_security.nc` | Not yet run on real data |
 
 ### Auto-Registration
 
@@ -946,12 +917,6 @@ Plugins register themselves automatically. `build_plugin_registry(plugin_data_di
 from groundshift.plugins.auto_registry import build_plugin_registry
 
 registry = build_plugin_registry(Path("data/plugin_data"))
-# → FrostRiskPlugin        if frost_risk_min_temp_*.nc exists
-# → DroughtStressPlugin    if drought_stress_precip_*.nc exists
-# → HeatStressPlugin       if heat_stress_mean_temp_*.nc exists
-# → GroundwaterPlugin      if groundwater_tws_*.nc exists
-# → PestDiseasePlugin      if pest_disease_clr_*.nc exists
-# → PhenologyPlugin        if phenology_gdd_*.nc exists
 # → CooperativeInfraPlugin if cooperative_infra_access*.nc exists
 # → LandTenurePlugin       if land_tenure_security*.nc exists
 ```
@@ -980,7 +945,8 @@ class GroundshiftPlugin(ABC):
 
     @abstractmethod
     def fetch_data(self, region: BoundingBox, time_range: TimeRange) -> LayerData:
-        """Fetch and return the plugin's evidence data as a DataArray."""
+        """Fetch the evidence for the run's own period and scenario (time_range),
+        or raise; LayerData.provenance names the data."""
 
     @abstractmethod
     def score(self, layer_data: LayerData, crop_profile: dict) -> SuitabilityModifier:
@@ -1146,6 +1112,5 @@ GROUNDSHIFT_API_PORT=8000
 | Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections provisional until crop profiles move to growing-season variables. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Infrastructure and tenure context delivered via `CooperativeInfraPlugin` and `LandTenurePlugin`. | ✓ Functional |
 | API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |
-| Climate threat plugins | FrostRiskPlugin (existential), DroughtStressPlugin (stress), HeatStressPlugin (stress), PestDiseasePlugin (existential, coffee), PhenologyPlugin (stress). All auto-register via `build_plugin_registry`. | ✓ Functional |
-| Observational + infrastructure plugins | GroundwaterPlugin (GRACE-FO, stress), CooperativeInfraPlugin (OSM, stress, prescribe), LandTenurePlugin (PRINDEX, stress, prescribe). All auto-register. | ✓ Functional |
+| Plugins | Contract enforced (phases, the run's own period and scenario, data named with every score). Frost, drought, heat, phenology, coffee leaf rust and groundwater retired December 2026 for want of daily data and cited limits. CooperativeInfraPlugin and LandTenurePlugin are prescribe-phase context, not yet run on real data. | Contract ✓; no score-changing plugin |
 | Additional crops | Wine grape, olive, wheat profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

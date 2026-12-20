@@ -12,12 +12,6 @@ _THRESHOLDS = {
     "olive": ["mean_annual_temp_c", "annual_precipitation_mm", "altitude_m"],
     "wheat": ["annual_precipitation_mm"],
 }
-_PLUGIN_KEYS = [
-    "frost_threshold_c",
-    "precip_viable_min_mm",
-    "precip_optimal_min_mm",
-    "heat_max_threshold_c",
-]
 _ANCHOR_ROLES = {"origin_center", "production_reference", "stress_reference"}
 
 
@@ -57,20 +51,6 @@ def test_threshold_trapezoid_ordering(crop_id, variable):
     assert t["viable_min"] <= t["optimal_min"], f"{crop_id} {variable}: viable_min > optimal_min"
     assert t["optimal_min"] <= t["optimal_max"], f"{crop_id} {variable}: optimal_min > optimal_max"
     assert t["optimal_max"] <= t["viable_max"], f"{crop_id} {variable}: optimal_max > viable_max"
-
-
-@pytest.mark.parametrize("crop_id", _NEW_PROFILES)
-def test_has_all_plugin_keys(crop_id):
-    profile = _load(crop_id)
-    for key in _PLUGIN_KEYS:
-        assert key in profile, f"'{key}' missing from {crop_id}.yaml"
-
-
-@pytest.mark.parametrize("crop_id", _NEW_PROFILES)
-def test_plugin_keys_are_numeric(crop_id):
-    profile = _load(crop_id)
-    for key in _PLUGIN_KEYS:
-        assert isinstance(profile[key], (int, float)), f"{crop_id}.yaml: '{key}' is not numeric"
 
 
 @pytest.mark.parametrize("crop_id", _NEW_PROFILES)

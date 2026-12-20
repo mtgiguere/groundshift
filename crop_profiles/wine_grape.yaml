@@ -43,10 +43,6 @@ not_scored:
     Ecocrop gives -20 °C as the killing temperature during rest, but monthly mean
     minimums cannot show single cold nights, so winter kill is not scored.
 
-frost_threshold_c: -2.0
-precip_viable_min_mm: 400.0
-precip_optimal_min_mm: 700.0
-heat_max_threshold_c: 35.0
 
 calibration_anchors:
   - id: bordeaux

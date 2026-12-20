@@ -46,20 +46,6 @@ _TARGETS: dict[Path, Path] = {
         "tests/unit/models/test_suitability_modifier.py"
     ),
     Path("groundshift/models/bounding_box.py"): Path("tests/unit/models/test_bounding_box.py"),
-    Path("groundshift/plugins/frost_risk.py"): Path("tests/unit/plugins/test_frost_risk_plugin.py"),
-    Path("groundshift/plugins/drought_stress.py"): Path(
-        "tests/unit/plugins/test_drought_stress_plugin.py"
-    ),
-    Path("groundshift/plugins/heat_stress.py"): Path(
-        "tests/unit/plugins/test_heat_stress_plugin.py"
-    ),
-    Path("groundshift/plugins/groundwater.py"): Path(
-        "tests/unit/plugins/test_groundwater_plugin.py"
-    ),
-    Path("groundshift/plugins/pest_disease.py"): Path(
-        "tests/unit/plugins/test_pest_disease_plugin.py"
-    ),
-    Path("groundshift/plugins/phenology.py"): Path("tests/unit/plugins/test_phenology_plugin.py"),
     Path("groundshift/plugins/cooperative_infra.py"): Path(
         "tests/unit/plugins/test_cooperative_infra_plugin.py"
     ),

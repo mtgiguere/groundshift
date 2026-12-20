@@ -75,9 +75,3 @@ def test_every_threshold_cites_both_its_sources(variable):
     assert "DaMatta" in citation
     assert "Ecocrop" in citation
     assert "Coffea arabica" in citation
-
-
-def test_drought_plugin_uses_the_same_rainfall_floor_as_the_envelope():
-    precip = THRESHOLDS["annual_precipitation_mm"]
-    assert PROFILE["precip_viable_min_mm"] == precip["viable_min"]
-    assert PROFILE["precip_optimal_min_mm"] == precip["optimal_min"]

@@ -246,6 +246,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print(f"  baseline: {source.provenance_for(scored_variables(profile))}")
     _print_water(args.water)
     _print_caveats(profile)
+    _print_plugins(result.suitability.plugins)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
     print(f"  score:   min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}")
 
@@ -345,6 +346,16 @@ def _print_water(regime: str) -> None:
     print(f"  water:   {_WATER_LINES[regime]}")
 
 
+def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
+    # Every output names its data: the plugins that changed these scores, and theirs.
+    if not lines:
+        print("  plugins: none")
+        return
+    print("  plugins:")
+    for line in lines:
+        print(f"    - {line}")
+
+
 def _print_caveats(profile: dict) -> None:
     # How a growing season is scored, then what might not be true, said with
     # every result (core/envelope/ecocrop.py, core/envelope/caveats.py).
@@ -428,6 +439,10 @@ def run_predict(args: argparse.Namespace) -> None:
     print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
+    # Each projection names its own; the same plugin on the same data is listed once.
+    _print_plugins(
+        list(dict.fromkeys(p for j in result.projections for p in j.suitability.plugins))
+    )
     print()
 
     for proj in result.projections:

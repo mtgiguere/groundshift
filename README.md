@@ -59,7 +59,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **MBTiles export** — `scripts/export_mbtiles.py` converts any zone mask to a CivTAK-compatible MBTiles tile archive (zoom 4–10, TMS y-flip, configurable RGBA overlay colour)
 - **KMZ export** — `scripts/export_kmz.py` converts any zone mask to KMZ (ZIP-compressed KML); one Polygon placemark per zone cell, ABGR colour-coded; CivTAK native format for polygon overlays
 - **Opportunity zone identification with infrastructure context** — scoring against cooperative and market access layers (planned)
-- **Plugin architecture** — 8 shipped evidence layers (frost risk, drought stress, heat stress, pest/disease, phenology, groundwater, cooperative infrastructure, land tenure) drop in without touching core logic; auto-register on data file presence
+- **Plugin architecture** — evidence layers drop in without touching core logic and auto-register on data file presence; each runs only in the phases it names, uses the run's own period and scenario, and is named with its data beside every score it changes
 - **Confidence visualization** — uncertainty surfaces alongside every suitability output
 
 ---
@@ -115,9 +115,6 @@ python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 
 # CMIP6 monthly projections, downscaled by WorldClim — free, no account required (~1.6 GB for the defaults)
 python scripts/ingest/download_worldclim_future.py
-
-# Raw CMIP6 (Pangeo/Google Cloud) — only needed to derive drought/heat plugin data
-python scripts/ingest/download_cmip6.py
 
 # Landsat Collection 2 NDVI trend surface — free, no account required (uses AWS Earth Search)
 # Computes per-pixel OLS slope over the full archive (1985–present)
@@ -275,21 +272,11 @@ Adding a new crop requires only a YAML profile. See [PLUGIN.md](docs/PLUGIN.md) 
 
 Groundshift is designed for extensibility. Evidence layers beyond the core climate envelope are implemented as plugins that drop into the pipeline without modifying core logic.
 
-**Shipped plugins — describe phase (CMIP6-backed):**
-- `frost_risk` — minimum temperature → annual frost probability (existential tier)
-- `drought_stress` — precipitation deficit → drought stress factor (stress tier)
-- `heat_stress` — mean temperature exceedance → heat damage factor (stress tier)
-- `pest_disease` — CLR climate risk → Coffee Leaf Rust spread probability (existential tier; coffee only)
-- `phenology` — Growing Degree Day alignment with crop development window (stress tier)
+No plugin changes a score today. The frost, drought, heat, phenology, coffee leaf rust and groundwater plugins were retired in December 2026: they scored the envelope's own variables a second time, used annual means for what happens on single nights and days, or rested on uncited limits. [PLUGIN.md](docs/PLUGIN.md#retired-plugins) says what a sound version of each needs; frost and heat need daily weather, as the winter wheat fix does.
 
-**Shipped plugins — observational baselines (single static file):**
-- `groundwater` — GRACE-FO Terrestrial Water Storage anomaly → aquifer depletion factor (stress tier)
+Two prescribe-phase plugins remain, `cooperative_infra` (OpenStreetMap facilities) and `land_tenure`. Prescribe plugins never change a score, and no phase runs them yet.
 
-**Shipped plugins — prescribe phase (infrastructure and rights):**
-- `cooperative_infra` — OSM mill/processor proximity → market access score (stress tier)
-- `land_tenure` — PRINDEX property-rights index → tenure security score (stress tier)
-
-Plugins activate automatically when their data files exist in `data/plugin_data/`. No configuration change needed — run the corresponding ingest script and the plugin fires on the next analysis.
+A plugin activates when its data files exist in `data/plugin_data/`, runs only in the phases it names, and is listed with its data (`plugins:`) beside every score it changes; runs without one say `plugins: none`.
 
 See [PLUGIN.md](docs/PLUGIN.md) for complete plugin development documentation.
 
@@ -320,9 +307,9 @@ See [TDD_CONTRACT.md](TDD_CONTRACT.md) for the evidence base behind this discipl
 Groundshift's outputs are only as good as its crop profiles, and the current profiles have a known weakness. Read results with these in mind.
 
 - **Annual-average climate misses growing-season stress.** Unrevised crop profiles still score mean annual temperature, annual precipitation and altitude. That works poorly for crops grown in one season of a strongly seasonal climate. Maize has been revised (December 2026): it now scores warmest-quarter temperature with FAO Ecocrop thresholds, and Iowa went from 0.00 to 1.00 (GAEZ v5: 0.82). Wine grape followed: it now scores Jones's growing-season temperature (April–October north, October–April south) and Ecocrop rainfall, and Bordeaux went from 0.41 to 0.82, Mosel from 0.00 to 0.75. Olive's rainfall is now cited; its temperature stays declared uncited until a source is found. Wheat now uses FAO Ecocrop's planting-window method (Recocrop, Hijmans): the best 120-day season, every half-month within Ecocrop's wheat temperatures, plus Ecocrop annual rainfall. In Ethiopia it agrees with GAEZ v5 at r=0.570 (was 0.552); Beauce scores 0.73, the Pampas 0.85, Arsi in the Ethiopian highlands 0.76. Winter wheat (sown in autumn, dormant through winter, needing cold to flower) is scored by GAEZ v4's test for winter crops: one winter below 5 °C of at most 200 days, not colder than −8 to −11 °C, enough cold to vernalize, then enough warmth after it. Each cell takes the better of the two seasons, as GAEZ v4's wheat does. Kansas went from 0.20 to 0.81, Henan from 0.20 to 0.78, Anatolia (Karacadağ) from 0.18 to 0.52; places without winters, and Ethiopia, are unchanged. Snow cover, which lets wheat survive harsher winters, is not modelled, and lowland cells whose January stays above 5 °C get no winter wheat under GAEZ's rule even where farmers sow in autumn (a quarter of the Karacadağ box). Cacao is still unrevised and says so in every output.
-- **Irrigated runs do not assess water supply.** `--water irrigated` scores heat and frost and drops rainfall; whether rivers, snowmelt or groundwater will keep supplying the water is a separate question (the groundwater plugin is a start). Runs are rain-fed by default, and calibration anchors are judged only in runs of their own water regime: Punjab wheat (irrigated) scores 0.74 in an irrigated run and is not judged in rain-fed ones. Mendoza's box reaches into the high Andes, so even irrigated it averages 0.53 (its top quarter scores 1.00).
+- **Irrigated runs do not assess water supply.** `--water irrigated` scores heat and frost and drops rainfall; whether rivers, snowmelt or groundwater will keep supplying the water is a separate question (a groundwater check for irrigated runs is a plugin idea; the GRACE plugin was retired). Runs are rain-fed by default, and calibration anchors are judged only in runs of their own water regime: Punjab wheat (irrigated) scores 0.74 in an irrigated run and is not judged in rain-fed ones. Mendoza's box reaches into the high Andes, so even irrigated it averages 0.53 (its top quarter scores 1.00).
 - **Transition suggestions compare only the thresholds two crops share.** A crop scored by growing season (wheat) is compared with others on rainfall alone.
-- **Annual rainfall misses drought timing.** Maize's semi-arid stress reference (Brazil's Nordeste) scores 0.98 because its annual total falls in the optimal band; its real limit is erratic, short rains. Growing-season rainfall and the drought plugin are the planned fix.
+- **Annual rainfall misses drought timing.** Maize's semi-arid stress reference (Brazil's Nordeste) scores 0.98 because its annual total falls in the optimal band; its real limit is erratic, short rains. Growing-season rainfall, or dry spells counted from daily rainfall, would fix it.
 - **"Current" means 1981–2000 by default.** That is FAO GAEZ v5's historical period, chosen so results compare directly with GAEZ. The climate has moved since then, so some of the change Predict projects may already have happened. In Ethiopia, 2001–2020 is 0.5 °C warmer and 47 mm wetter than 1981–2000 on average. With its dry season scored, coffee suitability changes little on average (−0.002 above 2000 m), while 27% of the cells suitable in 1981–2000 score lower. Every output prints its baseline so this is never hidden; `--baseline 2001-2020` (or any period up to 2021) gives the more recent picture. The crop-revision figures below were measured on the 1970–2000 baseline.
 - **No CO₂ effect.** The climate envelope scores temperature and rainfall only. Higher CO₂ (about 425 ppm in 2026) can change how crops respond to heat and drought; some experiments suggest it helps coffee tolerate heat. Groundshift does not model this.
 - **Calibration anchors flag the problem.** On real data, 13 of the 14 origin and production anchors currently raise an alert. Some point at the limitation above; others at anchor boxes that average in unsuitable terrain, or at irrigated reference regions a rain-fed envelope cannot score.
@@ -341,10 +328,8 @@ Every output names the climate data that produced it: the `baseline:` line (Desc
 | Climate normals (1970–2000) and historical monthly weather (1960–2021) | WorldClim v2.1 (historical from CRU-TS 4.06) | CC BY 4.0 | ✓ Integrated |
 | Recent observed climate (2015–present) | ERA5 (Copernicus/ECMWF) | Copernicus licence | ✓ Integrated |
 | Climate projections (Predict, Prescribe) | WorldClim 2.1 CMIP6 downscaled (Fick & Hijmans 2017; CMIP6 modelling groups) | CC BY 4.0 | ✓ Integrated |
-| Raw climate projections (plugin data only) | CMIP6 (Pangeo/Google Cloud) | CC BY 4.0 | ✓ Integrated |
-| Groundwater storage anomaly | GRACE-FO (NASA Earthdata) | CC BY 4.0 | ✓ Integrated |
-| Infrastructure locations | OpenStreetMap (Overpass API) | ODbL | ✓ Integrated |
-| Land tenure security | PRINDEX (Property Rights Index) | CC BY 4.0 | ✓ Integrated |
+| Infrastructure locations (prescribe plugin; not yet run) | OpenStreetMap (Overpass API) | ODbL | Script only |
+| Perceived land tenure insecurity (prescribe plugin; not yet run) | Prindex | CC BY-NC 4.0 | Script only |
 | Crop suitability reference (benchmark only) | FAO GAEZ v5 (FAO & IIASA) | CC BY 4.0 | ✓ Integrated |
 | Where crops are grown (calibration anchors) | Monfreda, Ramankutty & Foley 2008 (EarthStat), via UC Davis | Research, study or teaching; no re-release without permission | ✓ Integrated |
 | Satellite imagery | Sentinel-2 (AWS Earth Search) | CC BY 4.0 | ✓ Integrated |
@@ -373,7 +358,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). Eight plugins are shipped across three categories: CMIP6-backed describe-phase plugins (frost risk, drought stress, heat stress, pest/disease, phenology), an observational baseline plugin (groundwater via GRACE-FO), and prescribe-phase infrastructure plugins (cooperative infrastructure via OSM, land tenure via PRINDEX). All auto-register on data file presence. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Prescribe computes signed delta surfaces, detects opportunity and loss zones with dynamic confidence tiers (low/medium/high based on signal agreement across CMIP6, Landsat, and Sentinel-2), and ranks alternative crops by climate envelope overlap. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Both offline delivery formats for CivTAK are complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). No plugin changes a score: six climate plugins were retired in December 2026 (docs/PLUGIN.md says why), and the two prescribe-phase plugins (cooperative infrastructure, land tenure) are not yet run by any phase. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -429,16 +414,10 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | REST API — GET /api/v1/packages, GET /api/v1/packages/{crop_id}/{region_id} (streams MBTiles) | ✓ Complete |
 | REST API — GET /api/v1/crops/{id}/transitions (Jaccard envelope overlap ranking) | ✓ Complete |
 | KMZ export script (`scripts/export_kmz.py` — CivTAK polygon overlay, stdlib only) | ✓ Complete |
-| FrostRiskPlugin (CMIP6 tasmin → frost event frequency → existential modifier) | ✓ Complete |
-| DroughtStressPlugin (CMIP6 precip → drought stress → stress modifier) | ✓ Complete |
-| HeatStressPlugin (CMIP6 tas → heat stress → stress modifier) | ✓ Complete |
-| GroundwaterPlugin (GRACE-FO TWS anomaly → aquifer depletion → stress modifier) | ✓ Complete |
-| PestDiseasePlugin (CLR climate risk → Coffee Leaf Rust probability → existential modifier; coffee only) | ✓ Complete |
-| PhenologyPlugin (CMIP6 GDD alignment → phenological synchrony → stress modifier) | ✓ Complete |
-| CooperativeInfraPlugin (OSM facility proximity → market access score → stress modifier; prescribe phase) | ✓ Complete |
-| LandTenurePlugin (PRINDEX property-rights index → tenure security score → stress modifier; prescribe phase) | ✓ Complete |
-| Plugin auto-registry (`build_plugin_registry` — data-presence-based wiring, zero config; 8 plugins) | ✓ Complete |
-| Plugin data ingest (`download_cmip6_tasmin.py`, `prepare_plugin_data.py`, `download_grace.py`, `download_pest_disease.py`, `download_phenology.py`, `download_cooperative_infra.py`, `download_land_tenure.py`) | ✓ Complete |
+| Plugin contract enforced: phases, the run's own period and scenario, data named with every score (`plugins:`) | ✓ Complete |
+| Frost, drought, heat, phenology, coffee leaf rust and groundwater plugins | Retired December 2026 (docs/PLUGIN.md) |
+| CooperativeInfraPlugin, LandTenurePlugin (prescribe-phase context; no phase runs them yet) | Not run on real data |
+| Plugin auto-registry (`build_plugin_registry` — data-presence-based wiring, zero config) | ✓ Complete |
 | Mutation audit script (`scripts/mutation_audit.py` — operator-flip survivor reporting) | ✓ Complete |
 | REST API — GET /api/v1/plugins (availability status for all known plugins) | ✓ Complete |
 

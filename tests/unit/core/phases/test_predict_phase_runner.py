@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource
@@ -49,12 +50,13 @@ def _make_runner(
     source: ClimateDataSource,
     scenarios: list[str] | None = None,
     horizons: list[int] | None = None,
+    registry: PluginRegistry | None = None,
 ):
     from groundshift.core.phases.predict import PredictPhaseRunner
 
     return PredictPhaseRunner(
         source,
-        PluginRegistry(),
+        registry or PluginRegistry(),
         scenarios=scenarios or ["ssp245"],
         horizons=horizons or [2040],
     )
@@ -132,3 +134,14 @@ class TestPredictPhaseRunner:
             ("ssp585", 2060),
             ("ssp585", 2100),
         }
+
+
+def test_the_predict_phase_runs_predict_plugins_only():
+    from tests.unit.core.phases.test_describe_phase_runner import _zeroing_plugin
+
+    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
+    for phases, expected in ((["describe"], 1.0), (["predict"], 0.0)):
+        registry = PluginRegistry()
+        registry.register(_zeroing_plugin(phases))
+        result = _make_runner(source, registry=registry).run(_PROFILE, REGION, BASE_TIME_RANGE)
+        assert float(result.projections[0].suitability.score.mean()) == pytest.approx(expected)

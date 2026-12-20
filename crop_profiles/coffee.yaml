@@ -77,10 +77,6 @@ threshold_sources:
     Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves, which
     overpredicts in humid climates (FAO-56), so counts can run high there.
 
-frost_threshold_c: 0.0
-precip_viable_min_mm: 750.0
-precip_optimal_min_mm: 1200.0
-heat_max_threshold_c: 30.0
 
 calibration_anchors:
   - id: yirgacheffe_sidama
