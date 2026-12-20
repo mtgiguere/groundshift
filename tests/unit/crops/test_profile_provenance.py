@@ -157,3 +157,16 @@ def test_coffee_scores_the_coldest_months_minimum_from_sys_via_gruter():
     source = profile["threshold_sources"]["coldest_month_min_temp_c"]
     assert "Grüter" in source and "Sys" in source
     assert "frost" not in (profile.get("not_scored") or {})
+
+
+def test_the_sidama_anchor_is_drawn_from_published_zones_and_elevations():
+    # Redrawn December 2026: the 3x4 degree box took in the Borana plateau, the
+    # rift floor and the Bale highlands, where no coffee grows.
+    profile = load_profile_from_yaml(_PROFILES_DIR / "coffee.yaml")
+    (sidama,) = [a for a in profile["calibration_anchors"] if a["id"] == "yirgacheffe_sidama"]
+    assert sidama["bbox"] == [37.90, 5.84, 39.14, 7.17]
+    assert "geoBoundaries" in sidama["bbox_source"]
+    assert "Sidama" in sidama["bbox_source"] and "Gedio" in sidama["bbox_source"]
+    assert sidama["elevation_m"] == [991, 2263]
+    assert "Moat" in sidama["elevation_source"]
+    assert "10.1038/nplants.2017.81" in sidama["elevation_source"]

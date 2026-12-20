@@ -518,10 +518,13 @@ Measured on 1981–2000, each anchor on its own box (whole box → judged where 
 | Rajasthan (wheat, stress reference) | county | 0.27 → 0.42 |
 | Karacadağ (wheat) | state | 0.52 → 0.51 |
 | Bordeaux, Punjab, Iowa, Jaén, Guadalquivir, Nordeste | county | within 0.04 |
-| Sidama, Huila, Central America (coffee); Darjeeling, Assam (tea); all cacao; Levant (olive) | national | whole box, unchanged |
+| Huila, Central America (coffee); Darjeeling, Assam (tea); all cacao; Levant (olive) | national | whole box, unchanged |
+| Sidama (coffee) | national | redrawn, below |
 | Sfax (olive) | county | 0.03 → 0.00 |
 
 Mendoza and Jimma now pass: their alerts came from the box, not the model. Sfax shows a gap in the map. Monfreda puts only 609 thousand ha of olives in all of Tunisia, and almost none between 34° and 35°N, where Sfax's dry-farmed groves are, probably because its cropland map does not count widely spaced trees on bare ground as cropland. Sfax alerts either way, because the rain-fed olive profile scores 200 mm of rain as the edge of viable.
+
+**Published boundaries and elevation bands.** Where the crop map has only national statistics, an anchor can still be narrowed with published facts that don't come from a climate model. Its box can follow administrative zones, cited in `bbox_source`. And it can be judged only within an elevation band (`elevation_m`, cited in `elevation_source`, inclusive), using WorldClim's elevation on the score grid. With a crop map as well, the band is weighted by area. Sidama was redrawn this way in December 2026. Its old 3°×4° box ([37.0, 5.0, 40.0, 9.0]) took in the Borana plateau, the rift floor and the Bale highlands. The new box is the extent of the Sidama and Gedio (Gedeo) zones in geoBoundaries' Ethiopia ADM2 boundaries (Open Africa / Code for Ethiopia, 2016, ODbL), and the band is 991–2,263 m. That is the range of the 381 coffee points Moat et al. (2017, *Nature Plants* 3:17081) used for their models. Their coffee map was not used: it is a species-distribution model on nine WorldClim bioclimatic variables, the climate we score, masked by a Landsat forest map, so agreeing with it would be partly circular, and its data are available only on request. Measured on 1981–2000: 0.32 → 0.55 (43 cells), still an alert. In those cells, rainfall below the 1,200 mm optimum, cool nights and dry months each hold 30–40% of cells below 0.70, so the alert now points at those thresholds rather than at the box.
 
 ---
 

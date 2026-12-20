@@ -150,8 +150,8 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #
 #   calibration anchors:
 #     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
-#     [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
-#       whole box: the crop map has only national statistics for coffee here, so it cannot place the crop within the box
+#     [origin_center] Yirgacheffe / Sidama: 0.553  (expected >= 0.70)  *** ALERT ***
+#       cells at 991-2263 m only (43 cells); whole band: the crop map has only national statistics for coffee here, so it cannot place the crop within the band
 #     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
 #     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 

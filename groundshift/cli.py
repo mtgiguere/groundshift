@@ -279,7 +279,11 @@ def run_describe(args: argparse.Namespace) -> None:
     if anchors:
         crop_area, cells = _crop_area(profile, result.suitability.score)
         anchor_scores = score_anchors(
-            result.suitability, anchors, water_regime=args.water, crop_area=crop_area
+            result.suitability,
+            anchors,
+            water_regime=args.water,
+            crop_area=crop_area,
+            elevation=_anchor_elevation(anchors, region, time_range),
         )
         print()
         print("  calibration anchors:")
@@ -297,6 +301,17 @@ def run_describe(args: argparse.Namespace) -> None:
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
             if a.basis:
                 print(f"      {a.basis}")
+
+
+def _anchor_elevation(anchors, region, time_range):
+    """WorldClim elevation, the altitude every baseline uses, when an anchor is
+    judged within an elevation band; otherwise None."""
+    if all(anchor.elevation_m is None for anchor in anchors):
+        return None
+    try:
+        return WorldClimElevationSource(_WORLDCLIM_DIR).fetch("altitude_m", region, time_range)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"An anchor is judged within an elevation band. {exc}")
 
 
 def _crop_area(profile: dict, grid) -> tuple[CropArea | None, str]:

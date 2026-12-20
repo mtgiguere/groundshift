@@ -57,8 +57,8 @@ Groundshift — Describe phase
 
   calibration anchors:
     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
-    [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
-      whole box: the crop map has only national statistics for coffee here, so it cannot place the crop within the box
+    [origin_center] Yirgacheffe / Sidama: 0.553  (expected >= 0.70)  *** ALERT ***
+      cells at 991-2263 m only (43 cells); whole band: the crop map has only national statistics for coffee here, so it cannot place the crop within the band
     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 ```
@@ -70,10 +70,10 @@ Here is what each line means:
 - **score: mean=0.101** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
-- **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so.
-- **Yirgacheffe / Sidama: 0.320 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
+- **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so. Some anchors are also limited to a published elevation range: Sidama is judged only at 991–2,263 m, the range of the coffee farms surveyed by Moat et al. (2017).
+- **Yirgacheffe / Sidama: 0.553 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
 
-**Note (December 2026):** Sidama's box averages its highlands with the drier lowland around them: 15% of its cells clear 0.70. The crop map can't help here, because it has only national coffee statistics for Ethiopia. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). Since the coldest month was added, the coolest highland cells score lower too: 119 of the box's 432 cells have coldest-month nights below 10 °C, which Sys et al. rate moderately suitable for arabica. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** Sidama's anchor used to be a 3°×4° box that took in the dry Borana plateau, the Rift Valley floor and the Bale highlands, where no coffee grows; it scored 0.32. It is now drawn around the Sidama and Gedeo zones and judged only at the elevations where coffee was surveyed, and scores 0.55. It still alerts, and that now points at the model rather than the map: in those 43 cells, three published limits each hold some cells below 0.70. Annual rainfall is below coffee's 1,200 mm optimum in 40% of them (Moat et al. note that Sidamo is among the driest coffee areas), cool nights in 30%, and dry months in 35% (8 cells have 6 or more). These are being looked at.
 
 ---
 

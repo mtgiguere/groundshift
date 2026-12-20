@@ -27,7 +27,8 @@ def load_profile_from_yaml(path: Path) -> dict:
 
 
 def _check_anchors(profile: dict) -> None:
-    """An anchor's water regime is known, and an irrigated one says how we know."""
+    """An anchor's water regime is known, and an irrigated one says how we know;
+    an elevation band is two numbers and says where it comes from."""
     for anchor in profile.get("calibration_anchors") or []:
         water = anchor.get("water", "rainfed")
         if water not in ("rainfed", "irrigated"):
@@ -40,6 +41,22 @@ def _check_anchors(profile: dict) -> None:
                 f"anchor '{anchor.get('id')}' is marked irrigated: give a water_source "
                 "saying how we know."
             )
+        if "elevation_m" in anchor:
+            band = anchor["elevation_m"]
+            numbers = isinstance(band, list) and len(band) == 2
+            numbers = numbers and all(
+                isinstance(v, int | float) and not isinstance(v, bool) for v in band
+            )
+            if not numbers:
+                raise ValueError(
+                    f"anchor '{anchor.get('id')}': elevation_m must be two numbers, "
+                    f"[low, high] in metres, got {band!r}"
+                )
+            if not str(anchor.get("elevation_source") or "").strip():
+                raise ValueError(
+                    f"anchor '{anchor.get('id')}' is judged within an elevation band: give an "
+                    "elevation_source saying where the band comes from."
+                )
 
 
 def _check_growing_season(profile: dict) -> None:

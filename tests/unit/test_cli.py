@@ -1266,6 +1266,59 @@ class TestAnchorCells:
         assert "Punjab — Pakistan / Northwest India: 0.500" in out
 
 
+class TestAnchorElevationBands:
+    """An anchor with a published elevation band is judged on cells within it,
+    using WorldClim's elevation on the score grid."""
+
+    @staticmethod
+    def _write_elevation(directory):
+        import rasterio
+        from rasterio.crs import CRS
+        from rasterio.transform import from_bounds
+
+        # Rows at 7.0, 6.5 and 6.0°N: 2500 m, 1500 m and 500 m.
+        values = np.repeat([[2500.0], [1500.0], [500.0]], 3, axis=1).astype("float32")
+        with rasterio.open(
+            directory / "wc2.1_10m_elev.tif",
+            "w",
+            driver="GTiff",
+            height=3,
+            width=3,
+            count=1,
+            dtype="float32",
+            crs=CRS.from_epsg(4326),
+            transform=from_bounds(37.75, 5.75, 39.25, 7.25, 3, 3),
+        ) as dst:
+            dst.write(values[np.newaxis])
+
+    @staticmethod
+    def _describe(capsys, worldclim_dir, monfreda_dir):
+        grid = xr.DataArray(
+            np.repeat([[0.1], [0.6], [0.9]], 3, axis=1),
+            dims=("y", "x"),
+            coords={"y": [7.0, 6.5, 6.0], "x": [38.0, 38.5, 39.0]},
+        )
+        result = DescribeResult(suitability=SuitabilityResult(score=grid, confidence=grid))
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe"]
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=result),
+            patch("groundshift.cli._WORLDCLIM_DIR", worldclim_dir),
+            patch("groundshift.cli._MONFREDA_DIR", monfreda_dir),
+        ):
+            run_describe(build_arg_parser().parse_args(argv))
+        return capsys.readouterr().out
+
+    def test_sidama_is_judged_at_coffee_elevations_only(self, capsys, tmp_path):
+        self._write_elevation(tmp_path)
+        out = self._describe(capsys, tmp_path, tmp_path)
+        assert "Yirgacheffe / Sidama: 0.600  (expected >= 0.70)  *** ALERT ***" in out
+        assert "      cells at 991-2263 m only (3 cells)" in out
+
+    def test_without_elevation_data_it_says_how_to_get_it(self, capsys, tmp_path):
+        with pytest.raises(SystemExit, match="download_worldclim.py"):
+            self._describe(capsys, tmp_path, tmp_path)
+
+
 class TestConsoleEncoding:
     """Output redirected to a file or pipe on Windows is written in the console's
     code page (cp1252), which lacks characters in place names such as
