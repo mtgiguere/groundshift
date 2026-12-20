@@ -217,3 +217,74 @@ def test_the_better_season_is_still_held_to_the_thresholds():
         "climate_envelope": {"winter_season": _WINTER, "thresholds": {"altitude_m": _ALTITUDE}}
     }
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)
+
+
+# --- subtropical_season: GAEZ v4's sub-tropical wheat, kept out of the tropical lowland
+
+_SUBTROPICAL = {
+    "method": "gaez_profile",
+    "name": "sub-tropical wheat",
+    "trend": "downward",
+    "lgpt5_min_days": 365,
+    "not_in": ["tropical lowland"],
+    "cycles": [
+        {"days": 105, "heat_units": [1400, 1500, 2050, 2300]},
+        {"days": 150, "heat_units": [1700, 1800, 2500, 2900]},
+    ],
+    "constraints": [{"days_in": ["L1a", "L1b"], "at_most": [0, 0, 0]}],
+}
+_SANLIURFA = [5.4, 7, 11, 16, 22, 28, 32, 31, 26, 19, 12, 7]
+
+
+def _subtropical_profile(season=_SUBTROPICAL, **seasons):
+    return {"climate_envelope": {"subtropical_season": season, **seasons, "thresholds": {}}}
+
+
+def test_a_subtropical_season_scores_a_mild_winter_that_the_others_miss():
+    # GAEZ v4's wheat is the better of spring (with sub-tropical) and winter wheat.
+    source = _SeasonalSource({"altitude_m": 400.0}, _SANLIURFA, 0.0)
+    winter_only = {"climate_envelope": {"winter_season": _WINTER, "thresholds": {}}}
+    assert float(compute_envelope(winter_only, source, REGION, TIME_RANGE).mean()) == 0.0
+    both = _subtropical_profile(winter_season=_WINTER)
+    assert float(compute_envelope(both, source, REGION, TIME_RANGE).mean()) > 0.99
+
+
+_SEASONAL_LOWLAND = [18.5, 19, 21, 23, 25, 26, 26, 25, 24, 22, 20, 19]  # coldest 18.5, mean 22.4
+
+
+@pytest.mark.parametrize(
+    "tavg, altitude, lowland",
+    [
+        # Every month above 18 °C at sea level, annual mean above 20: tropical lowland.
+        (20.5, 0.0, True),
+        (_SEASONAL_LOWLAND, 0.0, True),
+        # 15 °C at 600 m is 18.3 °C at sea level: tropical, but a highland (mean 15).
+        (15.0, 600.0, False),
+        # At 500 m, 17.75 °C: not tropical at all.
+        (15.0, 500.0, False),
+    ],
+)
+def test_the_subtropical_season_is_not_scored_in_the_tropical_lowland(tavg, altitude, lowland):
+    # GAEZ v4 Table A4-6.1: sub-tropical wheat is allowed in the tropical highland,
+    # not the lowland (Table 3-1).
+    monthly = tavg if isinstance(tavg, list) else [tavg] * 12
+    source = _SeasonalSource({"altitude_m": altitude}, monthly, 0.0)
+    unmasked = compute_envelope(
+        _subtropical_profile({**_SUBTROPICAL, "not_in": []}), source, REGION, TIME_RANGE
+    )
+    masked = compute_envelope(_subtropical_profile(), source, REGION, TIME_RANGE)
+    assert float(unmasked.mean()) > 0.5
+    assert float(masked.mean()) == (0.0 if lowland else float(unmasked.mean()))
+
+
+def test_without_altitude_the_climate_cannot_be_told_and_the_run_stops():
+    source = _SeasonalSource({}, _SANLIURFA, 0.0)
+    with pytest.raises(KeyError):
+        compute_envelope(_subtropical_profile(), source, REGION, TIME_RANGE)
+
+
+def test_altitude_is_named_among_the_scored_variables_when_the_climate_needs_it():
+    from groundshift.core.envelope.climate_envelope import scored_variables
+
+    assert scored_variables(_subtropical_profile()) == ["altitude_m"]
+    assert scored_variables(_subtropical_profile({**_SUBTROPICAL, "not_in": []})) == []

@@ -259,6 +259,68 @@ def test_an_impossible_winter_season_is_refused(tmp_path, good, bad, match):
         load_profile_from_yaml(_winter_file(tmp_path, text=_WINTER_YAML.replace(good, bad)))
 
 
+# --- subtropical_season (a GAEZ v4 crop type on its temperature profile)
+
+_SUBTROPICAL_YAML = """
+crop_id: test
+climate_envelope:
+  subtropical_season:
+    method: gaez_profile
+    name: sub-tropical wheat
+    trend: downward
+    lgpt5_min_days: 365
+    not_in: [tropical lowland]
+    cycles:
+      - {days: 105, heat_units: [1400, 1500, 2050, 2300]}
+    constraints:
+      - {days_in: [L6a, L6b], at_most: [0.333, 0.5, 0.5]}
+      - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0.167, 0.167]}
+      - {days_in: [L1a, L1b], at_most: [0, 0, null]}
+  thresholds: {}
+"""
+
+
+def _subtropical_file(
+    tmp_path, text=_SUBTROPICAL_YAML, extra="threshold_sources:\n  subtropical_season: GAEZ v4\n"
+):
+    path = tmp_path / "test.yaml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
+def test_a_cited_subtropical_season_loads(tmp_path):
+    envelope = load_profile_from_yaml(_subtropical_file(tmp_path))["climate_envelope"]
+    assert envelope["subtropical_season"]["name"] == "sub-tropical wheat"
+
+
+def test_a_subtropical_season_must_say_where_its_numbers_came_from(tmp_path):
+    with pytest.raises(ValueError, match="subtropical_season"):
+        load_profile_from_yaml(_subtropical_file(tmp_path, extra=""))
+
+
+@pytest.mark.parametrize(
+    "good, bad, match",
+    [
+        ("method: gaez_profile", "method: guesswork", "gaez_profile"),
+        ("trend: downward", "trend: sideways", "trend"),
+        ("lgpt5_min_days: 365", "lgpt5_min_days: 400", "lgpt5_min_days"),
+        ("{days: 105,", "{days: 0,", "days"),
+        ("[1400, 1500, 2050, 2300]", "[1500, 1400, 2050, 2300]", "heat_units"),
+        ("days_in: [L6a, L6b]", "days_in: [L6a, L10b]", "L10b"),
+        ("at_most: [0.333, 0.5, 0.5]", "at_most: [0.5, 0.333, 0.5]", "optimum"),
+        ("at_least: [0.333, 0.167, 0.167]", "at_least: [0.167, 0.333, 0.333]", "optimum"),
+        ("at_most: [0.333, 0.5, 0.5]", "at_most: [0.333, 0.5]", "three"),
+        ("at_most: [0.333, 0.5, 0.5]", "at_most: [0.333, 0.5, 0.4]", "not suitable"),
+        ("not_in: [tropical lowland]", "not_in: [boreal]", "boreal"),
+    ],
+)
+def test_an_impossible_subtropical_season_is_refused(tmp_path, good, bad, match):
+    assert good in _SUBTROPICAL_YAML
+    text = _SUBTROPICAL_YAML.replace(good, bad, 1)
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_subtropical_file(tmp_path, text=text))
+
+
 # --- anchors: an irrigated anchor says how we know
 
 

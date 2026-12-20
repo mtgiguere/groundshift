@@ -149,3 +149,20 @@ def test_a_winter_season_carries_its_caveat():
     }
     expected = "winter season: " + WinterSeason.from_profile(block).calculator().caveat
     assert expected in profile_caveats(profile, BIOCLIM)
+
+
+def test_a_subtropical_season_carries_its_caveat():
+    from groundshift.core.envelope.gaez_profile import ProfileSeason
+
+    block = {
+        "method": "gaez_profile",
+        "name": "sub-tropical wheat",
+        "cycles": [{"days": 105, "heat_units": [1400, 1500, 2050, 2300]}],
+        "constraints": [{"days_in": ["L1a", "L1b"], "at_most": [0, 0, 0]}],
+    }
+    profile = {
+        "climate_envelope": {"subtropical_season": block, "thresholds": {}},
+        "threshold_sources": {"subtropical_season": "GAEZ v4"},
+    }
+    expected = "sub-tropical wheat: " + ProfileSeason.from_profile(block).calculator().caveat
+    assert expected in profile_caveats(profile, BIOCLIM)

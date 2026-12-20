@@ -139,7 +139,8 @@ class TestDescribe:
         tags = _tags(tmp_path / "run" / "suitability.tif")
         assert tags["season_1"] == "growing season: " + _printed(out, "  growing season: ")
         assert tags["season_2"] == "winter season: " + _printed(out, "  winter season: ")
-        assert tags["season_3"] == "seasons: " + _printed(out, "  seasons: ")
+        assert tags["season_3"] == "sub-tropical wheat: " + _printed(out, "  sub-tropical wheat: ")
+        assert tags["season_4"] == "seasons: " + _printed(out, "  seasons: ")
 
     def test_the_report_is_kept_as_printed(self, monkeypatch, tmp_path, capsys):
         self._run(monkeypatch, tmp_path / "run")

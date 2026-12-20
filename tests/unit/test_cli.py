@@ -855,17 +855,31 @@ class TestCaveats:
         out = self._describe("wheat", capsys)
         assert "  growing season: FAO Ecocrop planting-window score (Recocrop, Hijmans)" in out
 
-    def test_describe_states_how_a_winter_season_is_scored_and_that_the_better_counts(self, capsys):
+    def test_describe_states_how_a_winter_season_is_scored_and_that_the_best_counts(self, capsys):
         out = self._describe("wheat", capsys)
         assert "  winter season: GAEZ v4 winter-crop test (FAO & IIASA 2021)" in out
+        assert "  sub-tropical wheat: GAEZ v4 sub-tropical wheat (FAO & IIASA 2021" in out
         assert (
-            "  seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
-            "(the better of spring and winter wheat)"
+            "  seasons: each cell scores the best of its seasons, as GAEZ v4 scores wheat "
+            '(the better of spring wheat and "winter, sub-tropical and tropical highland wheat")'
         ) in out
         assert "    - winter season: daily values are interpolated from monthly means" in out
+        assert "    - sub-tropical wheat: daily values are interpolated from monthly means" in out
 
     def test_a_profile_without_a_growing_season_prints_no_season_line(self, capsys):
         assert "growing season:" not in self._describe("tea", capsys)
+
+    def test_any_two_seasons_say_the_best_counts(self):
+        import yaml
+
+        from groundshift.cli import _PROFILES_DIR, _season_lines
+
+        wheat = yaml.safe_load((_PROFILES_DIR / "wheat.yaml").read_text(encoding="utf-8"))
+        seasons = wheat["climate_envelope"]
+        for kept in (("winter_season", "subtropical_season"), ("growing_season",)):
+            profile = {"climate_envelope": {k: seasons[k] for k in kept}}
+            best = [line for line in _season_lines(profile) if line.startswith("seasons:")]
+            assert len(best) == (1 if len(kept) > 1 else 0)
 
     def test_provenance_names_only_the_crops_own_derived_variables(self, capsys):
         coffee = self._describe("coffee", capsys)

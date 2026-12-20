@@ -57,6 +57,8 @@ htmlcov/
 *.mbtiles
 # Except the small, openly licensed CRU TS test fixture (tests/fixtures/cruts/NOTICE.md)
 !tests/fixtures/cruts/*.nc
+# and the ETOPO1 altitude on its cells, free to redistribute (tests/fixtures/etopo/NOTICE.md)
+!tests/fixtures/etopo/*.nc
 # Prindex microdata and the national shares made from it (CC BY-NC 4.0; not redistributed)
 data/context/
 # W5E5 daily weather cutouts (parked work on daily weather); large, never committed

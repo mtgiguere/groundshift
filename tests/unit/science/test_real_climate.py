@@ -56,3 +56,11 @@ def test_kansas_winter_wheat_country_suits_wheat(score):
 @pytest.mark.parametrize("place", ["bordeaux", "pampas"])
 def test_coffee_is_unsuitable_where_winters_bring_frost(score, place):
     assert score("coffee", place) < 0.05
+
+
+def test_subtropical_wheat_keeps_to_gaez_thermal_climates(subtropical):
+    # GAEZ v4 Table A4-6.1: allowed in the tropical highland (Arsi, 1800-2800 m),
+    # not the tropical lowland: Central America's Pacific coast scores 0.13 on
+    # temperature alone, 0 with the rule (Table 3-1, altitude from ETOPO1).
+    assert subtropical("wheat", "arsi") > 0.9
+    assert subtropical("wheat", "central_america_pacific") == 0.0

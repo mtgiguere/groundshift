@@ -22,6 +22,7 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_provenance(profile)
     _check_growing_season(profile)
     _check_winter_season(profile)
+    _check_subtropical_season(profile)
     _check_anchors(profile)
     return profile
 
@@ -140,6 +141,76 @@ def _check_winter_season(profile: dict) -> None:
         raise ValueError(
             "'winter_season' has no citation in threshold_sources and no reason "
             "under uncited: say where the numbers came from, or that nobody knows."
+        )
+
+
+def _check_subtropical_season(profile: dict) -> None:
+    """A GAEZ crop type on its temperature profile (core/envelope/gaez_profile.py)
+    that can be true."""
+    from groundshift.core.envelope.gaez_profile import CLASSES, THERMAL_CLIMATES
+
+    key = "subtropical_season"
+    season = (profile.get("climate_envelope") or {}).get(key)
+    if not season:
+        return
+    if season.get("method") != "gaez_profile":
+        raise ValueError(
+            f"{key}: method '{season.get('method')}' is unknown; the method is 'gaez_profile'."
+        )
+    if season.get("trend") not in (None, "upward", "downward"):
+        raise ValueError(
+            f"{key}: trend '{season.get('trend')}' is unknown; use upward or downward."
+        )
+    unknown = [c for c in season.get("not_in") or [] if c not in THERMAL_CLIMATES]
+    if unknown:
+        raise ValueError(
+            f"{key}: thermal climates {unknown} are unknown; known: {', '.join(THERMAL_CLIMATES)}."
+        )
+    lgpt5 = season.get("lgpt5_min_days")
+    if lgpt5 is not None and not 0 <= int(lgpt5) <= 365:
+        raise ValueError(f"{key}: lgpt5_min_days must be 0 to 365.")
+    cycles = season.get("cycles") or []
+    if not cycles:
+        raise ValueError(f"{key}: give at least one crop cycle.")
+    for cycle in cycles:
+        if not 1 <= int(cycle["days"]) <= 365:
+            raise ValueError(f"{key}: each cycle's days must be 1 to 365.")
+        heat = [float(v) for v in cycle["heat_units"]]
+        if len(heat) != 4 or heat != sorted(heat) or heat[0] == heat[1] or heat[2] == heat[3]:
+            raise ValueError(
+                f"{key}: heat_units must be four rising numbers: range low, optimum low, "
+                "optimum high, range high (the range wider than the optimum)."
+            )
+    for constraint in season.get("constraints") or []:
+        unknown = [c for c in constraint.get("days_in") or [] if c not in CLASSES]
+        if unknown or not constraint.get("days_in"):
+            raise ValueError(
+                f"{key}: unknown temperature classes {unknown}; use L1a-L9b (GAEZ v4 "
+                "Table A4-3.1: L1 above 30 °C ... L9 below -5 °C, a rising, b falling)."
+            )
+        at_most = "at_most" in constraint
+        values = constraint.get("at_most" if at_most else "at_least") or []
+        if len(values) != 3:
+            raise ValueError(
+                f"{key}: each constraint needs three thresholds: optimum, sub-optimum, "
+                "not suitable (null for none)."
+            )
+        optimum, sub_optimum, not_suitable = values
+        sign = 1 if at_most else -1
+        if sign * (float(sub_optimum) - float(optimum)) < 0:
+            order = "optimum <= sub-optimum" if at_most else "optimum >= sub-optimum"
+            raise ValueError(
+                f"{key}: the sub-optimum threshold must lie beyond the optimum ({order})."
+            )
+        if not_suitable is not None and sign * (float(not_suitable) - float(sub_optimum)) < 0:
+            raise ValueError(
+                f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
+            )
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):
+        raise ValueError(
+            f"'{key}' has no citation in threshold_sources and no reason under uncited: "
+            "say where the numbers came from, or that nobody knows."
         )
 
 

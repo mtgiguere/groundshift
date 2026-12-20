@@ -279,15 +279,19 @@ def test_unknown_variable_raises_unsupported_variable_error(dirs):
         _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch("soil_ph", REGION, _time_range())
 
 
+_ALTITUDE = "; altitude from WorldClim 2.1 elevation (10m)"
+
+
 def test_provenance_names_one_model(dirs):
     assert _make_source(*dirs, gcms=["MRI-ESM2-0"]).provenance() == (
-        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0"
+        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0" + _ALTITUDE
     )
 
 
 def test_provenance_names_every_model_averaged(dirs):
     assert _make_source(*dirs, gcms=["MRI-ESM2-0", "MIROC6"]).provenance() == (
         "WorldClim 2.1 CMIP6 downscaled projections, mean of 2 models: MRI-ESM2-0, MIROC6"
+        + _ALTITUDE
     )
 
 
@@ -330,7 +334,7 @@ def test_without_calculator_settings_a_derived_variable_is_unsupported(dirs):
 def test_provenance_states_each_derived_variables_definition(dirs):
     assert _source_with_calculators(dirs, ["MRI-ESM2-0"]).provenance() == (
         "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0; "
-        "dry_months: months without rain"
+        "dry_months: months without rain" + _ALTITUDE
     )
 
 
@@ -352,4 +356,13 @@ def test_provenance_for_leaves_out_definitions_of_variables_not_scored(dirs):
     assert source.provenance_for(["mean_annual_temp_c"]) == (
         "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0"
     )
-    assert source.provenance_for(["dry_months"]) == source.provenance()
+    assert source.provenance_for(["dry_months", "altitude_m"]) == source.provenance()
+
+
+def test_provenance_names_the_altitude_when_it_is_scored(dirs):
+    # Altitude comes from the baseline's elevation, not the projections: say so,
+    # as the baseline source does.
+    source = _source_with_calculators(dirs, ["MRI-ESM2-0"])
+    assert source.provenance_for(["altitude_m"]).endswith(_ALTITUDE)
+    assert "altitude" not in source.provenance_for(["mean_annual_temp_c"])
+    assert "altitude from" in source.provenance()
