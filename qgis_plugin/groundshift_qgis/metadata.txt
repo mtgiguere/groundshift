@@ -1,0 +1,14 @@
+[general]
+name=Groundshift
+qgisMinimumVersion=3.20
+description=Crop climate suitability, today and under climate projections, as map layers.
+about=Runs Groundshift (installed separately) and loads its results as styled layers: suitability, change, opportunity and loss zones, and calibration anchors. Every layer names the data, models and caveats behind it. Groundshift runs as its own program with its own Python, so nothing is installed into QGIS. See docs/USAGE.md in the repository.
+version=0.1.0
+author=Groundshift contributors
+homepage=https://github.com/mtgiguere/groundshift
+repository=https://github.com/mtgiguere/groundshift
+tracker=https://github.com/mtgiguere/groundshift/issues
+tags=climate,agriculture,crop,suitability,climate change,food security
+category=Plugins
+icon=icon.png
+experimental=True

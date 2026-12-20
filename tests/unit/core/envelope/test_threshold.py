@@ -136,3 +136,22 @@ def test_threshold_score_always_in_0_1(
         viable_max=viable_max,
     )
     assert 0.0 <= t.score(value) <= 1.0
+
+
+class TestNoData:
+    """Sea and cells outside the data are NaN: no score, and no warning, which a
+    user reads as an error (the QGIS plugin shows everything Groundshift prints)."""
+
+    def test_a_cell_with_no_data_has_no_score_and_raises_no_warning(self):
+        import warnings
+
+        import numpy as np
+        import xarray as xr
+
+        threshold = ClimateThreshold(10.0, 18.0, 21.0, 30.0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            scored = threshold.score(xr.DataArray(np.array([[np.nan, 19.0], [12.0, np.nan]])))
+        assert np.isnan(scored.values[0, 0]) and np.isnan(scored.values[1, 1])
+        assert scored.values[0, 1] == 1.0
+        assert scored.values[1, 0] == pytest.approx(0.25)

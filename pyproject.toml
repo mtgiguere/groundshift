@@ -40,6 +40,8 @@ include = ["groundshift*"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+# The QGIS plugin runs in QGIS's own Python (3.9 in QGIS 3.20).
+per-file-target-version = { "qgis_plugin/**" = "py39", "tests/in_qgis/**" = "py39" }
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP"]

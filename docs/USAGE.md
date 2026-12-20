@@ -425,6 +425,36 @@ Open them as you would any raster or vector file: drag them into QGIS, or use Ad
 
 The folder must be new or empty, so one run's files are never mixed with another's; nothing is written if the run fails. The files carry the same licences as the data behind them; prescribe's `run.json` includes the Prindex land tenure figures, which are CC BY-NC 4.0 (non-commercial use only).
 
+### The QGIS plugin
+
+The plugin runs Groundshift from inside QGIS and loads the results as styled layers, so you never need the command line. It does no analysis itself: it starts Groundshift as its own program, with its own Python, so nothing has to be installed into QGIS.
+
+**Install it**
+
+1. Install Groundshift and its data (Prerequisites and Step 1 above), and check `groundshift list` works.
+2. Build the plugin: `python -m scripts.build_qgis_plugin` writes `dist/groundshift_qgis-0.1.0.zip`.
+3. In QGIS: **Plugins → Manage and Install Plugins → Install from ZIP**, choose the zip, then **Install Plugin**.
+4. Open it from **Plugins → Groundshift** or its toolbar button.
+
+**First run**
+
+Set **Groundshift program** to `groundshift.exe` (on Windows, in your Python's `Scripts` folder; `where groundshift` finds it), or to the `python.exe` Groundshift is installed in. The plugin then asks Groundshift for its crops and regions, so the lists always match your copy. Choose a **results folder**: each run writes to a new folder inside it, named for the crop, region, phase and time.
+
+**A run**
+
+Choose the crop, region, phase and water regime. Optionally, set a baseline period (blank: 1981–2000) and the climate models for predict and prescribe (the five-model default is filled in). Then press **Run**. The report appears as Groundshift prints it, and **Cancel** stops the run. When it finishes, the layers load in one group named for the run, and the map zooms to the region.
+
+| Layer | Drawn as |
+|-------|----------|
+| suitability | light blue (0, unsuitable) to dark blue (1, optimal) |
+| change | red (loss) to grey (no change) to blue (gain), one scale for every projection in the run so they compare |
+| opportunity / loss zones | blue / red where the cell is in the zone, faint grey where it is not, blank where there is no data |
+| calibration anchors | outlines, labelled with name and score; red and labelled ALERT when an alert fires |
+
+The colours were chosen to stay distinguishable for colour-blind readers, and an alert never relies on colour alone. Every layer's **Layer Properties → Metadata** gives what it is and the run's provenance (data, models, water regime, caveats, plugins, and land tenure for prescribe); **Information** shows the same lines from the file itself.
+
+Tested on QGIS 3.20 on Windows, against real Groundshift runs. QGIS 4, macOS and Linux have not been tested yet. Imagery (`--imagery`), ERA5 and the GAEZ comparison are command-line only for now.
+
 ---
 
 ### Using Your Own Climate Data

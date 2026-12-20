@@ -207,7 +207,10 @@ groundshift/
 │   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_landsat, test_mutation_audit
 │   │   ├── outputs/                     # ✓ test_gis.py
 │   │   ├── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
-│   │   └── test_cli_files.py            # ✓ --out: the files each phase writes, and the provenance they carry
+│   │   ├── test_cli_files.py            # ✓ --out: the files each phase writes, and the provenance they carry
+│   │   ├── test_cli_list.py             # ✓ groundshift list: crops, regions and options, read where a run reads them
+│   │   └── qgis_plugin_core/            # ✓ the plugin's engine link and styles, no QGIS needed (runs in CI)
+│   ├── in_qgis/                         # ✓ plugin tests run with QGIS's own Python (unittest; skipped elsewhere)
 │   ├── integration/
 │   │   └── test_describe_phase_smoke.py # ✓ WorldClim + ERA5 + Sentinel-2 + Landsat smoke tests (skip if data absent)
 │   └── fixtures/                        # synthetic datasets — not yet written
@@ -231,6 +234,7 @@ groundshift/
 │   ├── export_emerging.py               # ✓ runs prescribe pipeline, writes emerging zone JSON for API
 │   ├── export_mbtiles.py                # ✓ converts zone mask (xr.DataArray) to MBTiles for CivTAK offline
 │   ├── export_kmz.py                    # ✓ converts zone mask to KMZ (ZIP/KML) for CivTAK polygon overlays
+│   ├── build_qgis_plugin.py             # ✓ packages qgis_plugin/groundshift_qgis as a zip for QGIS's Install from ZIP
 │   ├── mutation_audit.py                # ✓ random-sample operator-flip mutation tester (47 candidates, 11 target files)
 │   ├── check_et0.py                     # ✓ checks Hargreaves ET0 against FAO-56 Penman-Monteith (WorldClim 1970-2000), as FAO-56 asks per region
 │   └── ingest/                          # One-time and scheduled ingestion
@@ -242,6 +246,15 @@ groundshift/
 │       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled monthly projections (free, ~1.6 GB for defaults)
 │       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
 │       └── download_land_tenure.py      # ✓ Prindex round two microdata → weighted national tenure insecurity → data/context/prindex_2024_national.json
+│
+├── qgis_plugin/
+│   └── groundshift_qgis/                # ✓ QGIS plugin: runs the engine as its own program, loads run.json's layers styled
+│       ├── engine.py                    # command, environment, choices, run.json (no QGIS: tested in CI)
+│       ├── styles.py                    # colours and scales per layer kind (no QGIS: tested in CI)
+│       ├── runner.py                    # EngineProcess: QProcess, UTF-8 output, cancel
+│       ├── qgis_layers.py               # load_run: one group, styled layers, provenance in each layer's metadata
+│       ├── dialog.py                    # the window: choices from groundshift list --json, run, report, load
+│       └── plugin.py                    # menu entry and toolbar button
 │
 ├── infrastructure/
 │   └── aws/                             # Lambda, S3, RDS terraform/CDK
@@ -564,6 +577,8 @@ All endpoints return GeoJSON by default. The `Accept` header or a `?format=` que
 - **KMZ** — KML archive; CivTAK native format for polygon overlays and point markers. Contains emerging region polygons with confidence tier attributes.
 
 Offline packages are generated as a post-step after each pipeline run and stored on S3. The `GET /packages/{crop_id}/{region_id}` endpoint streams the latest pre-generated package for download. A package contains the most recent Describe and Predict outputs for the requested crop and region — no network connection is needed to use it after download.
+
+**GIS tools (QGIS; ArcGIS Pro planned)** — people who already work in a GIS use Groundshift there. `--out` writes a run as GeoTIFF and GeoPackage with `run.json`, which lists each layer and its kind (suitability, change, opportunity, loss, divergence, trend, anchors) and carries the run's provenance. The QGIS plugin (`qgis_plugin/groundshift_qgis`) is a thin client of that contract. It asks the engine for its choices (`groundshift list --json`), runs `groundshift run ... --out` as its own program, and loads the layers styled by kind. It does no analysis and keeps no list of crops or regions. The engine runs as a separate process, with its own Python and GDAL, because QGIS has its own (Python 3.9 in QGIS 3.20). The plugin removes QGIS's `PYTHONHOME`, `PYTHONPATH`, `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA` and `GDAL_DRIVER_PATH` from the engine's environment: passed on, they stop the engine's Python from starting or point its GDAL at QGIS's PROJ data. Plugin code is linted as Python 3.9 (`per-file-target-version`); the QGIS-free parts are tested in CI, and the QGIS parts with QGIS's own Python (`tests/in_qgis`). An ArcGIS Pro toolbox would be another thin client of the same contract.
 
 **Key rule:** The pipeline writes artifacts. The API delivers them. No pipeline code knows what type of client will consume its output.
 
