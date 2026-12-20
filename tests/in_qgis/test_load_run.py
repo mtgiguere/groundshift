@@ -84,20 +84,98 @@ class TestLoadRun(unittest.TestCase):
             self.layers["change_ssp245_2021-2040"].metadata().title(), "change, ssp245"
         )
 
-    def test_suitability_is_a_blue_ramp_from_zero_to_one(self):
+    def test_suitability_is_faint_grey_at_zero_then_blue(self):
         renderer = self.layers["suitability_baseline"].renderer()
         self.assertIsInstance(renderer, QgsSingleBandPseudoColorRenderer)
-        items = renderer.shader().rasterShaderFunction().colorRampItemList()
-        self.assertEqual((items[0].value, items[0].color.name()), (0.0, "#cce3fd"))
+        ramp = renderer.shader().rasterShaderFunction()
+        items = ramp.colorRampItemList()
+        self.assertEqual((items[0].value, items[0].color.name()), (0.0, styles.NEUTRAL_GREY))
+        self.assertEqual((items[1].value, items[1].color.name()), (0.01, "#84b9f3"))
         self.assertEqual((items[-1].value, items[-1].color.name()), (1.0, "#0e3d7e"))
+        # QGIS draws 0 see-through and the blues solid (the layer adds its own opacity).
+        self.assertEqual(ramp.shade(0.0)[4], round(255 * styles.NOT_OPACITY))
+        self.assertEqual(ramp.shade(0.5)[4], 255)
+
+    def test_each_layer_s_key_shows_in_the_layers_panel(self):
+        from qgis.core import QgsLayerTreeModel
+        from qgis.PyQt.QtCore import Qt
+
+        model = QgsLayerTreeModel(self.project.layerTreeRoot())
+
+        def key(name):
+            node = self.group.findLayer(self.layers[name])
+            return [n.data(Qt.DisplayRole) for n in model.layerLegendNodes(node)]
+
+        # QGIS heads a ramp's key with the band, which the engine describes.
+        self.assertEqual(
+            key("suitability_baseline"),
+            ["Band 1: coffee suitability (Gray)",
+             "0: unsuitable", "just above 0", "0.25", "0.5", "0.75", "1: optimal"],
+        )  # fmt: skip
+        self.assertEqual(
+            key("change_ssp245_2021-2040"),
+            ["Band 1: change, ssp245 (Gray)",
+             "-0.8 or less: less suitable", "0: no change", "+0.8 or more: more suitable"],
+        )  # fmt: skip
+        self.assertEqual(
+            key("loss_ssp245_2021-2040"), ["Band 1: loss zone (Gray)", "loss zone", "not a zone"]
+        )
+
+    def test_grids_are_see_through_so_the_basemap_shows(self):
+        for name, layer in self.layers.items():
+            expected = 1.0 if name == "anchors" else styles.GRID_OPACITY
+            self.assertAlmostEqual(layer.opacity(), expected, msg=name)
+
+    def test_only_the_main_layer_and_the_anchors_start_switched_on(self):
+        shown = {
+            node.layer().name() for node in self.group.findLayers() if node.itemVisibilityChecked()
+        }
+        self.assertEqual(shown, {"change_ssp245_2021-2040", "anchors"})
+        main = self.group.findLayer(self.layers["change_ssp245_2021-2040"])
+        self.assertTrue(main.isExpanded(), "its key is open")
+        other = self.group.findLayer(self.layers["suitability_baseline"])
+        self.assertFalse(other.isExpanded())
+
+    def test_anchor_labels_have_a_white_halo(self):
+        # Each step held in a name: buffer() points into the format, and a
+        # format Python has already freed crashes QGIS.
+        text = self.layers["anchors"].labeling().settings().format()
+        buffer = text.buffer()
+        self.assertTrue(buffer.enabled())
+        self.assertEqual(buffer.color().name(), styles.LABEL_HALO_COLOR)
+        self.assertEqual(buffer.size(), styles.LABEL_HALO_MM)
 
     def test_change_layers_share_one_scale_symmetric_about_zero(self):
+        # 3 cells each: the 2-98% cut reaches the extremes, -0.71 rounded up.
         for name in ("change_ssp245_2021-2040", "change_ssp585_2081-2100"):
             items = self.layers[name].renderer().shader().rasterShaderFunction().colorRampItemList()
             self.assertEqual(
                 [(round(i.value, 6), i.color.name()) for i in items],
                 [(-0.8, styles.LOSS_RED), (0.0, styles.NEUTRAL_GREY), (0.8, styles.GAIN_BLUE)],
             )
+            ramp = self.layers[name].renderer().shader().rasterShaderFunction()
+            self.assertEqual(ramp.shade(0.0)[4], round(255 * styles.NOT_OPACITY))
+
+    def test_one_extreme_cell_does_not_wash_out_the_scale(self):
+        # As in a real run: most cells change a little, one a lot (+0.97).
+        folder = Path(self.tmp) / "coffee_ethiopia_prescribe_20261220-150000"
+        small = [[round(0.0025 * (10 * r + c), 4) for c in range(10)] for r in range(10)]
+        extreme = [row[:] for row in small]
+        extreme[9][9] = 0.97
+        write_run(
+            folder,
+            [("change_a.tif", "change", "change, a", small),
+             ("change_b.tif", "change", "change, b", extreme)],
+        )  # fmt: skip
+        project = QgsProject()
+        group = load_run(engine.read_run(folder), project)
+        for node in group.findLayers():
+            ramp = node.layer().renderer().shader().rasterShaderFunction()
+            self.assertEqual([round(i.value, 6) for i in ramp.colorRampItemList()], [-0.3, 0, 0.3])
+            # Beyond the scale, the end colour, solid.
+            self.assertEqual(ramp.shade(0.97)[1:], ramp.shade(0.3)[1:])
+            self.assertEqual(ramp.shade(0.97)[4], 255)
+        project.clear()
 
     def test_zones_are_one_colour_with_faint_grey_for_not(self):
         renderer = self.layers["opportunity_ssp245_2021-2040"].renderer()

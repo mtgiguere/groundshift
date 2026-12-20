@@ -444,12 +444,16 @@ Set **Groundshift program** to `groundshift.exe` (on Windows, in your Python's `
 
 Choose the crop, region, phase and water regime. Optionally, set a baseline period (blank: 1981–2000) and the climate models for predict and prescribe (the five-model default is filled in). Then press **Run**. The report appears as Groundshift prints it, and **Cancel** stops the run. When it finishes, the layers load in one group named for the run, and the map zooms to the region.
 
+Only the run's main layer starts switched on: the first change layer for prescribe, otherwise the first suitability layer, plus the calibration anchors. The rest load switched off, because grids stacked on each other hide each other. Tick them in the **Layers** panel to see them. Each layer's key is under its name in the Layers panel (expand it with the arrow), and says in numbers what each colour means.
+
 | Layer | Drawn as |
 |-------|----------|
-| suitability | light blue (0, unsuitable) to dark blue (1, optimal) |
-| change | red (loss) to grey (no change) to blue (gain), one scale for every projection in the run so they compare |
+| suitability | faint grey at 0 (unsuitable), then light blue just above 0 to dark blue at 1 (optimal) |
+| change | red (less suitable) to faint grey (no change) to blue (more suitable), on one scale for every projection in the run so they compare |
 | opportunity / loss zones | blue / red where the cell is in the zone, faint grey where it is not, blank where there is no data |
-| calibration anchors | outlines, labelled with name and score; red and labelled ALERT when an alert fires |
+| calibration anchors | outlines, labelled with name and score on a white halo; red and labelled ALERT when an alert fires |
+
+Grids are drawn at 75% opacity, and "nothing here" (unsuitable, no change, not a zone) is a faint grey, so a basemap's borders and place names show through. A change layer's scale runs to the 2nd and 98th percentiles of the run's change values (QGIS's default range for its cumulative count cut), so a few extreme cells cannot wash every other cell out to grey. Cells beyond the scale take its end colour, and the key says "or more". For a cell's exact value, use QGIS's **Identify Features** tool. All of this is only a starting point: change any of it in **Layer Properties → Symbology** and **Transparency**.
 
 The colours were chosen to stay distinguishable for colour-blind readers, and an alert never relies on colour alone. Every layer's **Layer Properties → Metadata** gives what it is and the run's provenance (data, models, water regime, caveats, plugins, and land tenure for prescribe); **Information** shows the same lines from the file itself.
 

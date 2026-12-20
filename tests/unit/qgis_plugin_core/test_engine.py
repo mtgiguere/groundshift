@@ -258,3 +258,56 @@ def test_the_plugin_knows_every_kind_of_layer_the_engine_writes():
 
     assert set(engine.KNOWN_KINDS) == set(KINDS) | {"anchors"}
     assert set(styles.RASTER_KINDS) == set(KINDS)
+
+
+def _layer(name, kind):
+    return engine.Layer(Path(f"{name}.tif"), name, name, kind, "raster")
+
+
+class TestVisibleByDefault:
+    """One main layer per run is switched on; the rest load switched off, so
+    stacked layers do not hide each other."""
+
+    def test_describe_shows_suitability_and_the_anchors(self):
+        layers = [_layer("suitability", "suitability"), _layer("divergence", "divergence"),
+                  _layer("ndvi_trend", "trend"), _layer("anchors", "anchors")]  # fmt: skip
+        assert engine.visible_by_default(layers) == {"suitability", "anchors"}
+
+    def test_predict_shows_the_first_projection(self):
+        layers = [_layer("suitability_ssp245_2021-2040", "suitability"),
+                  _layer("suitability_ssp585_2081-2100", "suitability")]  # fmt: skip
+        assert engine.visible_by_default(layers) == {"suitability_ssp245_2021-2040"}
+
+    def test_prescribe_shows_the_first_change(self):
+        layers = [_layer("suitability_baseline", "suitability"),
+                  _layer("change_ssp245_2021-2040", "change"),
+                  _layer("opportunity_ssp245_2021-2040", "opportunity"),
+                  _layer("loss_ssp245_2021-2040", "loss"),
+                  _layer("change_ssp585_2081-2100", "change")]  # fmt: skip
+        assert engine.visible_by_default(layers) == {"change_ssp245_2021-2040"}
+
+
+class TestLoadedMessage:
+    def _run(self, layers):
+        return engine.Run(Path("x"), {}, layers, "")
+
+    def test_says_what_is_shown_and_where_the_rest_are(self):
+        run = self._run([_layer("suitability_baseline", "suitability"),
+                         _layer("change_ssp245_2021-2040", "change"),
+                         _layer("loss_ssp245_2021-2040", "loss"),
+                         _layer("anchors", "anchors")])  # fmt: skip
+        assert engine.loaded_message(run, "G") == (
+            "Loaded 4 layers into 'G'. Showing change_ssp245_2021-2040 and the anchors; "
+            "tick the others in the Layers panel to see them."
+        )
+
+    def test_one_layer_needs_no_directions(self):
+        run = self._run([_layer("suitability", "suitability")])
+        assert engine.loaded_message(run, "G") == "Loaded 1 layer into 'G'."
+
+    def test_no_anchors_none_mentioned(self):
+        run = self._run([_layer("suitability", "suitability"), _layer("trend", "trend")])
+        assert engine.loaded_message(run, "G") == (
+            "Loaded 2 layers into 'G'. Showing suitability; "
+            "tick the others in the Layers panel to see them."
+        )

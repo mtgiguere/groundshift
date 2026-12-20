@@ -215,7 +215,7 @@ class GroundshiftDialog(QDialog):
                 run = engine.read_run(self._run_folder)
                 group = load_run(run, self._project)
                 self._zoom_to(group)
-                self._say(f"\nLoaded {len(run.layers)} layers into '{run.group_name}'.")
+                self._say("\n" + engine.loaded_message(run, run.group_name))
                 ok = True
             except (OSError, ValueError, KeyError) as exc:
                 self._say(f"\nThe run finished, but its files could not be loaded: {exc}")

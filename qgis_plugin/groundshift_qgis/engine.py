@@ -162,6 +162,32 @@ def read_run(folder: Path) -> Run:
     return Run(folder, record["about"], layers, report)
 
 
+def visible_by_default(layers) -> set:
+    """The layers switched on when a run loads: its main layer (the first change
+    layer, or else the first suitability layer) and the anchors. The rest load
+    switched off, so stacked layers do not hide each other."""
+    kinds = [layer.kind for layer in layers]
+    main = "change" if "change" in kinds else "suitability"
+    first = next((layer.name for layer in layers if layer.kind == main), None)
+    shown = {layer.name for layer in layers if layer.kind == "anchors"}
+    return shown | ({first} if first else set())
+
+
+def loaded_message(run: Run, group_name: str) -> str:
+    """What the window says once a run is in the project."""
+    count = len(run.layers)
+    said = f"Loaded {count} layer{'' if count == 1 else 's'} into '{group_name}'."
+    shown = visible_by_default(run.layers)
+    if len(shown) == count:
+        return said
+    main = [layer.name for layer in run.layers if layer.name in shown and layer.kind != "anchors"]
+    anchors = " and the anchors" if any(layer.kind == "anchors" for layer in run.layers) else ""
+    return (
+        f"{said} Showing {', '.join(main)}{anchors}; "
+        "tick the others in the Layers panel to see them."
+    )
+
+
 def provenance_text(about: dict) -> str:
     """What every layer of a run rests on, for its metadata in QGIS."""
     lines = [f"Groundshift run: {about['crop']}, {about['region']}, {about['phase']}"]
