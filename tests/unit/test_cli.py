@@ -351,6 +351,19 @@ class TestRunDescribe:
         out = capsys.readouterr().out
         assert "divergence" in out
 
+    def test_divergence_line_prints_on_a_windows_cp1252_console(self, capsys):
+        # Piped output on Windows is cp1252, which has no U+2212 minus sign.
+        with patch(
+            "groundshift.cli.DescribePhaseRunner.run",
+            return_value=_fake_describe_result(with_divergence=True),
+        ):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args())
+        out = capsys.readouterr().out
+        line = next(line for line in out.splitlines() if "divergence" in line)
+        line.encode("cp1252")
+        assert "(climate - observed)" in line
+
     def test_era5_source_accepted(self, capsys):
         with patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()):
             with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
@@ -1251,3 +1264,64 @@ class TestAnchorCells:
             "python scripts/ingest/download_monfreda.py)"
         ) in out
         assert "Punjab — Pakistan / Northwest India: 0.500" in out
+
+
+class TestConsoleEncoding:
+    """Output redirected to a file or pipe on Windows is written in the console's
+    code page (cp1252), which lacks characters in place names such as
+    Karacadağ. A real run crashed with UnicodeEncodeError at the anchor list."""
+
+    def test_a_name_the_console_cannot_show_is_replaced_not_a_crash(self, monkeypatch, tmp_path):
+        import io
+        import sys
+
+        from groundshift.cli import main
+
+        grid = xr.DataArray(
+            np.full((3, 3), 0.5),
+            dims=("y", "x"),
+            coords={"y": [38.4, 37.8, 37.2], "x": [38.2, 39.2, 40.2]},
+        )
+        result = DescribeResult(suitability=SuitabilityResult(score=grid, confidence=grid))
+        monkeypatch.setattr("groundshift.cli._MONFREDA_DIR", tmp_path)  # no crop map
+
+        raw = io.BytesIO()
+        console = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        monkeypatch.setattr(sys, "stdout", console)
+        argv = [
+            "groundshift",
+            "run",
+            "--crop",
+            "wheat",
+            "--region",
+            "ethiopia",
+            "--phase",
+            "describe",
+        ]
+        monkeypatch.setattr(sys, "argv", argv)
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            main()
+        console.flush()
+        out = raw.getvalue().decode("cp1252")
+        assert "Karacada? — Southern Anatolia" in out
+        assert "5/15/23/27 °C" in out  # what the code page has is kept
+
+
+class TestModuleEntryPoints:
+    """USAGE.md runs Groundshift as `python -m groundshift` and
+    `python -m groundshift.cli`, for machines where the `groundshift` command
+    is not on the PATH. Both once did nothing: one failed, one exited silently."""
+
+    @pytest.mark.parametrize("module", ["groundshift", "groundshift.cli"])
+    def test_python_dash_m_runs_the_cli(self, module):
+        import subprocess
+        import sys
+
+        done = subprocess.run(
+            [sys.executable, "-m", module, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "usage:" in done.stdout and "run" in done.stdout

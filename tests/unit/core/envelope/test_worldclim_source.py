@@ -161,3 +161,35 @@ def test_elevation_source_refuses_climate_variables(worldclim_dir):
 
 def test_elevation_source_provenance_names_no_climate_period(tmp_path):
     assert _elevation(tmp_path).provenance() == "WorldClim 2.1 elevation (10m)"
+
+
+@pytest.mark.parametrize(
+    "code, variable, dtype, nodata",
+    [
+        ("bio_1", "mean_annual_temp_c", "float32", -3.4e38),  # WorldClim's float fill
+        ("elev", "altitude_m", "int16", -32768),  # WorldClim's elevation fill
+    ],
+)
+def test_sea_and_missing_cells_come_back_missing_not_as_the_fill_value(
+    tmp_path, code, variable, dtype, nodata
+):
+    # A fill value read as a number would score as a real place (0 for any
+    # limit) and be counted among the scored cells.
+    values = np.full((1, 250, 200), 100, dtype=dtype)
+    values[0, :125, :] = nodata  # the northern half is sea
+    with rasterio.open(
+        tmp_path / f"wc2.1_{RESOLUTION}_{code}.tif",
+        "w",
+        driver="GTiff",
+        height=250,
+        width=200,
+        count=1,
+        dtype=dtype,
+        crs=CRS.from_epsg(4326),
+        transform=from_bounds(30.0, -5.0, 50.0, 20.0, 200, 250),
+        nodata=nodata,
+    ) as dst:
+        dst.write(values)
+    result = _make_source(tmp_path).fetch(variable, REGION, TIME_RANGE).values
+    assert np.isnan(result).any() and not np.isnan(result).all()
+    assert np.nanmin(result) == 100

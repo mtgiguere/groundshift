@@ -1,5 +1,6 @@
 import argparse
 import math
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -253,7 +254,7 @@ def run_describe(args: argparse.Namespace) -> None:
         finite_div = div[~np.isnan(div)]
         if len(finite_div) > 0:
             print(
-                f"  divergence (climate − observed):  "
+                f"  divergence (climate - observed):  "
                 f"min={finite_div.min():.3f}  mean={finite_div.mean():.3f}  "
                 f"max={finite_div.max():.3f}"
             )
@@ -528,7 +529,18 @@ def run_prescribe(args: argparse.Namespace) -> None:
         print(f"    {i}. {s.crop_name:<20}  overlap={s.overlap_score:.2f}")
 
 
+def _replace_what_the_console_cannot_show() -> None:
+    # Output redirected to a file or pipe on Windows is written in the console's
+    # code page (cp1252), which lacks characters found in place names such as
+    # Karacadağ. They print as "?" rather than ending the run. A real console,
+    # or UTF-8 mode (python -X utf8), shows them in full.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="replace")
+
+
 def main() -> None:
+    _replace_what_the_console_cannot_show()
     parser = build_arg_parser()
     args = parser.parse_args()
     if args.command == "run":
@@ -538,3 +550,7 @@ def main() -> None:
             run_prescribe(args)
         else:
             run_describe(args)
+
+
+if __name__ == "__main__":
+    main()
