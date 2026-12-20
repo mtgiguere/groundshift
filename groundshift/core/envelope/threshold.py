@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 
 import xarray as xr
@@ -16,6 +17,10 @@ class ClimateThreshold:
         return self._score_scalar(value)
 
     def _score_scalar(self, value: float) -> float:
+        # No data (sea, outside the data) has no score. Said first, rather than
+        # left to fall through the comparisons, which makes numpy warn.
+        if math.isnan(value):
+            return math.nan
         if value < self.viable_min or value > self.viable_max:
             return 0.0
         if self.optimal_min <= value <= self.optimal_max:

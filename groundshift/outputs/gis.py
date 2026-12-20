@@ -27,6 +27,9 @@ _SPATIAL_DIMS = (("y", "x"), ("lat", "lon"))
 # List fields are tagged one item per key: caveat_1, caveat_2, ...
 _SINGULAR = {"caveats": "caveat", "plugins": "plugin", "seasons": "season"}
 REPORT = "report.txt"
+# What a raster layer holds, so a tool can style it without reading its name:
+# run.json gives each layer's kind (anchors are "anchors").
+KINDS = ("suitability", "change", "opportunity", "loss", "divergence", "trend")
 RECORD = "run.json"
 
 
@@ -49,16 +52,18 @@ class GisOutput:
             )
         self._crs_if_unset = crs_if_unset
         self._about: dict = {}
-        self._rasters: list[tuple[str, xr.DataArray, str]] = []
+        self._rasters: list[tuple[str, xr.DataArray, str, str]] = []
         self._anchors: list[tuple[tuple[float, float, float, float], dict]] | None = None
 
     def about(self, **fields) -> None:
         """Provenance shared by every layer: strings, or lists of strings."""
         self._about = dict(fields)
 
-    def raster(self, name: str, data: xr.DataArray, what: str) -> None:
+    def raster(self, name: str, data: xr.DataArray, what: str, *, kind: str) -> None:
+        if kind not in KINDS:
+            raise ValueError(f"Layer '{name}': kind '{kind}' is not one of {KINDS}")
         self._claim(f"{name}.tif")
-        self._rasters.append((name, self._on_map(data, name), what))
+        self._rasters.append((name, self._on_map(data, name), what, kind))
 
     def anchors(self, rows: list[tuple[tuple[float, float, float, float], dict]]) -> None:
         """rows: (bbox as min_lon, min_lat, max_lon, max_lat; attributes)."""
@@ -68,12 +73,19 @@ class GisOutput:
     def finish(self, report: str) -> None:
         self._folder.mkdir(parents=True, exist_ok=True)
         layers = []
-        for name, data, what in self._rasters:
+        for name, data, what, kind in self._rasters:
             self._write_raster(self._folder / f"{name}.tif", data, what)
-            layers.append({"file": f"{name}.tif", "what": what, "type": "raster"})
+            layers.append({"file": f"{name}.tif", "what": what, "type": "raster", "kind": kind})
         if self._anchors is not None:
             self._write_anchors(self._folder / "anchors.gpkg")
-            layers.append({"file": "anchors.gpkg", "what": "calibration anchors", "type": "vector"})
+            layers.append(
+                {
+                    "file": "anchors.gpkg",
+                    "what": "calibration anchors",
+                    "type": "vector",
+                    "kind": "anchors",
+                }
+            )
         (self._folder / REPORT).write_text(report, encoding="utf-8")
         record = {
             "groundshift": _version(),
@@ -91,7 +103,7 @@ class GisOutput:
         stem = filename.rsplit(".", 1)[0]
         if not _NAME.match(stem):
             raise ValueError(f"Layer name '{stem}': lower-case letters, digits, _ . - only")
-        taken = {f"{n}.tif" for n, _, _ in self._rasters}
+        taken = {f"{n}.tif" for n, *_ in self._rasters}
         if self._anchors is not None:
             taken.add("anchors.gpkg")
         if filename in taken:

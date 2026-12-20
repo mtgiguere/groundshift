@@ -205,6 +205,12 @@ class TestDescribe:
         np.testing.assert_allclose(
             _band(folder / "ndvi_trend.tif"), [[0.002, -0.001], [0.0, 0.004]], rtol=1e-5
         )
+        record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+        assert [layer["kind"] for layer in record["layers"]] == [
+            "suitability",
+            "divergence",
+            "trend",
+        ]
         assert "Sentinel-2" in _tags(folder / "divergence.tif")["layer"]
         assert "Landsat" in _tags(folder / "ndvi_trend.tif")["layer"]
 
@@ -273,6 +279,16 @@ class TestPrescribe:
             "change_ssp245_2021-2040.tif",
             "opportunity_ssp245_2021-2040.tif",
             "loss_ssp245_2021-2040.tif",
+        ]
+
+    def test_each_layer_says_its_kind(self, monkeypatch, tmp_path):
+        self._run(monkeypatch, tmp_path / "run")
+        record = json.loads((tmp_path / "run" / "run.json").read_text(encoding="utf-8"))
+        assert [layer["kind"] for layer in record["layers"]] == [
+            "suitability",
+            "change",
+            "opportunity",
+            "loss",
         ]
 
     def test_change_is_written_as_computed(self, monkeypatch, tmp_path):
