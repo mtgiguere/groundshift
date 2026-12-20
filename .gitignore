@@ -59,6 +59,8 @@ htmlcov/
 !tests/fixtures/cruts/*.nc
 # Prindex microdata and the national shares made from it (CC BY-NC 4.0; not redistributed)
 data/context/
+# W5E5 daily weather cutouts (parked work on daily weather); large, never committed
+data/w5e5/
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store
