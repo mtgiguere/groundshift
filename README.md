@@ -142,6 +142,7 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+#   plugins: none
 #   cells:   6015 scored, 1184 viable (score > 0)
 #   score:   min=0.000  mean=0.101  max=1.000
 #
@@ -191,6 +192,7 @@ groundshift run --crop coffee --region ethiopia --phase predict
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+#   plugins: none
 #
 #   [ssp245 / 2021-2040]  min=0.000  mean=0.111  max=1.000  viable=1400 cells
 #   [ssp245 / 2041-2060]  min=0.000  mean=0.115  max=1.000  viable=1413 cells
@@ -215,6 +217,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
 #     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+#   plugins: none
 #
 #   [ssp245 / 2021-2040]  gaining= 594  losing= 345  mean_delta=+0.008
 #   [ssp245 / 2041-2060]  gaining= 644  losing= 387  mean_delta=+0.012

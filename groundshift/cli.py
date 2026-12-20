@@ -46,6 +46,7 @@ from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
 from groundshift.core.reference.gaez_source import GaezDataNotFoundError, GaezSource
 from groundshift.models.gaez_comparison_result import GaezComparisonResult
+from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.auto_registry import build_plugin_registry
 from groundshift.regions.resolver import UnknownRegionError, resolve_region
@@ -361,6 +362,11 @@ def _print_water(regime: str) -> None:
     print(f"  water:   {_WATER_LINES[regime]}")
 
 
+def _plugins_of(*results: SuitabilityResult) -> list[str]:
+    # The same plugin on the same data is listed once, in the order first met.
+    return list(dict.fromkeys(line for r in results for line in r.plugins))
+
+
 def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
     # Every output names its data: the plugins that changed these scores, and theirs.
     if not lines:
@@ -455,9 +461,7 @@ def run_predict(args: argparse.Namespace) -> None:
     _print_water(args.water)
     _print_caveats(profile)
     # Each projection names its own; the same plugin on the same data is listed once.
-    _print_plugins(
-        list(dict.fromkeys(p for j in result.projections for p in j.suitability.plugins))
-    )
+    _print_plugins(_plugins_of(*(p.suitability for p in result.projections)))
     print()
 
     for proj in result.projections:
@@ -523,6 +527,11 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
+    _print_plugins(
+        _plugins_of(
+            describe_result.suitability, *(p.suitability for p in predict_result.projections)
+        )
+    )
     print()
 
     for proj in result.change_projections:

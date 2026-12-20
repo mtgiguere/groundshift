@@ -1248,6 +1248,25 @@ class TestOutputsNameTheirPlugins:
         out = capsys.readouterr().out
         assert out.count("Frost: projected daily minimum") == 1
 
+    def test_prescribe_names_the_plugins_behind_today_and_the_projections(self, capsys):
+        # Prescribe compares describe and predict scores: their plugins are its plugins.
+        describe = DescribeResult(suitability=self._with_plugins("Frost: observed"))
+        predict = PredictResult(
+            projections=[
+                PredictProjection("ssp245", 2040, self._with_plugins("Frost: projected")),
+                PredictProjection("ssp585", 2100, self._with_plugins("Frost: projected")),
+            ]
+        )
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=describe):
+            with patch("groundshift.cli.PredictPhaseRunner.run", return_value=predict):
+                with patch(
+                    "groundshift.cli.PrescribePhaseRunner.run",
+                    return_value=_fake_prescribe_result(),
+                ):
+                    run_prescribe(TestRunPrescribe()._args())
+        out = capsys.readouterr().out
+        assert "  plugins:\n    - Frost: observed\n    - Frost: projected\n" in out
+
     def test_predict_says_when_no_plugin_changed_a_projection(self, capsys):
         with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
             run_predict(TestRunPredict()._args())

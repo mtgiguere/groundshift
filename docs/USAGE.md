@@ -52,6 +52,7 @@ Groundshift — Describe phase
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+  plugins: none
   cells:   6015 scored, 1184 viable (score > 0)
   score:   min=0.000  mean=0.101  max=1.000
 
@@ -276,6 +277,7 @@ Groundshift — Describe phase
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+  plugins: none
   cells:   6015 scored, 1184 viable (score > 0)
   score:   min=0.000  mean=0.101  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
@@ -423,6 +425,7 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
   water:   irrigated (rainfall not scored; water supply not assessed)
   caveats:
     - water supply: not scored (irrigated run: rainfall limits are not scored (annual_precipitation_mm); the score assumes irrigation water keeps coming. ...)
+  plugins: none
   cells:   6015 scored, 4570 viable (score > 0)
   score:   min=0.000  mean=0.544  max=1.000
 ```
