@@ -232,6 +232,8 @@ The Describe phase answers: **what is the current situation?**
 groundshift run --crop coffee --region ethiopia --phase describe
 ```
 
+To keep a report, redirect it to a file: `groundshift run ... > report.txt`. On Windows the file is written in the console's code page, and letters it lacks (the ğ in Karacadağ) are written as `?`. Run with `python -X utf8 -m groundshift run ...` to keep every letter.
+
 "Current" climate is the 1981–2000 average by default, the historical period FAO's GAEZ v5 uses. Choose another period with `--baseline START-END`, anywhere within 1960–2021. `1970-2000` uses WorldClim's published normals; any other period must first be built with `download_worldclim_historical.py --period START-END`. The `baseline:` line always names the period used.
 
 ```bash

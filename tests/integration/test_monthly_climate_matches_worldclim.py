@@ -50,6 +50,6 @@ def test_matches_published_bioclim(sources, variable, region):
     monthly, published = sources
     ours = monthly.fetch(variable, _REGIONS[region], _TIME_RANGE).values
     theirs = published.fetch(variable, _REGIONS[region], _TIME_RANGE).values
-    land = ~np.isnan(ours) & (theirs > -1e30)  # WorldClimSource keeps raw fill values
+    land = ~np.isnan(ours) & ~np.isnan(theirs)
     assert land.sum() > 1000
     np.testing.assert_allclose(ours[land], theirs[land], atol=1e-3)
