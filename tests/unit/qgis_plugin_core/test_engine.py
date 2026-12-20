@@ -23,6 +23,17 @@ class TestCommand:
     def test_a_python_runs_groundshift_as_a_module(self, program):
         assert engine.engine_command(program) == [program, "-m", "groundshift"]
 
+    def test_the_check_does_not_depend_on_the_machine_s_path_rules(self, monkeypatch):
+        # CI runs on Linux, where a backslash is not a separator and Path() saw
+        # "C:\Python312\python.exe" as one name; QGIS runs on any OS.
+        from pathlib import PurePosixPath
+
+        monkeypatch.setattr(engine, "Path", PurePosixPath)
+        assert engine.engine_command(r"C:\Python312\python.exe")[1:] == ["-m", "groundshift"]
+        assert engine.engine_command(r"C:\python312\Scripts\groundshift.exe") == [
+            r"C:\python312\Scripts\groundshift.exe"
+        ]
+
     def test_no_program_is_refused_with_what_to_set(self):
         with pytest.raises(ValueError, match="groundshift.exe, or the python.exe"):
             engine.engine_command("  ")

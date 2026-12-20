@@ -14,7 +14,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 # Set by QGIS for its own Python and GDAL. Passed on, Groundshift's Python
 # would not start (PYTHONHOME points at QGIS's) and its GDAL would read
@@ -44,7 +44,8 @@ def engine_command(program: str) -> list[str]:
             "Set the Groundshift program: groundshift.exe, or the python.exe "
             "Groundshift is installed in."
         )
-    if Path(program).name.lower().startswith("python"):
+    # PureWindowsPath reads both \ and / as separators, on every OS.
+    if PureWindowsPath(program).name.lower().startswith("python"):
         return [program, "-m", "groundshift"]
     return [program]
 
