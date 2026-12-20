@@ -133,3 +133,12 @@ def test_a_missing_month_makes_the_cell_missing_not_fewer_dry_months():
     prec = np.zeros(12)
     prec[4] = np.nan
     assert np.isnan(float(dry_months(_climate(prec)).squeeze()))
+
+
+def test_another_et0_can_be_given_and_replaces_hargreaves():
+    # The Hargreaves check counts dry months on Penman-Monteith ET0 with the
+    # same rule. Rain of 50 mm a month is dry against 120 mm of ET0, not 80.
+    climate = _climate([50.0] * 12)
+    month = climate.tmin["month"]
+    et0 = xr.DataArray([120.0] * 6 + [80.0] * 6, dims="month", coords={"month": month})
+    assert float(dry_months(climate, et0=et0).squeeze()) == 6

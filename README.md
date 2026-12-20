@@ -141,7 +141,7 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
+#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
 #   cells:   6015 scored, 1184 viable (score > 0)
 #   score:   min=0.000  mean=0.101  max=1.000
 #
@@ -190,7 +190,7 @@ groundshift run --crop coffee --region ethiopia --phase predict
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
+#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
 #
 #   [ssp245 / 2021-2040]  min=0.000  mean=0.111  max=1.000  viable=1400 cells
 #   [ssp245 / 2041-2060]  min=0.000  mean=0.115  max=1.000  viable=1413 cells
@@ -214,7 +214,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
 #   water:   rain-fed (default; --water irrigated for irrigated farms)
 #   caveats:
-#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
+#     - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
 #
 #   [ssp245 / 2021-2040]  gaining= 594  losing= 345  mean_delta=+0.008
 #   [ssp245 / 2041-2060]  gaining= 644  losing= 387  mean_delta=+0.012

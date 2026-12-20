@@ -100,3 +100,12 @@ def test_the_fao_threshold_is_cited_when_used_and_not_claimed_otherwise(tmp_path
     assert "Soils Bulletin 73" in fao
     path = _write(tmp_path, "dry_months:\n  et0: hargreaves\n  fraction: 0.3\n")
     assert "Soils Bulletin 73" not in load_calculators(path)["dry_months"].definition
+
+
+def test_the_hargreaves_caveat_reports_the_penman_monteith_check():
+    # Measured, not only FAO-56's general warning. The figures come from the
+    # check script; tests/integration/test_et0_check_real_data.py reruns it.
+    caveat = load_calculators()["dry_months"].caveat
+    assert "FAO-56 Penman-Monteith" in caveat
+    assert "python -m scripts.check_et0" in caveat
+    assert "1970-2000" in caveat

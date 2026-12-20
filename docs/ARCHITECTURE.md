@@ -227,6 +227,7 @@ groundshift/
 │   ├── export_mbtiles.py                # ✓ converts zone mask (xr.DataArray) to MBTiles for CivTAK offline
 │   ├── export_kmz.py                    # ✓ converts zone mask to KMZ (ZIP/KML) for CivTAK polygon overlays
 │   ├── mutation_audit.py                # ✓ random-sample operator-flip mutation tester (47 candidates, 11 target files)
+│   ├── check_et0.py                     # ✓ checks Hargreaves ET0 against FAO-56 Penman-Monteith (WorldClim 1970-2000), as FAO-56 asks per region
 │   └── ingest/                          # One-time and scheduled ingestion
 │       ├── __init__.py
 │       ├── download_worldclim.py        # ✓ downloads WorldClim v2.1 normals (bioclim + monthly) and elevation to data/worldclim/10m/
@@ -761,6 +762,16 @@ Projections use the same calculators (see "Future climate" above).
 
 ET0 is FAO-56's temperature-only Hargreaves equation (Allen et al. 1998, Eq. 52), with extraterrestrial radiation from FAO-56 Eqs. 21–25 on the 15th of each month, as FAO-56's Annex 2 tables are. This is a reasoned choice, not a tiebreak: projections carry only temperature and rainfall, and one method for baseline and projections keeps change measured on one definition. The radiation reproduces FAO-56's worked examples (unit tests). FAO-56 notes that Hargreaves tends to overpredict in humid conditions and underpredict in high wind, and that the radiation equations have limited validity in winter beyond 55° latitude. The count is sensitive to ET0: in Ethiopia, changing ET0 by 15% changes the count in about a third of cells, by about half a month on average, so any crop threshold on dry months should allow for that.
 
+FAO-56 also asks that Hargreaves be checked against Penman-Monteith (Eq. 6) in each new region, and `scripts/check_et0.py` does so. WorldClim has radiation, wind and vapour pressure for its 1970–2000 normals only, so that is the period checked. The Penman-Monteith code reproduces FAO-56's worked examples 2, 14 and 17 (unit tests). WorldClim's download page gives wind speed without a measurement height (Fick & Hijmans 2017, which describes the data, could not be read), so the check reads it both as 2 m and as 10 m (Eq. 47). Measured December 2026:
+
+| Region | Median annual ET0, Hargreaves | Penman-Monteith (2 m / 10 m) | Dry-month count differs in | Mean change, Hargreaves − PM |
+|---|---|---|---|---|
+| Ethiopia | 1813 mm | 1992 / 1852 mm (−9% / −2%) | 18% / 24% of cells | +0.12 / +0.28 months |
+| Colombia | 1628 mm | 1206 / 1186 mm (+35% / +37%) | 15% / 17% | +0.11 / +0.16 |
+| Central America | 1527 mm | 1490 / 1453 mm (+3% / +5%) | 19% / 19% | −0.06 / +0.02 |
+
+Hargreaves runs well high in humid Colombia, as FAO-56 warns, yet the count moves in only a fifth of cells: a month far from the half-ET0 line stays where it is. Hargreaves stays the method, since projections carry only temperature and rainfall. The caveat printed with every dry-month result now gives these figures, and `tests/integration/test_et0_check_real_data.py` reruns the check and fails if the caveat stops matching the data.
+
 On real data (1970–2000 normals) the seasons come out as expected: the Afar lowlands are dry all year; Mekelle is moist only in July–August; Jimma from March to October; southern Tanzania in its own summer (kept as an integration test). At Nazreth (Adama), 4 moist months give a growing period of 125 days by FAO's counting rule (15 days for the first moist month, 30 for each after, 20 for soil moisture); FAO's own example there, from average rainfall over 11 years with a different PET, gives 155. Projections are computed per model and then averaged, so a projected count can be fractional; the 5-model mean projects slightly fewer dry months in Ethiopia (−0.26 by 2041–2060 under SSP2-4.5, −0.63 by 2081–2100 under SSP5-8.5). Coffee is the first profile to score it (below); each other crop needs a cited threshold first. ERA5 (`--source era5`) carries no monthly calculators, so a profile that scores dry months must use a WorldClim or manifest baseline.
 
 ### Climate variables and growing seasons
@@ -779,7 +790,7 @@ Coffee scores `dry_months` (added December 2026) with the classes of Sys et al. 
 | Colombia | 0.136 → 0.199 | Huila (production) 0.70 → 0.59 |
 | Central America | −0.197 → −0.124 | Pacific coast (stress) 0.79 → 0.47 |
 
-The stress reference now scores lower, as it should. Sidama falls because its coffee-climate cells (18–23 °C, at least 1000 mm) have a median of 4 dry months by our count and a tenth have 6 or more; Hargreaves ET0 overpredicts in humid climates (FAO-56), which raises counts there, and Grüter used a different PET dataset.
+The stress reference now scores lower, as it should. Sidama falls because its coffee-climate cells (18–23 °C, at least 1000 mm) have a median of 4 dry months by our count and a tenth have 6 or more; Grüter used a different PET dataset. The ET0 method is not the main cause: with Penman-Monteith instead (1970–2000, above), the Sidama box scores 0.36–0.37 rather than 0.30 (`python -m scripts.check_et0 ethiopia --crop coffee`).
 
 Coffee scores `coldest_month_min_temp_c` (bio 6, added December 2026) from the same table, "mean minimum temperature of coldest month": S1 10–19 °C, S2 7–10 and 19–21, S3 4–7 and 21–23, N below 4 and above 23. Grüter et al. score it on bio 6 too. Here the classes are of equal width on each side, so the trapezoid runs from 0 at the N boundaries to 1 at S1, and class boundaries score 1, 0.5 and 0. The cold side is frost. The science tests on CRU TS found it missing: coffee scored Bordeaux 0.35 and the Argentine Pampas 0.55 on WorldClim. The warm side is arabica's need for cool nights. Measured on 1981–2000:
 

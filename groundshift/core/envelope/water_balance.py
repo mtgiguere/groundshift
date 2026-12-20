@@ -5,7 +5,8 @@ equation (Allen et al. 1998, Eq. 52). The full Penman-Monteith equation needs
 radiation, humidity and wind, which projections do not carry; one method for
 baselines and projections keeps them comparable. FAO-56 asks that Hargreaves be
 checked against Penman-Monteith in each new region: it tends to underpredict in
-high wind and overpredict in humid conditions.
+high wind and overpredict in humid conditions. scripts/check_et0.py does that
+check; its figures are in the Hargreaves caveat (calculators.py).
 
 Extraterrestrial radiation is FAO-56 Eqs. 21-25, evaluated on the 15th of each
 month as FAO-56's Annex 2 tables are (within 1% of the monthly average outside
@@ -78,9 +79,16 @@ def monthly_et0(climate: MonthlyClimate) -> xr.DataArray:
     return hargreaves_et0(climate.tmin, climate.tmax, ra_mm) * days
 
 
-def dry_months(climate: MonthlyClimate, fraction: float = 0.5) -> xr.DataArray:
-    """Months whose rainfall is below `fraction` of ET0. A missing month makes the cell missing."""
-    et0 = monthly_et0(climate)
+def dry_months(
+    climate: MonthlyClimate, fraction: float = 0.5, et0: xr.DataArray | None = None
+) -> xr.DataArray:
+    """Months whose rainfall is below `fraction` of ET0. A missing month makes the cell missing.
+
+    ET0 is Hargreaves (monthly_et0) unless monthly totals are given, as the
+    Penman-Monteith check (scripts/check_et0.py) gives them.
+    """
+    if et0 is None:
+        et0 = monthly_et0(climate)
     known = climate.prec.notnull() & et0.notnull()
     dry = (climate.prec < fraction * et0).where(known)
     return dry.sum("month", skipna=False)
