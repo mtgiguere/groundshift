@@ -1,5 +1,6 @@
 import xarray as xr
 
+from groundshift.core.grid import require_same_grid
 from groundshift.models.suitability_modifier import SuitabilityModifier
 from groundshift.models.suitability_result import SuitabilityResult
 
@@ -17,6 +18,13 @@ def aggregate_modifiers(
     confidence_sum = xr.zeros_like(envelope)
 
     for m in modifiers:
+        require_same_grid(
+            envelope,
+            m.factor_value,
+            m.probability,
+            m.confidence,
+            what=f"Plugin '{m.plugin_id}' and the suitability score",
+        )
         tier = m.metadata.get("threat_tier", "stress")
         weight = float(m.metadata.get("custom_weight", 1.0))
         effective = 1.0 - m.probability * (1.0 - m.factor_value)

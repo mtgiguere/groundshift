@@ -65,6 +65,13 @@ class GroundshiftPlugin(ABC):
         Return it as a LayerData object.
 
         Keep I/O here — keep score() pure.
+
+        The layer may be on its own longitude/latitude grid (1°, 0.1°, ...),
+        latitude in either order: read NetCDF files with
+        plugins.layer_io.read_layer. Before score() sees it, the scorer puts
+        the layer on the suitability score's cells (an area average,
+        core/grid.py on_grid), so score() works cell by cell on the score grid.
+        A modifier on any other grid is refused rather than combined.
         """
 
     @abstractmethod
