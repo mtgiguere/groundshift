@@ -59,3 +59,26 @@ class TestMissingFiles:
 
     def test_no_codes_means_nothing_missing(self, tmp_path):
         assert _missing_files(tmp_path, []) == []
+
+
+class TestClimateOnlyLayer:
+    """GAEZ's climate-only layer (RES02-FC0) is fetched beside the suitability index."""
+
+    def test_the_real_profiles_name_six_climate_codes(self):
+        profiles = Path(__file__).parents[3] / "crop_profiles"
+        assert _crop_codes(profiles, key="gaez_climate_code") == [
+            "COCO", "COFA", "MAIZ", "OLIV", "TEAS", "WHEA",
+        ]  # fmt: skip
+
+    def test_each_file_is_fetched_from_its_own_mapset(self):
+        name = "GAEZ-V5.RES02-FC0.HP8100.AGERA5.HIST.WHEA.LRLM.tif"
+        assert _download_url(name) == (
+            "https://storage.googleapis.com/fao-gismgr-gaez-v5-data/"
+            "DATA/GAEZ-V5/MAPSET/RES02-FC0/" + name
+        )
+
+    def test_both_layers_are_listed_as_missing(self, tmp_path):
+        assert _missing_files(tmp_path, ["COF"], climate_codes=["COFA"]) == [
+            BASELINE_COFFEE,
+            "GAEZ-V5.RES02-FC0.HP8100.AGERA5.HIST.COFA.LRLM.tif",
+        ]

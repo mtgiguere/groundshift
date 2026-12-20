@@ -5,8 +5,17 @@ import xarray as xr
 
 from groundshift.models.bounding_box import BoundingBox
 
-# GAEZ v5 stores the suitability index as int16 in 0–10000.
+# GAEZ v5 stores the suitability index and the constraint factors in 0–10000.
 _INDEX_MAX = 10000.0
+
+# The two GAEZ v5 layers Groundshift compares against (GAEZ v4 Model
+# Documentation, Tables 4-2 and 7-4, for the map types):
+# - the suitability index, "average suitability index of total grid cell"
+#   (Module V): climate, then soil and terrain, over all land in the cell;
+# - fc0, the "combined temperature, soil moisture and agro-climatic constraint
+#   factor" (Module II/III): climate alone, which is what Groundshift models.
+SUITABILITY = "RES05-SXX"
+CLIMATE_ONLY = "RES02-FC0"
 
 
 class GaezDataNotFoundError(FileNotFoundError):
@@ -14,10 +23,13 @@ class GaezDataNotFoundError(FileNotFoundError):
 
 
 class GaezSource:
-    """FAO GAEZ v5 crop suitability index, read from FAO's own GeoTIFF files.
+    """An FAO GAEZ v5 crop layer, read from FAO's own GeoTIFF files.
 
     Files keep FAO's bucket names, so ingest copies them unchanged:
-    base_dir/GAEZ-V5.RES05-SXX.{period}.{climate}.{scenario}.{crop_code}.{management}.tif
+    base_dir/GAEZ-V5.{mapset}.{period}.{climate}.{scenario}.{crop_code}.{management}.tif
+
+    The mapset is the suitability index (SUITABILITY, the default; 3-letter crop
+    codes) or the climate-only constraint factor (CLIMATE_ONLY; 4-letter codes).
 
     Each setting is one of GAEZ's file-name dimensions. The defaults pick the
     5 arc-minute, all-land-in-grid-cell index for the 1981–2000 AgERA5
@@ -32,13 +44,14 @@ class GaezSource:
         self,
         base_dir: Path,
         *,
+        mapset: str = SUITABILITY,
         period: str = "HP8100",
         climate: str = "AGERA5",
         scenario: str = "HIST",
         management: str = "LRLM",
     ) -> None:
         self._base_dir = Path(base_dir)
-        self._prefix = f"GAEZ-V5.RES05-SXX.{period}.{climate}.{scenario}"
+        self._prefix = f"GAEZ-V5.{mapset}.{period}.{climate}.{scenario}"
         self._management = management
 
     def filename(self, crop_code: str) -> str:

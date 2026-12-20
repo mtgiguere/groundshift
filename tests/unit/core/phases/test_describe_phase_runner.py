@@ -263,6 +263,44 @@ def test_gaez_comparison_compares_the_runs_suitability_with_gaez():
     assert result.gaez_comparison.mean_difference == pytest.approx(0.75)
 
 
+# GAEZ's climate-only layer (agro-climatic constraints), beside its suitability index
+
+_PROFILE_WITH_BOTH = {**_PROFILE_WITH_GAEZ, "gaez_climate_code": "COFA"}
+
+
+def _make_two_reference_runner(gaez_source, climate_source):
+    from groundshift.core.phases.describe import DescribePhaseRunner
+
+    return DescribePhaseRunner(
+        _GriddedSource(_OPTIMAL),
+        PluginRegistry(),
+        gaez_source=gaez_source,
+        gaez_climate_source=climate_source,
+    )
+
+
+def test_the_climate_only_layer_is_compared_too_under_its_own_code():
+    suitability, climate = _FakeGaezSource(0.25), _FakeGaezSource(0.75)
+    result = _make_two_reference_runner(suitability, climate).run(
+        _PROFILE_WITH_BOTH, REGION, TIME_RANGE
+    )
+    assert suitability.calls == [("COF", REGION)]
+    assert climate.calls == [("COFA", REGION)]
+    assert result.gaez_comparison.mean_difference == pytest.approx(0.75)
+    assert result.gaez_climate_comparison.mean_difference == pytest.approx(0.25)
+
+
+def test_no_climate_only_comparison_without_its_source_or_code():
+    climate = _FakeGaezSource(0.75)
+    without_source = _make_two_reference_runner(_FakeGaezSource(0.25), None)
+    result = without_source.run(_PROFILE_WITH_BOTH, REGION, TIME_RANGE)
+    assert result.gaez_climate_comparison is None
+    without_code = _make_two_reference_runner(_FakeGaezSource(0.25), climate)
+    result = without_code.run(_PROFILE_WITH_GAEZ, REGION, TIME_RANGE)
+    assert result.gaez_climate_comparison is None
+    assert climate.calls == []
+
+
 def _zeroing_plugin(phases: list[str]):
     """A plugin that would set every cell to 0, for the phases it names."""
     from groundshift.models.layer_data import LayerData

@@ -115,7 +115,7 @@ groundshift/
 │   │   │   ├── landsat_source.py        # ✓ LandsatSource — pre-computed OLS trend GeoTIFF (NDVI/year)
 │   │   │   └── change_detector.py       # Multi-temporal change detection — planned
 │   │   ├── reference/
-│   │   │   ├── gaez_source.py           # ✓ GaezSource — FAO GAEZ v5 suitability index (0–1), FAO's own file names
+│   │   │   ├── gaez_source.py           # ✓ GaezSource — a FAO GAEZ v5 layer (suitability index or climate-only fc0; 0–1), FAO's own file names
 │   │   │   └── gaez_comparison.py       # ✓ compare_with_gaez(SuitabilityResult, gaez) → GaezComparisonResult
 │   │   ├── context/
 │   │   │   └── land_tenure.py           # ✓ LandTenureContext — Prindex national tenure insecurity, shown beside prescribe's recommendations, never scored
@@ -900,21 +900,21 @@ FAO's Global Agro-Ecological Zones model (GAEZ v5, FAO & IIASA, CC BY 4.0) is th
 
 ```python
 class GaezSource:  # groundshift/core/reference/gaez_source.py
-    def __init__(self, base_dir, *, period="HP8100", climate="AGERA5",
-                 scenario="HIST", management="LRLM"): ...
+    def __init__(self, base_dir, *, mapset=SUITABILITY, period="HP8100",
+                 climate="AGERA5", scenario="HIST", management="LRLM"): ...  # or mapset=CLIMATE_ONLY
     def filename(self, crop_code: str) -> str: ...
     def fetch(self, crop_code: str, region: BoundingBox) -> xr.DataArray: ...  # 0–1, NaN for nodata
 
 def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> GaezComparisonResult:
 ```
 
-**Data choices.** The 5 arc-minute, all-land-in-grid-cell suitability index (mapset `RES05-SXX`), 1981–2000 AgERA5 baseline, low input, rain-fed (`LRLM`): the closest GAEZ setting to smallholder farming. Each constructor setting is one of GAEZ's own file-name dimensions, so a future projection is a settings change, not new code. Note that GAEZ v5 publishes low-input layers for the historical baseline only; its projections (2021–2100; SSP1-2.6, SSP3-7.0, SSP5-8.5) are high input only, and only SSP5-8.5 overlaps Groundshift's scenarios. Each crop profile names its GAEZ crop code in `gaez_crop_code`; profiles without one (wine grape) are skipped.
+**Data choices.** Two 5 arc-minute layers, both for the 1981–2000 AgERA5 baseline, low input, rain-fed (`LRLM`): the closest GAEZ setting to smallholder farming. The suitability index (mapset `RES05-SXX`, "average suitability index of total grid cell"; FAO & IIASA 2021, Model Documentation, Table 7-4) is GAEZ's final answer: climate, then soil and terrain, over all land in the cell. The agro-climatic constraint factor (mapset `RES02-FC0`, fc0, "combined temperature, soil moisture and agro-climatic constraint factor"; Table 4-2) is GAEZ's climate alone, the question Groundshift answers. Comparing with both separates the two: at Karacadağ's uplands GAEZ v5 gives wheat 0.78 on climate and 0.26 after soil and terrain. Each constructor setting is one of GAEZ's own file-name dimensions, so a future projection is a settings change, not new code. Note that GAEZ v5 publishes low-input layers for the historical baseline only; its projections (2021–2100; SSP1-2.6, SSP3-7.0, SSP5-8.5) are high input only, and only SSP5-8.5 overlaps Groundshift's scenarios. Each crop profile names its GAEZ crop code for the suitability index in `gaez_crop_code` (3 letters, e.g. `WHE`) and for the climate-only layer in `gaez_climate_code` (4 letters, e.g. `WHEA`; GAEZ v4 Table 4-3); profiles without them (wine grape) are skipped.
 
 **Alignment.** GAEZ's 5 arc-minute cells are averaged into each Groundshift cell (exactly 2 × 2 on the 10 arc-minute WorldClim grid). Averaging rather than interpolating keeps every value a real GAEZ value. NaN GAEZ cells are left out of a cell's average.
 
-**Statistics.** `GaezComparisonResult` holds the signed surface (Groundshift − GAEZ) and, over cells where both have a value, the Pearson r, mean difference, and mean absolute difference. The indices measure different things (climate-envelope fit vs. share of attainable yield), so r — whether they rank places the same way — is the main agreement measure.
+**Statistics.** `DescribeResult` carries one `GaezComparisonResult` per layer (`gaez_comparison`, `gaez_climate_comparison`). Each holds the signed surface (Groundshift − GAEZ) and, over cells where both have a value, the Pearson r, mean difference, and mean absolute difference. The indices measure different things (climate-envelope fit vs. share of attainable yield), so r — whether they rank places the same way — is the main agreement measure.
 
-**Known differences to keep in mind.** By default both describe 1981–2000, but from different data (WorldClim's CRU-based monthly weather vs. GAEZ's AgERA5); with another `--baseline`, part of any difference is climate change between the periods. GAEZ's coffee layer is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica.
+**Known differences to keep in mind.** By default both describe 1981–2000, but from different data (WorldClim's CRU-based monthly weather vs. GAEZ's AgERA5); with another `--baseline`, part of any difference is climate change between the periods. GAEZ's coffee suitability index is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica, so the climate-only comparison uses GAEZ's arabica (`COFA`). In Central America the two give r = −0.14 and 0.55. The colder AgERA5 also changes which wheat GAEZ grows: in the Karacadağ lowland it is 0.7 °C colder than WorldClim, so GAEZ v5 finds days below 5 °C there and grows winter wheat, where Groundshift, with none, grows sub-tropical wheat.
 
 **Invariant if GAEZ ever feeds the score.** The design keeps a GAEZ scoring plugin cheap to add: a thin `GroundshiftPlugin` whose `fetch_data` wraps `GaezSource.fetch`. If that is ever built, the score passed to `compare_with_gaez` must be computed *without* that plugin, or the comparison partly measures GAEZ against itself. The guard belongs in the same change that adds the plugin.
 

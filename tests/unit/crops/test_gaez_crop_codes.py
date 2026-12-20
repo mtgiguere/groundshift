@@ -35,3 +35,26 @@ def test_profile_names_its_gaez_crop_code(crop_id, gaez_code):
 def test_wine_grape_has_no_gaez_code_because_gaez_v5_has_no_grape_layer():
     profile = load_profile_from_yaml(PROFILES / "wine_grape.yaml")
     assert "gaez_crop_code" not in profile
+
+
+@pytest.mark.parametrize(
+    ("crop_id", "climate_code"),
+    [
+        # GAEZ v5's agro-climatic module (RES02) names crops with 4 letters
+        # (GAEZ v4 Table 4-3). It has arabica coffee on its own, which our
+        # profile is; its suitability index has only the best of both types.
+        ("coffee", "COFA"),
+        ("tea", "TEAS"),
+        ("cacao", "COCO"),
+        ("maize", "MAIZ"),
+        ("wheat", "WHEA"),
+        ("olive", "OLIV"),
+    ],
+)
+def test_profile_names_its_gaez_climate_code(crop_id, climate_code):
+    profile = load_profile_from_yaml(PROFILES / f"{crop_id}.yaml")
+    assert profile["gaez_climate_code"] == climate_code
+
+
+def test_wine_grape_has_no_gaez_climate_code_either():
+    assert "gaez_climate_code" not in load_profile_from_yaml(PROFILES / "wine_grape.yaml")

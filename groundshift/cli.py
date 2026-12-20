@@ -50,7 +50,12 @@ from groundshift.core.opportunity.transition_recommender import TransitionRecomm
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
-from groundshift.core.reference.gaez_source import GaezDataNotFoundError, GaezSource
+from groundshift.core.reference.gaez_source import (
+    CLIMATE_ONLY,
+    GaezDataNotFoundError,
+    GaezSource,
+)
+from groundshift.models.describe_result import DescribeResult
 from groundshift.models.gaez_comparison_result import GaezComparisonResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
@@ -148,7 +153,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--gaez",
         action="store_true",
-        help="Compare suitability with FAO GAEZ v5 (1981–2000, low input, rain-fed).",
+        help=(
+            "Compare suitability with FAO GAEZ v5 (1981–2000, low input, rain-fed): its "
+            "suitability index (soil and terrain included) and its climate-only layer."
+        ),
     )
     run.add_argument(
         "--out",
@@ -283,6 +291,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
         imagery_source=imagery_source,
         landsat_source=landsat_source,
         gaez_source=GaezSource(_GAEZ_DIR) if args.gaez else None,
+        gaez_climate_source=GaezSource(_GAEZ_DIR, mapset=CLIMATE_ONLY) if args.gaez else None,
     )
     try:
         result = runner.run(profile, region, time_range)
@@ -337,7 +346,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             )
 
     if args.gaez:
-        _print_gaez_comparison(result.gaez_comparison)
+        _print_gaez_comparisons(result)
 
     anchors = load_anchors_from_profile(profile)
     anchor_scores = []
@@ -514,21 +523,28 @@ def _climate_provenance(source: ClimateDataSource, profile: dict) -> str:
     return f"  climate: {source.provenance_for(scored_variables(profile))}"
 
 
-def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
-    label = "  GAEZ v5 (1981–2000, low input, rain-fed):"
+def _print_gaez_comparisons(result: DescribeResult) -> None:
+    # Groundshift models climate; GAEZ's suitability index adds soil and
+    # terrain. Both are shown so a difference can be traced to one or the other.
+    print("  GAEZ v5 (1981–2000, low input, rain-fed; diff = Groundshift - GAEZ):")
+    for label, comparison in (
+        ("suitability index, soil and terrain included", result.gaez_comparison),
+        ("climate only, agro-climatic constraints (fc0)", result.gaez_climate_comparison),
+    ):
+        print(f"    {label}:  {_comparison_text(comparison)}")
+
+
+def _comparison_text(comparison: GaezComparisonResult | None) -> str:
     if comparison is None:
-        print(f"{label}  GAEZ v5 has no layer for this crop")
-    elif comparison.n_cells == 0:
-        print(f"{label}  no cells where both have a value")
-    else:
-        r = comparison.correlation
-        r_text = "n/a" if math.isnan(r) else f"{r:.3f}"
-        print(
-            f"{label}  r={r_text}  "
-            f"mean diff={comparison.mean_difference:+.3f}  "
-            f"mean |diff|={comparison.mean_absolute_difference:.3f}  "
-            f"({comparison.n_cells} cells; diff = Groundshift - GAEZ)"
-        )
+        return "GAEZ v5 has no layer for this crop"
+    if comparison.n_cells == 0:
+        return "no cells where both have a value"
+    r = comparison.correlation
+    r_text = "n/a" if math.isnan(r) else f"{r:.3f}"
+    return (
+        f"r={r_text}  mean diff={comparison.mean_difference:+.3f}  "
+        f"mean |diff|={comparison.mean_absolute_difference:.3f}  ({comparison.n_cells} cells)"
+    )
 
 
 def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
