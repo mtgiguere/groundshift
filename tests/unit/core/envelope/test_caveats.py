@@ -123,3 +123,29 @@ def test_an_uncited_growing_season_says_so():
     assert profile_caveats(profile, BIOCLIM) == [
         "growing_season: no cited source for these limits (unknown)"
     ]
+
+
+def test_a_winter_season_carries_its_caveat():
+    from groundshift.core.envelope.winter import WinterSeason
+
+    block = {
+        "method": "gaez_winter",
+        "dormancy_below_c": 5.0,
+        "dormancy_max_days": 200,
+        "cold_kill_c": {"oceanic": -8.0, "continental": -11.0},
+        "vernalization": {
+            "tvn": -1.0,
+            "tvopt": 5.0,
+            "tvx": 15.0,
+            "vd0": 10.0,
+            "vd100": 45.0,
+            "after_days": 60,
+        },
+        "cycles": [{"pre_days": 40, "post_days": 120, "heat_units": [1400, 1500, 2200, 2500]}],
+    }
+    profile = {
+        "climate_envelope": {"winter_season": block, "thresholds": {}},
+        "threshold_sources": {"winter_season": "GAEZ v4"},
+    }
+    expected = "winter season: " + WinterSeason.from_profile(block).calculator().caveat
+    assert expected in profile_caveats(profile, BIOCLIM)

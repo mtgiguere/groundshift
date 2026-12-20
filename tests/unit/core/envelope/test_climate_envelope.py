@@ -140,3 +140,80 @@ def test_a_growing_season_is_scored_with_the_other_thresholds_by_minimum():
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)
     source = _MonthlySource({"altitude_m": 1000.0}, tavg=10.0, prec=150.0)
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)
+
+
+# --- winter_season: the better of the growing season and the winter season
+
+
+class _SeasonalSource(_MonthlySource):
+    """Months that follow a given annual cycle, so a winter can exist."""
+
+    def __init__(self, values, tavg_by_month, prec):
+        super().__init__(values, tavg=0.0, prec=prec)
+        self._cycle = np.asarray(tavg_by_month, dtype=float)
+
+    def compute(self, calculator, region, time_range):
+        from groundshift.core.envelope.monthly import MonthlyClimate
+
+        def grid(v):
+            return xr.DataArray(
+                np.broadcast_to(np.asarray(v, float).reshape(-1, 1, 1), (12, 4, 4)).copy(),
+                dims=("month", "y", "x"),
+            )
+
+        climate = MonthlyClimate(
+            tmin=grid(self._cycle - 5),
+            tmax=grid(self._cycle + 5),
+            prec=grid(np.full(12, self._prec)),
+        )
+        return calculator.compute(climate).drop_vars(["month"], errors="ignore")
+
+
+_KANSAS = [-1, 2, 7, 13, 18, 24, 27, 26, 21, 14, 6, 0]
+_WINTER = {
+    "method": "gaez_winter",
+    "dormancy_below_c": 5.0,
+    "dormancy_max_days": 200,
+    "cold_kill_c": {"oceanic": -8.0, "continental": -11.0},
+    "vernalization": {
+        "tvn": -1.0,
+        "tvopt": 5.0,
+        "tvx": 15.0,
+        "vd0": 10.0,
+        "vd100": 45.0,
+        "after_days": 60,
+    },
+    "cycles": [{"pre_days": 40, "post_days": 120, "heat_units": [1400, 1500, 2200, 2500]}],
+}
+
+
+def test_a_winter_season_alone_is_scored():
+    profile = {"climate_envelope": {"winter_season": _WINTER, "thresholds": {}}}
+    result = compute_envelope(profile, _SeasonalSource({}, _KANSAS, 50.0), REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(1.0, abs=0.01)
+
+
+def test_with_both_seasons_the_better_one_counts():
+    # GAEZ v4's wheat is "the better of" spring and winter wheat.
+    dry_spring = {**_SEASON}  # monthly rain of 0 mm fails the Ecocrop season
+    profile = {
+        "climate_envelope": {
+            "growing_season": dry_spring,
+            "winter_season": _WINTER,
+            "thresholds": {},
+        }
+    }
+    result = compute_envelope(profile, _SeasonalSource({}, _KANSAS, 0.0), REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(1.0, abs=0.01)
+    tropics = _SeasonalSource({}, [20] * 12, 150.0)  # no winter: the Ecocrop season decides
+    alone = compute_envelope(_season_profile({}), tropics, REGION, TIME_RANGE)
+    both = compute_envelope(profile, tropics, REGION, TIME_RANGE)
+    np.testing.assert_allclose(both.values, alone.values)
+
+
+def test_the_better_season_is_still_held_to_the_thresholds():
+    source = _SeasonalSource({"altitude_m": 3000.0}, _KANSAS, 50.0)
+    profile = {
+        "climate_envelope": {"winter_season": _WINTER, "thresholds": {"altitude_m": _ALTITUDE}}
+    }
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)

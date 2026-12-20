@@ -842,6 +842,15 @@ class TestCaveats:
         out = self._describe("wheat", capsys)
         assert "  growing season: FAO Ecocrop planting-window score (Recocrop, Hijmans)" in out
 
+    def test_describe_states_how_a_winter_season_is_scored_and_that_the_better_counts(self, capsys):
+        out = self._describe("wheat", capsys)
+        assert "  winter season: GAEZ v4 winter-crop test (FAO & IIASA 2021)" in out
+        assert (
+            "  seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
+            "(the better of spring and winter wheat)"
+        ) in out
+        assert "    - winter season: daily values are interpolated from monthly means" in out
+
     def test_a_profile_without_a_growing_season_prints_no_season_line(self, capsys):
         assert "growing season:" not in self._describe("tea", capsys)
 

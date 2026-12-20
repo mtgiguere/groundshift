@@ -10,6 +10,7 @@ import math
 
 from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.monthly import Calculator
+from groundshift.core.envelope.winter import WinterSeason
 
 # The range each variable takes on land, 60°S to 84°N, in WorldClim 2.1's
 # 1970-2000 normals at 10′ (checked by an integration test). An optimum
@@ -53,6 +54,9 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
         caveat = EcocropSeason.from_profile(season).calculator().caveat
         if caveat:
             caveats.append(f"growing season: {caveat}")
+    winter = (profile.get("climate_envelope") or {}).get("winter_season")
+    if winter:
+        caveats.append(f"winter season: {WinterSeason.from_profile(winter).calculator().caveat}")
     return caveats
 
 

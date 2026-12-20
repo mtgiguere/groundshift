@@ -432,6 +432,22 @@ threshold_sources:
   growing_season: "..."                             # cited like any threshold
 ```
 
+**Crops that rest through winter** (winter wheat, winter barley) can add GAEZ v4's winter-crop test (`core/envelope/winter.py`; FAO & IIASA 2021, Model Documentation): a single winter of days below `dormancy_below_c`, at most `dormancy_max_days`, whose coldest day stays above the cold-kill limit for its continentality; enough vernalization over the winter plus `after_days`; then the best of the crop's cycles by heat units above 0 °C after the winter. A profile with both blocks scores, in each cell, the better of the two seasons, as GAEZ v4 scores wheat ("the better of" spring and winter wheat). The loader refuses limits that can't be true (vernalization temperatures out of order, a cycle longer than a year, heat units that do not rise).
+
+```yaml
+climate_envelope:
+  winter_season:
+    method: gaez_winter
+    dormancy_below_c: 5.0                            # GAEZ v4, Ch. 4
+    dormancy_max_days: 200
+    cold_kill_c: {oceanic: -8.0, continental: -11.0} # Table A4-3.2 note
+    vernalization: {tvn: -1.0, tvopt: 5.0, tvx: 15.0, vd0: 10.0, vd100: 45.0, after_days: 60}  # Table A4-4.1
+    cycles:                                          # Table A4-1.3: pre + post dormancy days
+      - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}  # range low, optimum low, optimum high, range high
+threshold_sources:
+  winter_season: "..."
+```
+
 ### Cite every threshold
 
 Every threshold variable needs an entry in `threshold_sources` saying where its numbers come from. The default source is FAO Ecocrop (available as a data table in the Recocrop R package, Hijmans). An organisation with better local data, or a profile for a specific cultivar, should write its own profile file citing its own source rather than editing a shared one.

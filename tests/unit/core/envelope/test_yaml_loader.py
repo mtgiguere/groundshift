@@ -207,6 +207,58 @@ def test_a_growing_season_without_season_rainfall_loads(tmp_path):
     assert load_profile_from_yaml(_season_file(tmp_path, season=text + "\n"))
 
 
+# --- winter_season (GAEZ v4 hibernating crops)
+
+_WINTER_YAML = """
+crop_id: test
+climate_envelope:
+  winter_season:
+    method: gaez_winter
+    dormancy_below_c: 5
+    dormancy_max_days: 200
+    cold_kill_c: {oceanic: -8, continental: -11}
+    vernalization: {tvn: -1, tvopt: 5, tvx: 15, vd0: 10, vd100: 45, after_days: 60}
+    cycles:
+      - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}
+  thresholds: {}
+"""
+
+
+def _winter_file(
+    tmp_path, text=_WINTER_YAML, extra="threshold_sources:\n  winter_season: GAEZ v4\n"
+):
+    path = tmp_path / "test.yaml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
+def test_a_cited_winter_season_loads(tmp_path):
+    assert load_profile_from_yaml(_winter_file(tmp_path))["climate_envelope"]["winter_season"]
+
+
+def test_a_winter_season_must_say_where_its_numbers_came_from(tmp_path):
+    with pytest.raises(ValueError, match="winter_season"):
+        load_profile_from_yaml(_winter_file(tmp_path, extra=""))
+
+
+@pytest.mark.parametrize(
+    "good, bad, match",
+    [
+        ("method: gaez_winter", "method: guesswork", "gaez_winter"),
+        ("{tvn: -1, tvopt: 5, tvx: 15", "{tvn: 5, tvopt: -1, tvx: 15", "tvn < tvopt < tvx"),
+        ("vd0: 10, vd100: 45", "vd0: 50, vd100: 45", "vd0"),
+        ("{oceanic: -8, continental: -11}", "{oceanic: -11, continental: -8}", "continental"),
+        ("[1400, 1500, 2200, 2500]", "[1500, 1400, 2200, 2500]", "heat_units"),
+        ("{pre_days: 40, post_days: 120", "{pre_days: 300, post_days: 120", "pre_days"),
+        ("dormancy_max_days: 200", "dormancy_max_days: 400", "dormancy_max_days"),
+    ],
+)
+def test_an_impossible_winter_season_is_refused(tmp_path, good, bad, match):
+    assert good in _WINTER_YAML
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_winter_file(tmp_path, text=_WINTER_YAML.replace(good, bad)))
+
+
 # --- anchors: an irrigated anchor says how we know
 
 

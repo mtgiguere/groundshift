@@ -22,6 +22,7 @@ from groundshift.core.envelope.manifest_provider import ManifestError, ManifestP
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.water import WATER_REGIMES, for_water_regime
+from groundshift.core.envelope.winter import WinterSeason
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
     WorldClimFutureSource,
@@ -349,6 +350,14 @@ def _print_caveats(profile: dict) -> None:
     season = profile["climate_envelope"].get("growing_season")
     if season:
         print(f"  growing season: {EcocropSeason.from_profile(season).calculator().definition}")
+    winter = profile["climate_envelope"].get("winter_season")
+    if winter:
+        print(f"  winter season: {WinterSeason.from_profile(winter).calculator().definition}")
+    if season and winter:
+        print(
+            "  seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
+            "(the better of spring and winter wheat)"
+        )
     caveats = profile_caveats(profile, load_calculators())
     if not caveats:
         print("  caveats: none")
