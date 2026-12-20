@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import io
 import math
 import sys
 from datetime import datetime
@@ -13,6 +15,7 @@ from groundshift.core.calibration.crop_area import (
     CropAreaDataNotFoundError,
     MonfredaSource,
 )
+from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureContext
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
@@ -46,9 +49,11 @@ from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
 from groundshift.core.reference.gaez_source import GaezDataNotFoundError, GaezSource
 from groundshift.models.gaez_comparison_result import GaezComparisonResult
+from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
+from groundshift.outputs.gis import GisOutput
 from groundshift.plugins.auto_registry import build_plugin_registry
-from groundshift.regions.resolver import UnknownRegionError, resolve_region
+from groundshift.regions.resolver import UnknownRegionError, region_countries, resolve_region
 
 _PROFILES_DIR = Path(__file__).parents[1] / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
@@ -57,6 +62,7 @@ _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
 _PLUGIN_DATA_DIR = Path(__file__).parents[1] / "data" / "plugin_data"
+_CONTEXT_DIR = Path(__file__).parents[1] / "data" / "context"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 _MONFREDA_DIR = Path(__file__).parents[1] / "data" / "monfreda"
 
@@ -136,6 +142,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Compare suitability with FAO GAEZ v5 (1981–2000, low input, rain-fed).",
     )
+    run.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=(
+            "Also write the results to this folder as GIS files (GeoTIFF, GeoPackage) for "
+            "QGIS, ArcGIS Pro or any GIS, with run.json and the report. Must be new or empty."
+        ),
+    )
     return parser
 
 
@@ -182,7 +197,7 @@ def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeR
     return source, time_range
 
 
-def run_describe(args: argparse.Namespace) -> None:
+def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -246,6 +261,7 @@ def run_describe(args: argparse.Namespace) -> None:
     print(f"  baseline: {source.provenance_for(scored_variables(profile))}")
     _print_water(args.water)
     _print_caveats(profile)
+    _print_plugins(result.suitability.plugins)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
     print(f"  score:   min={finite.min():.3f}  mean={finite.mean():.3f}  max={finite.max():.3f}")
 
@@ -276,10 +292,15 @@ def run_describe(args: argparse.Namespace) -> None:
         _print_gaez_comparison(result.gaez_comparison)
 
     anchors = load_anchors_from_profile(profile)
+    anchor_scores = []
     if anchors:
         crop_area, cells = _crop_area(profile, result.suitability.score)
         anchor_scores = score_anchors(
-            result.suitability, anchors, water_regime=args.water, crop_area=crop_area
+            result.suitability,
+            anchors,
+            water_regime=args.water,
+            crop_area=crop_area,
+            elevation=_anchor_elevation(anchors, region, time_range),
         )
         print()
         print("  calibration anchors:")
@@ -297,6 +318,37 @@ def run_describe(args: argparse.Namespace) -> None:
             print(f"    [{a.anchor.role}] {a.anchor.name}: {score_str}{threshold_str}{alert_str}")
             if a.basis:
                 print(f"      {a.basis}")
+
+    if gis is not None:
+        baseline = source.provenance_for(scored_variables(profile))
+        gis.about(**_about(args, profile, [baseline], result.suitability.plugins))
+        gis.raster("suitability", result.suitability.score, _suitability_what(args.crop, None))
+        if result.divergence is not None:
+            gis.raster(
+                "divergence",
+                result.divergence.surface,
+                "climate suitability minus Sentinel-2 NDVI rescaled to 0-1: above 0, the "
+                "climate scores higher than the vegetation seen",
+            )
+        if result.trend is not None:
+            gis.raster(
+                "ndvi_trend",
+                result.trend.slope,
+                "Landsat NDVI trend, NDVI per year (least-squares slope over the archive)",
+            )
+        if anchor_scores:
+            gis.anchors([_anchor_row(a) for a in anchor_scores])
+
+
+def _anchor_elevation(anchors, region, time_range):
+    """WorldClim elevation, the altitude every baseline uses, when an anchor is
+    judged within an elevation band; otherwise None."""
+    if all(anchor.elevation_m is None for anchor in anchors):
+        return None
+    try:
+        return WorldClimElevationSource(_WORLDCLIM_DIR).fetch("altitude_m", region, time_range)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"An anchor is judged within an elevation band. {exc}")
 
 
 def _crop_area(profile: dict, grid) -> tuple[CropArea | None, str]:
@@ -345,21 +397,49 @@ def _print_water(regime: str) -> None:
     print(f"  water:   {_WATER_LINES[regime]}")
 
 
-def _print_caveats(profile: dict) -> None:
-    # How a growing season is scored, then what might not be true, said with
-    # every result (core/envelope/ecocrop.py, core/envelope/caveats.py).
+def _plugins_of(*results: SuitabilityResult) -> list[str]:
+    # The same plugin on the same data is listed once, in the order first met.
+    return list(dict.fromkeys(line for r in results for line in r.plugins))
+
+
+def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
+    # Every output names its data: the plugins that changed these scores, and theirs.
+    if not lines:
+        print("  plugins: none")
+        return
+    print("  plugins:")
+    for line in lines:
+        print(f"    - {line}")
+
+
+def _season_lines(profile: dict) -> list[str]:
+    # How a growing season is scored (core/envelope/ecocrop.py, winter.py).
     season = profile["climate_envelope"].get("growing_season")
-    if season:
-        print(f"  growing season: {EcocropSeason.from_profile(season).calculator().definition}")
     winter = profile["climate_envelope"].get("winter_season")
+    lines = []
+    if season:
+        lines.append(
+            f"growing season: {EcocropSeason.from_profile(season).calculator().definition}"
+        )
     if winter:
-        print(f"  winter season: {WinterSeason.from_profile(winter).calculator().definition}")
+        lines.append(f"winter season: {WinterSeason.from_profile(winter).calculator().definition}")
     if season and winter:
-        print(
-            "  seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
+        lines.append(
+            "seasons: each cell scores the better of the two, as GAEZ v4 scores wheat "
             "(the better of spring and winter wheat)"
         )
-    caveats = profile_caveats(profile, load_calculators())
+    return lines
+
+
+def _caveat_lines(profile: dict) -> list[str]:
+    # What might not be true, said with every result (core/envelope/caveats.py).
+    return profile_caveats(profile, load_calculators())
+
+
+def _print_caveats(profile: dict) -> None:
+    for line in _season_lines(profile):
+        print(f"  {line}")
+    caveats = _caveat_lines(profile)
     if not caveats:
         print("  caveats: none")
         return
@@ -392,7 +472,7 @@ def _print_gaez_comparison(comparison: GaezComparisonResult | None) -> None:
         )
 
 
-def run_predict(args: argparse.Namespace) -> None:
+def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -428,6 +508,8 @@ def run_predict(args: argparse.Namespace) -> None:
     print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
+    # Each projection names its own; the same plugin on the same data is listed once.
+    _print_plugins(_plugins_of(*(p.suitability for p in result.projections)))
     print()
 
     for proj in result.projections:
@@ -441,8 +523,19 @@ def run_predict(args: argparse.Namespace) -> None:
             f"viable={len(viable)} cells"
         )
 
+    if gis is not None:
+        climate = future.provenance_for(scored_variables(profile))
+        plugins = _plugins_of(*(p.suitability for p in result.projections))
+        gis.about(**_about(args, profile, [climate], plugins))
+        for proj in result.projections:
+            gis.raster(
+                f"suitability_{_projection_tag(proj.scenario, proj.horizon_year)}",
+                proj.suitability.score,
+                _suitability_what(args.crop, (proj.scenario, proj.horizon_year)),
+            )
 
-def run_prescribe(args: argparse.Namespace) -> None:
+
+def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -476,8 +569,9 @@ def run_prescribe(args: argparse.Namespace) -> None:
         raise SystemExit(f"Baseline data: {exc}")
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
-    opportunity = GainZoneDetector().detect(describe_result, result)
-    loss = LossZoneDetector().detect(describe_result, result)
+    gain_detector, loss_detector = GainZoneDetector(), LossZoneDetector()
+    opportunity = gain_detector.detect(describe_result, result)
+    loss = loss_detector.detect(describe_result, result)
 
     candidates = [
         for_water_regime(load_profile_from_yaml(p), args.water)
@@ -493,6 +587,10 @@ def run_prescribe(args: argparse.Namespace) -> None:
     print(_climate_provenance(future, profile))
     _print_water(args.water)
     _print_caveats(profile)
+    plugins = _plugins_of(
+        describe_result.suitability, *(p.suitability for p in predict_result.projections)
+    )
+    _print_plugins(plugins)
     print()
 
     for proj in result.change_projections:
@@ -528,6 +626,137 @@ def run_prescribe(args: argparse.Namespace) -> None:
     for i, s in enumerate(transition.suggestions, 1):
         print(f"    {i}. {s.crop_name:<20}  overlap={s.overlap_score:.2f}")
 
+    context = _context_lines(args.region)
+    _print_context(context)
+
+    if gis is not None:
+        data = [
+            baseline.provenance_for(scored_variables(profile)),
+            future.provenance_for(scored_variables(profile)),
+        ]
+        gis.about(**_about(args, profile, data, plugins, context=context))
+        gis.raster(
+            "suitability_baseline",
+            describe_result.suitability.score,
+            _suitability_what(args.crop, None),
+        )
+        for proj, gain, lose in zip(result.change_projections, opportunity.zones, loss.zones):
+            tag = _projection_tag(proj.scenario, proj.horizon_year)
+            when = f"{proj.scenario} {period_label(proj.horizon_year)}"
+            gis.raster(
+                f"change_{tag}",
+                proj.delta,
+                f"change in {args.crop} suitability, baseline climate to {when} (-1 to +1)",
+            )
+            for kind, zone, detector in (
+                ("opportunity", gain, gain_detector),
+                ("loss", lose, loss_detector),
+            ):
+                # A cell with no score is unknown, not "not a zone".
+                gis.raster(
+                    f"{kind}_{tag}",
+                    zone.mask.where(proj.delta.notnull()),
+                    f"{kind} zone, {when}: 1 = {detector.definition}; 0 = not; blank = no data",
+                )
+
+
+def _context_lines(region_id: str) -> list[str]:
+    # Beside the recommendations, never multiplied into a score (core/context):
+    # a heading, then one line per country.
+    try:
+        block = LandTenureContext(_CONTEXT_DIR).block(region_countries(region_id))
+    except FileNotFoundError:
+        return [f"land tenure: no data (run {INGEST_COMMAND})"]
+    return [block.heading, *block.lines]
+
+
+def _print_context(lines: list[str]) -> None:
+    print()
+    print("  context (not scored):")
+    heading, *rest = lines
+    print(f"    {heading}")
+    for line in rest:
+        print(f"      {line}")
+
+
+def _about(args: argparse.Namespace, profile: dict, data: list[str], plugins, **extra) -> dict:
+    # What every GIS layer of a run carries: the provenance the console prints.
+    return {
+        "crop": args.crop,
+        "region": args.region,
+        "phase": args.phase,
+        "water": _WATER_LINES[args.water],
+        "data": list(data),
+        # Nothing when the crop is scored year-round, as the console prints nothing.
+        **({"seasons": seasons} if (seasons := _season_lines(profile)) else {}),
+        "caveats": _caveat_lines(profile),
+        "plugins": list(plugins),
+        **extra,
+    }
+
+
+def _projection_tag(scenario: str, horizon_year: int) -> str:
+    return f"{scenario}_{period_label(horizon_year)}"
+
+
+def _suitability_what(crop: str, projection: tuple[str, int] | None) -> str:
+    if projection is None:
+        return f"{crop} suitability, baseline climate, 0 (unsuitable) to 1"
+    scenario, horizon_year = projection
+    return f"{crop} suitability, {scenario} {period_label(horizon_year)}, 0 (unsuitable) to 1"
+
+
+def _anchor_row(a) -> tuple[tuple[float, float, float, float], dict]:
+    box = a.anchor.region
+    return (
+        (box.min_lon, box.min_lat, box.max_lon, box.max_lat),
+        {
+            "name": a.anchor.name,
+            "role": a.anchor.role,
+            "score": None if math.isnan(a.score) else float(a.score),
+            "expected_min": a.expected_min,
+            "alert": bool(a.alert_triggered),
+            "basis": a.basis,
+            # As the console says it: why there is no score.
+            "not_judged": a.not_checked or ("outside region" if math.isnan(a.score) else ""),
+        },
+    )
+
+
+class _Tee(io.TextIOBase):
+    # The report goes to the console as it is printed and into report.txt.
+    def __init__(self, *streams) -> None:
+        self._streams = streams
+
+    def write(self, text: str) -> int:
+        for stream in self._streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self._streams:
+            stream.flush()
+
+
+_RUNNERS = {"describe": run_describe, "predict": run_predict, "prescribe": run_prescribe}
+
+
+def _run(args: argparse.Namespace) -> None:
+    runner = _RUNNERS[args.phase]
+    if args.out is None:
+        runner(args)
+        return
+    try:
+        # Groundshift's grids are longitude/latitude; ERA5's carry no CRS of their own.
+        gis = GisOutput(args.out, crs_if_unset="EPSG:4326")
+    except FileExistsError as exc:
+        raise SystemExit(str(exc))
+    report = io.StringIO()
+    with contextlib.redirect_stdout(_Tee(sys.stdout, report)):
+        runner(args, gis)
+    gis.finish(report.getvalue())
+    print(f"  files:   {args.out} (run.json lists each layer)")
+
 
 def _replace_what_the_console_cannot_show() -> None:
     # Output redirected to a file or pipe on Windows is written in the console's
@@ -544,12 +773,7 @@ def main() -> None:
     parser = build_arg_parser()
     args = parser.parse_args()
     if args.command == "run":
-        if args.phase == "predict":
-            run_predict(args)
-        elif args.phase == "prescribe":
-            run_prescribe(args)
-        else:
-            run_describe(args)
+        _run(args)
 
 
 if __name__ == "__main__":

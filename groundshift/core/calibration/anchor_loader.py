@@ -11,6 +11,7 @@ def load_anchors_from_profile(profile: dict) -> list[CalibrationAnchor]:
     anchors = []
     for entry in raw:
         min_lon, min_lat, max_lon, max_lat = entry["bbox"]
+        band = entry.get("elevation_m")
         anchors.append(
             CalibrationAnchor(
                 anchor_id=entry["id"],
@@ -24,6 +25,8 @@ def load_anchors_from_profile(profile: dict) -> list[CalibrationAnchor]:
                 ),
                 notes=entry.get("notes", ""),
                 water=entry.get("water", "rainfed"),
+                elevation_m=None if band is None else (float(band[0]), float(band[1])),
+                elevation_source=entry.get("elevation_source", ""),
             )
         )
     return anchors

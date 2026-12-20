@@ -157,3 +157,32 @@ def test_coffee_scores_the_coldest_months_minimum_from_sys_via_gruter():
     source = profile["threshold_sources"]["coldest_month_min_temp_c"]
     assert "Grüter" in source and "Sys" in source
     assert "frost" not in (profile.get("not_scored") or {})
+
+
+_RETIRED_PLUGIN_KEYS = (
+    "frost_threshold_c",
+    "precip_viable_min_mm",
+    "precip_optimal_min_mm",
+    "heat_max_threshold_c",
+)
+
+
+@pytest.mark.parametrize("path", sorted(_PROFILES_DIR.glob("*.yaml")), ids=lambda p: p.stem)
+def test_no_profile_keeps_the_retired_plugins_uncited_thresholds(path):
+    # Read by the frost, drought and heat plugins, retired December 2026: they
+    # were never cited, and the drought keys repeated the envelope's rainfall.
+    profile = load_profile_from_yaml(path)
+    assert [k for k in _RETIRED_PLUGIN_KEYS if k in profile] == []
+
+
+def test_the_sidama_anchor_is_drawn_from_published_zones_and_elevations():
+    # Redrawn December 2026: the 3x4 degree box took in the Borana plateau, the
+    # rift floor and the Bale highlands, where no coffee grows.
+    profile = load_profile_from_yaml(_PROFILES_DIR / "coffee.yaml")
+    (sidama,) = [a for a in profile["calibration_anchors"] if a["id"] == "yirgacheffe_sidama"]
+    assert sidama["bbox"] == [37.90, 5.84, 39.14, 7.17]
+    assert "geoBoundaries" in sidama["bbox_source"]
+    assert "Sidama" in sidama["bbox_source"] and "Gedio" in sidama["bbox_source"]
+    assert sidama["elevation_m"] == [991, 2263]
+    assert "Moat" in sidama["elevation_source"]
+    assert "10.1038/nplants.2017.81" in sidama["elevation_source"]

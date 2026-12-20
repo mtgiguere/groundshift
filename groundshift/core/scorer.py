@@ -9,6 +9,10 @@ from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.registry import PluginRegistry
 
+# Prescribe compares these scores and adds context (core/context) beside its
+# recommendations; it produces no scores of its own.
+_SCORING_PHASES = ("describe", "predict")
+
 
 class Scorer:
     def __init__(self, registry: PluginRegistry) -> None:
@@ -20,13 +24,27 @@ class Scorer:
         region: BoundingBox,
         time_range: TimeRange,
         crop_profile: dict,
+        *,
+        phase: str,
     ) -> SuitabilityResult:
+        """Apply the plugins of this phase to the envelope score.
+
+        time_range is the run's own: a projection's carries its scenario and
+        horizon, and a plugin uses those or refuses (docs/PLUGIN.md). The
+        result names each plugin that ran and the data it used.
+        """
+        if phase not in _SCORING_PHASES:
+            raise ValueError(f"Only the describe or predict phase produces scores, not '{phase}'.")
         modifiers = []
+        named = []
         for plugin in self._registry.list_plugins():
-            if plugin.validate_config(crop_profile):
-                layer = plugin.fetch_data(region, time_range)
-                # Plugin layers come on their own grids (1°, 0.1°); scored on the
-                # score's cells, so every cell is combined with its own value.
-                layer = replace(layer, data=on_grid(layer.data, envelope))
-                modifiers.append(plugin.score(layer, crop_profile))
-        return aggregate_modifiers(envelope, modifiers)
+            meta = plugin.metadata
+            if phase not in meta.phase_applicability or not plugin.validate_config(crop_profile):
+                continue
+            layer = plugin.fetch_data(region, time_range)
+            # Plugin layers come on their own grids (1°, 0.1°); scored on the
+            # score's cells, so every cell is combined with its own value.
+            layer = replace(layer, data=on_grid(layer.data, envelope))
+            modifiers.append(plugin.score(layer, crop_profile))
+            named.append(f"{meta.name}: {layer.provenance}")
+        return replace(aggregate_modifiers(envelope, modifiers), plugins=tuple(named))

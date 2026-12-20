@@ -92,3 +92,19 @@ def test_load_anchors_reads_the_water_regime():
     rainfed, watered = load_anchors_from_profile({"calibration_anchors": [entry, irrigated]})
     assert rainfed.water == "rainfed"
     assert watered.water == "irrigated"
+
+
+def test_load_anchors_reads_an_elevation_band_and_its_source():
+    entry = {"id": "s", "name": "S", "role": "origin_center", "bbox": [0, 0, 1, 1]}
+    banded = {**entry, "elevation_m": [991, 2263], "elevation_source": "Moat et al. 2017"}
+    plain, band = load_anchors_from_profile({"calibration_anchors": [entry, banded]})
+    assert plain.elevation_m is None
+    assert band.elevation_m == (991.0, 2263.0)
+    assert band.elevation_source == "Moat et al. 2017"
+
+
+def test_an_elevation_band_must_run_low_to_high():
+    entry = {"id": "s", "name": "S", "role": "origin_center", "bbox": [0, 0, 1, 1]}
+    entry.update({"elevation_m": [2263, 991], "elevation_source": "Moat et al. 2017"})
+    with pytest.raises(ValueError, match="elevation_m"):
+        load_anchors_from_profile({"calibration_anchors": [entry]})

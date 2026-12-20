@@ -66,9 +66,3 @@ def test_each_threshold_cites_the_sources_its_numbers_come_from(variable, source
     citation = PROFILE["threshold_sources"][variable]
     for source in sources:
         assert source in citation
-
-
-def test_drought_plugin_uses_the_same_rainfall_floor_as_the_envelope():
-    precip = THRESHOLDS["annual_precipitation_mm"]
-    assert PROFILE["precip_viable_min_mm"] == precip["viable_min"]
-    assert PROFILE["precip_optimal_min_mm"] == precip["optimal_min"]

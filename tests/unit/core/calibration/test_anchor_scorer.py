@@ -258,3 +258,120 @@ class TestJudgedWhereTheCropIsGrown:
         result = score_anchors(_scores(_GRADIENT), [_anchor("production_reference", *_BOX)])[0]
         assert result.score == pytest.approx(0.5)
         assert result.basis == ""
+
+
+# ---------------------------------------------------------------------------
+# Judged within a published elevation band
+# ---------------------------------------------------------------------------
+
+# Elevation rises south to north: 500, 1000, 1500, 2000, 2500 m by row, so a
+# 991-2263 m band keeps the three middle rows (lat 15, 10, 5).
+_ELEVATION = xr.DataArray(
+    np.repeat([[2500.0], [2000.0], [1500.0], [1000.0], [500.0]], 5, axis=1),
+    dims=["y", "x"],
+    coords={"y": _LATS, "x": _LONS},
+)
+# Scores rise north to south: 0.1 (lat 20) ... 0.9 (lat 0).
+_NORTH_SOUTH = np.tile([[0.1], [0.3], [0.5], [0.7], [0.9]], (1, 5))
+
+
+def _banded(role="origin_center", band=(991.0, 2263.0)):
+    return CalibrationAnchor(
+        anchor_id="sidama",
+        name="Sidama",
+        role=role,
+        region=BoundingBox(min_lon=30.0, min_lat=0.0, max_lon=50.0, max_lat=20.0),
+        elevation_m=band,
+        elevation_source="a field survey",
+    )
+
+
+class TestJudgedWithinAnElevationBand:
+    def test_only_cells_within_the_band_are_judged(self):
+        result = score_anchors(_scores(_NORTH_SOUTH), [_banded()], elevation=_ELEVATION)[0]
+        assert result.score == pytest.approx((0.3 + 0.5 + 0.7) / 3)
+
+    def test_the_band_is_inclusive_at_both_ends(self):
+        band = (1000.0, 2000.0)
+        result = score_anchors(_scores(_NORTH_SOUTH), [_banded(band=band)], elevation=_ELEVATION)[0]
+        assert result.score == pytest.approx((0.3 + 0.5 + 0.7) / 3)
+
+    def test_the_basis_says_which_elevations_were_judged(self):
+        result = score_anchors(_scores(_NORTH_SOUTH), [_banded()], elevation=_ELEVATION)[0]
+        assert result.basis == "cells at 991-2263 m only (15 cells)"
+
+    def test_the_band_and_the_crop_map_combine(self):
+        # Area at 2500 m (row 0) lies outside the band and does not count.
+        hectares = np.zeros((5, 5))
+        hectares[0, 0], hectares[2, 0], hectares[3, 0] = 5000.0, 100.0, 300.0
+        result = score_anchors(
+            _scores(_NORTH_SOUTH),
+            [_banded()],
+            crop_area=_crop_area(hectares, crop="coffee"),
+            elevation=_ELEVATION,
+        )[0]
+        assert result.score == pytest.approx((0.5 * 100 + 0.7 * 300) / 400)
+        assert result.basis.startswith("cells at 991-2263 m only (15 cells); weighted by 0.4")
+
+    def test_with_only_national_statistics_the_band_is_judged_whole(self):
+        hectares = np.zeros((5, 5))
+        hectares[2, 0] = 100.0
+        result = score_anchors(
+            _scores(_NORTH_SOUTH),
+            [_banded()],
+            crop_area=_crop_area(hectares, quality=0.25, crop="coffee"),
+            elevation=_ELEVATION,
+        )[0]
+        assert result.score == pytest.approx((0.3 + 0.5 + 0.7) / 3)
+        assert result.basis.startswith("cells at 991-2263 m only (15 cells); whole band: ")
+
+    def test_cells_of_unknown_elevation_are_left_out(self):
+        elevation = _ELEVATION.copy()
+        elevation[1, :] = np.nan  # the 2000 m row (score 0.3)
+        result = score_anchors(_scores(_NORTH_SOUTH), [_banded()], elevation=elevation)[0]
+        assert result.score == pytest.approx((0.5 + 0.7) / 2)
+
+    def test_a_band_with_no_cells_scores_nothing_and_does_not_alert(self):
+        result = score_anchors(
+            _scores(_NORTH_SOUTH), [_banded(band=(3000.0, 4000.0))], elevation=_ELEVATION
+        )[0]
+        assert np.isnan(result.score)
+        assert not result.alert_triggered
+        assert result.basis == "no cells at 3000-4000 m in the box"
+
+    def test_a_banded_anchor_without_elevation_is_refused(self):
+        with pytest.raises(ValueError, match="'sidama'.*elevation"):
+            score_anchors(_scores(_NORTH_SOUTH), [_banded()])
+
+    def test_elevation_on_another_grid_is_refused(self):
+        shifted = _ELEVATION.assign_coords(x=_LONS + 0.5)
+        with pytest.raises(ValueError, match="same grid"):
+            score_anchors(_scores(_NORTH_SOUTH), [_banded()], elevation=shifted)
+
+    def test_anchors_without_a_band_ignore_elevation(self):
+        result = score_anchors(
+            _scores(_NORTH_SOUTH), [_anchor("origin_center", *_BOX)], elevation=_ELEVATION
+        )[0]
+        assert result.score == pytest.approx(0.5)
+        assert result.basis == ""
+
+    def test_a_banded_anchor_outside_the_run_says_nothing_about_its_band(self):
+        # Sidama in a Colombia run: outside the region, as any anchor would be.
+        far = CalibrationAnchor(
+            anchor_id="sidama",
+            name="Sidama",
+            role="origin_center",
+            region=BoundingBox(min_lon=100.0, min_lat=40.0, max_lon=110.0, max_lat=50.0),
+            elevation_m=(991.0, 2263.0),
+            elevation_source="a field survey",
+        )
+        result = score_anchors(_scores(_NORTH_SOUTH), [far], elevation=_ELEVATION)[0]
+        assert np.isnan(result.score)
+        assert result.basis == ""
+        assert not result.alert_triggered
+
+    def test_the_count_is_of_scored_cells_within_the_band(self):
+        values = _NORTH_SOUTH.copy()
+        values[2, 2] = np.nan  # a 1500 m cell with no score (sea, say)
+        result = score_anchors(_scores(values), [_banded()], elevation=_ELEVATION)[0]
+        assert result.basis == "cells at 991-2263 m only (14 cells)"

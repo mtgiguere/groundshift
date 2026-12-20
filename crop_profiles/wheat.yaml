@@ -80,10 +80,6 @@ not_scored:
     show such days, so the Rajasthan heat-stress anchor scores high once water is set
     aside (0.95 irrigated).
 
-frost_threshold_c: -5.0
-precip_viable_min_mm: 300.0
-precip_optimal_min_mm: 750.0
-heat_max_threshold_c: 30.0
 
 calibration_anchors:
   - id: karacadag_anatolia

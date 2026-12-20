@@ -133,6 +133,7 @@ def test_describe_phase_runner_passes_envelope_as_gate_to_scorer():
                 time_range=time_range,
                 data=xr.DataArray(np.ones((4, 4))),
                 metadata={},
+                provenance="ones",
             )
 
         def describe(self, score: SuitabilityModifier) -> str:
@@ -260,3 +261,60 @@ def test_gaez_comparison_compares_the_runs_suitability_with_gaez():
     assert isinstance(result.gaez_comparison, GaezComparisonResult)
     assert result.gaez_comparison.n_cells == 16
     assert result.gaez_comparison.mean_difference == pytest.approx(0.75)
+
+
+def _zeroing_plugin(phases: list[str]):
+    """A plugin that would set every cell to 0, for the phases it names."""
+    from groundshift.models.layer_data import LayerData
+    from groundshift.models.plugin_metadata import PluginMetadata
+    from groundshift.models.suitability_modifier import SuitabilityModifier
+    from groundshift.plugins.base import GroundshiftPlugin
+
+    class _Zeroing(GroundshiftPlugin):
+        @property
+        def metadata(self) -> PluginMetadata:
+            return PluginMetadata(
+                plugin_id="zeroing",
+                name="Zeroing",
+                version="0.1.0",
+                description="",
+                author="Test",
+                compatible_crops=["*"],
+                data_sources=[],
+                requires_network=False,
+                phase_applicability=phases,
+                threat_tier="existential",
+            )
+
+        def validate_config(self, crop_profile: dict) -> bool:
+            return True
+
+        def fetch_data(self, region, time_range) -> LayerData:
+            return LayerData(
+                "zeroing", region, time_range, xr.DataArray(np.zeros((4, 4))), {}, "zeros"
+            )
+
+        def score(self, layer_data, crop_profile) -> SuitabilityModifier:
+            zeros = layer_data.data
+            return SuitabilityModifier(
+                plugin_id="zeroing",
+                region=layer_data.region,
+                factor_value=zeros,
+                probability=xr.ones_like(zeros),
+                confidence=xr.ones_like(zeros),
+                metadata={"threat_tier": "existential"},
+            )
+
+        def describe(self, score) -> str:
+            return ""
+
+    return _Zeroing()
+
+
+def test_the_describe_phase_runs_describe_plugins_only():
+    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
+    for phases, expected in ((["predict"], 1.0), (["describe"], 0.0)):
+        registry = PluginRegistry()
+        registry.register(_zeroing_plugin(phases))
+        result = _make_runner(source, registry).run(_PROFILE, REGION, TIME_RANGE)
+        assert float(result.suitability.score.mean()) == pytest.approx(expected)

@@ -31,7 +31,7 @@ class DescribePhaseRunner:
 
     def run(self, profile: dict, region: BoundingBox, time_range: TimeRange) -> DescribeResult:
         envelope = compute_envelope(profile, self._source, region, time_range)
-        suitability = self._scorer.run(envelope, region, time_range, profile)
+        suitability = self._scorer.run(envelope, region, time_range, profile, phase="describe")
         divergence = None
         if self._imagery_source is not None:
             ndvi = self._imagery_source.fetch("ndvi", region, time_range)

@@ -24,6 +24,7 @@ def make_plugin():
         probability: float = 1.0,
         confidence: float = 1.0,
         threat_tier: str = "stress",
+        phases: tuple[str, ...] = ("describe",),
     ) -> GroundshiftPlugin:
         meta = PluginMetadata(
             plugin_id=plugin_id,
@@ -34,7 +35,7 @@ def make_plugin():
             compatible_crops=["*"],
             data_sources=[],
             requires_network=False,
-            phase_applicability=["describe"],
+            phase_applicability=list(phases),
             threat_tier=threat_tier,
         )
 
@@ -53,6 +54,7 @@ def make_plugin():
                     time_range=time_range,
                     data=_scalar_da(0.0),
                     metadata={},
+                    provenance=f"{plugin_id} test layer",
                 )
 
             def score(self, layer_data: LayerData, crop_profile: dict) -> SuitabilityModifier:

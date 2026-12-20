@@ -1208,6 +1208,122 @@ class TestRunPrescribe:
         assert "0.82" in out
 
 
+class TestOutputsNameTheirPlugins:
+    """Every output names its data, plugins included: a run says which plugins
+    changed its scores and what data they used, or that none did."""
+
+    @staticmethod
+    def _with_plugins(*lines):
+        suitability = _fake_suitability()
+        return SuitabilityResult(
+            score=suitability.score, confidence=suitability.confidence, plugins=tuple(lines)
+        )
+
+    def test_describe_says_when_no_plugin_changed_the_score(self, capsys):
+        result = DescribeResult(suitability=self._with_plugins())
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(TestRunDescribe()._args())
+        assert "  plugins: none\n" in capsys.readouterr().out
+
+    def test_describe_names_each_plugin_and_its_data(self, capsys):
+        result = DescribeResult(
+            suitability=self._with_plugins("Frost: ERA5 daily minimum, 1981-2000")
+        )
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(TestRunDescribe()._args())
+        assert "  plugins:\n    - Frost: ERA5 daily minimum, 1981-2000\n" in capsys.readouterr().out
+
+    def test_predict_names_the_plugins_of_its_projections_once(self, capsys):
+        lines = ("Frost: projected daily minimum",)
+        result = PredictResult(
+            projections=[
+                PredictProjection("ssp245", 2040, self._with_plugins(*lines)),
+                PredictProjection("ssp585", 2100, self._with_plugins(*lines)),
+            ]
+        )
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=result):
+            run_predict(TestRunPredict()._args())
+        out = capsys.readouterr().out
+        assert out.count("Frost: projected daily minimum") == 1
+
+    def test_prescribe_names_the_plugins_behind_today_and_the_projections(self, capsys):
+        # Prescribe compares describe and predict scores: their plugins are its plugins.
+        describe = DescribeResult(suitability=self._with_plugins("Frost: observed"))
+        predict = PredictResult(
+            projections=[
+                PredictProjection("ssp245", 2040, self._with_plugins("Frost: projected")),
+                PredictProjection("ssp585", 2100, self._with_plugins("Frost: projected")),
+            ]
+        )
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=describe):
+            with patch("groundshift.cli.PredictPhaseRunner.run", return_value=predict):
+                with patch(
+                    "groundshift.cli.PrescribePhaseRunner.run",
+                    return_value=_fake_prescribe_result(),
+                ):
+                    run_prescribe(TestRunPrescribe()._args())
+        out = capsys.readouterr().out
+        assert "  plugins:\n    - Frost: observed\n    - Frost: projected\n" in out
+
+    def test_predict_says_when_no_plugin_changed_a_projection(self, capsys):
+        with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
+            run_predict(TestRunPredict()._args())
+        assert "  plugins: none\n" in capsys.readouterr().out
+
+
+class TestPrescribeContext:
+    """Land tenure is shown beside prescribe's recommendations, cited, never scored."""
+
+    @staticmethod
+    def _run(capsys, context_dir, region="ethiopia"):
+        with patch("groundshift.cli._CONTEXT_DIR", context_dir):
+            with patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ):
+                with patch(
+                    "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+                ):
+                    with patch(
+                        "groundshift.cli.PrescribePhaseRunner.run",
+                        return_value=_fake_prescribe_result(),
+                    ):
+                        run_prescribe(
+                            build_arg_parser().parse_args(
+                                ["run", "--crop", "coffee", "--region", region]
+                                + ["--phase", "prescribe"]
+                            )
+                        )
+        return capsys.readouterr().out
+
+    def test_the_region_countries_land_tenure_follows_the_suggestions(self, capsys, tmp_path):
+        import json
+
+        (tmp_path / "prindex_2024_national.json").write_text(
+            json.dumps(
+                {
+                    "source": "Prindex round two (2023-2024)",
+                    "license": "CC BY-NC 4.0",
+                    "countries": {"ETH": {"insecure": 0.208, "adults": 914}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        out = self._run(capsys, tmp_path)
+        context = out.index("  context (not scored):\n    land tenure: adults who think it likely")
+        assert "(Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)\n" in out
+        assert "\n      Ethiopia: 21% (914 adults surveyed)\n" in out
+        assert context > out.index("transition suggestions")
+
+    def test_without_the_data_it_says_how_to_get_it(self, capsys, tmp_path):
+        out = self._run(capsys, tmp_path)
+        assert (
+            "  context (not scored):\n"
+            "    land tenure: no data (run python scripts/ingest/download_land_tenure.py)\n"
+        ) in out
+
+
 class TestAnchorCells:
     """Anchors are judged where the crop is grown when the crop map is on disk."""
 
@@ -1264,6 +1380,59 @@ class TestAnchorCells:
             "python scripts/ingest/download_monfreda.py)"
         ) in out
         assert "Punjab — Pakistan / Northwest India: 0.500" in out
+
+
+class TestAnchorElevationBands:
+    """An anchor with a published elevation band is judged on cells within it,
+    using WorldClim's elevation on the score grid."""
+
+    @staticmethod
+    def _write_elevation(directory):
+        import rasterio
+        from rasterio.crs import CRS
+        from rasterio.transform import from_bounds
+
+        # Rows at 7.0, 6.5 and 6.0°N: 2500 m, 1500 m and 500 m.
+        values = np.repeat([[2500.0], [1500.0], [500.0]], 3, axis=1).astype("float32")
+        with rasterio.open(
+            directory / "wc2.1_10m_elev.tif",
+            "w",
+            driver="GTiff",
+            height=3,
+            width=3,
+            count=1,
+            dtype="float32",
+            crs=CRS.from_epsg(4326),
+            transform=from_bounds(37.75, 5.75, 39.25, 7.25, 3, 3),
+        ) as dst:
+            dst.write(values[np.newaxis])
+
+    @staticmethod
+    def _describe(capsys, worldclim_dir, monfreda_dir):
+        grid = xr.DataArray(
+            np.repeat([[0.1], [0.6], [0.9]], 3, axis=1),
+            dims=("y", "x"),
+            coords={"y": [7.0, 6.5, 6.0], "x": [38.0, 38.5, 39.0]},
+        )
+        result = DescribeResult(suitability=SuitabilityResult(score=grid, confidence=grid))
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe"]
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=result),
+            patch("groundshift.cli._WORLDCLIM_DIR", worldclim_dir),
+            patch("groundshift.cli._MONFREDA_DIR", monfreda_dir),
+        ):
+            run_describe(build_arg_parser().parse_args(argv))
+        return capsys.readouterr().out
+
+    def test_sidama_is_judged_at_coffee_elevations_only(self, capsys, tmp_path):
+        self._write_elevation(tmp_path)
+        out = self._describe(capsys, tmp_path, tmp_path)
+        assert "Yirgacheffe / Sidama: 0.600  (expected >= 0.70)  *** ALERT ***" in out
+        assert "      cells at 991-2263 m only (3 cells)" in out
+
+    def test_without_elevation_data_it_says_how_to_get_it(self, capsys, tmp_path):
+        with pytest.raises(SystemExit, match="download_worldclim.py"):
+            self._describe(capsys, tmp_path, tmp_path)
 
 
 class TestConsoleEncoding:

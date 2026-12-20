@@ -29,10 +29,15 @@ _ET0_METHODS = {
     "hargreaves": "ET0 by Hargreaves (FAO-56 Eq. 52)",
 }
 _ET0_CAVEATS = {
+    # The figures are measured by scripts/check_et0.py and rerun by
+    # tests/integration/test_et0_check_real_data.py, which fails if they drift.
     "hargreaves": (
         "evaporation estimated from temperature only (Hargreaves), which FAO-56 says "
-        "tends to run high in humid climates and low in windy ones, so dry months "
-        "may be overcounted in humid places"
+        "tends to run high in humid climates and low in windy ones. Checked against "
+        "FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), "
+        "it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central "
+        "America, and the dry-month count differed in 15-24% of cells, by under 0.3 "
+        "months on average"
     ),
 }
 

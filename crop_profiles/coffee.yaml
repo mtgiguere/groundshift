@@ -74,20 +74,34 @@ threshold_sources:
     (S3) 0.33 and 7 (N) 0; viable_min -2 and viable_max 7 are that
     interpolation, not published values. Consistent with a 2-4 month dry spell
     stimulating flowering (Haarer 1958, as cited in DaMatta & Ramalho 2006,
-    Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves, which
-    overpredicts in humid climates (FAO-56), so counts can run high there.
+    Braz. J. Plant Physiol. 18:55-81). ET0 here is Hargreaves; checked
+    against FAO-56 Penman-Monteith (scripts/check_et0.py, 1970-2000), the count
+    differs in 15-24% of cells, by under 0.3 months on average.
 
-frost_threshold_c: 0.0
-precip_viable_min_mm: 750.0
-precip_optimal_min_mm: 1200.0
-heat_max_threshold_c: 30.0
 
 calibration_anchors:
   - id: yirgacheffe_sidama
     name: Yirgacheffe / Sidama
     role: origin_center
-    bbox: [37.0, 5.0, 40.0, 9.0]
+    bbox: [37.90, 5.84, 39.14, 7.17]
     notes: "Core arabica origin. Declining score here is the most important signal the platform can produce."
+    # Redrawn December 2026. The old 3x4 degree box ([37.0, 5.0, 40.0, 9.0])
+    # took in the Borana plateau, the rift floor and the Bale highlands.
+    bbox_source: >-
+      The extent of the Sidama and Gedio (Gedeo) zones together, rounded outward to
+      0.01 degrees: geoBoundaries ETH ADM2 (gbOpen, boundaryID ETH-ADM2-57463737;
+      source Open Africa / Code for Ethiopia, 2016 boundaries; ODbL 1.0), simplified
+      geometry, read directly. Sidama 37.906-39.133 E, 6.139-7.166 N; Gedio
+      38.081-38.440 E, 5.840-6.417 N. These are the zones before Sidama became a
+      region (2020), closer to the 1981-2000 baseline.
+    elevation_m: [991, 2263]
+    elevation_source: >-
+      Moat, J. et al. (2017) "Resilience potential of the Ethiopian coffee sector
+      under climate change", Nature Plants 3:17081, doi:10.1038/nplants.2017.81
+      (read directly): coffee presence points, filtered to 381 for their models,
+      cover "the range (991-2,263 m) for the 381 points used for the SDMs". A
+      range across Ethiopia's coffee areas, not Sidama alone; cells within it in
+      the box are not all coffee land.
 
   - id: colombia_huila
     name: Colombia Huila

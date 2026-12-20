@@ -209,12 +209,12 @@ def test_a_modifier_on_another_grid_is_refused_not_silently_joined():
         np.full((2, 2), 0.5), coords={"y": [9.5, 8.5], "x": [30.5, 31.5]}, dims=("y", "x")
     )
     modifier = SuitabilityModifier(
-        plugin_id="frost_risk",
+        plugin_id="coarse_layer",
         region=REGION,
         factor_value=xr.zeros_like(other),
         probability=other,
         confidence=other,
         metadata={"threat_tier": "stress"},
     )
-    with pytest.raises(ValueError, match="frost_risk"):
+    with pytest.raises(ValueError, match="coarse_layer"):
         aggregate_modifiers(envelope, [modifier])

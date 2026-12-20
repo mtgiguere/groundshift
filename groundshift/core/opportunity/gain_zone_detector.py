@@ -21,6 +21,14 @@ class GainZoneDetector:
         self._current_threshold = current_threshold
         self._delta_threshold = delta_threshold
 
+    @property
+    def definition(self) -> str:
+        # The rule in words, for a zone layer read outside Groundshift.
+        return (
+            f"suitability now below {self._current_threshold:g} "
+            f"and rising by more than {self._delta_threshold:g}"
+        )
+
     def detect(
         self, describe_result: DescribeResult, prescribe_result: PrescribeResult
     ) -> OpportunityZoneResult:

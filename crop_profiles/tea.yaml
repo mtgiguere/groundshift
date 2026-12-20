@@ -48,10 +48,6 @@ threshold_sources:
     FAO Ecocrop, Camellia sinensis (L) O.K.: RMIN 1000, ROPMN 1400, ROPMX 2000,
     RMAX 4500 mm, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
 
-frost_threshold_c: 0.0
-precip_viable_min_mm: 1000.0
-precip_optimal_min_mm: 1400.0
-heat_max_threshold_c: 32.0
 
 calibration_anchors:
   - id: darjeeling

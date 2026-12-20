@@ -51,14 +51,15 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
-    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
+    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+  plugins: none
   cells:   6015 scored, 1184 viable (score > 0)
   score:   min=0.000  mean=0.101  max=1.000
 
   calibration anchors:
     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
-    [origin_center] Yirgacheffe / Sidama: 0.320  (expected >= 0.70)  *** ALERT ***
-      whole box: the crop map has only national statistics for coffee here, so it cannot place the crop within the box
+    [origin_center] Yirgacheffe / Sidama: 0.553  (expected >= 0.70)  *** ALERT ***
+      cells at 991-2263 m only (43 cells); whole band: the crop map has only national statistics for coffee here, so it cannot place the crop within the band
     [production_reference] Colombia Huila: n/a (outside region)  (expected >= 0.60)
     [stress_reference] Central America Pacific Coast: n/a (outside region)  (stress reference — no floor)
 ```
@@ -70,10 +71,10 @@ Here is what each line means:
 - **score: mean=0.101** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
 - **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
-- **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so.
-- **Yirgacheffe / Sidama: 0.320 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
+- **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so. Some anchors are also limited to a published elevation range: Sidama is judged only at 991–2,263 m, the range of the coffee farms surveyed by Moat et al. (2017).
+- **Yirgacheffe / Sidama: 0.553 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
 
-**Note (December 2026):** Sidama's box averages its highlands with the drier lowland around them: 15% of its cells clear 0.70. The crop map can't help here, because it has only national coffee statistics for Ethiopia. Since coffee's dry season was added, cells with more than 4 dry months also score lower (see the coffee profile's citation). Since the coldest month was added, the coolest highland cells score lower too: 119 of the box's 432 cells have coldest-month nights below 10 °C, which Sys et al. rate moderately suitable for arabica. This is a known issue with how anchor boxes are scored, not a sudden change on the ground, and is being worked on.
+**Note (December 2026):** Sidama's anchor used to be a 3°×4° box that took in the dry Borana plateau, the Rift Valley floor and the Bale highlands, where no coffee grows; it scored 0.32. It is now drawn around the Sidama and Gedeo zones and judged only at the elevations where coffee was surveyed, and scores 0.55. It still alerts, and that now points at the model rather than the map: in those 43 cells, three published limits each hold some cells below 0.70. Annual rainfall is below coffee's 1,200 mm optimum in 40% of them (Moat et al. note that Sidamo is among the driest coffee areas), cool nights in 30%, and dry months in 35% (8 cells have 6 or more). These are being looked at.
 
 ---
 
@@ -201,26 +202,17 @@ python scripts/ingest/download_landsat.py --region ethiopia
 python scripts/ingest/download_worldclim_future.py
 # Choose other climate models with --gcm MODEL [MODEL ...] (see worldclim.org/data/cmip6)
 
-# Raw CMIP6 — only needed to derive drought and heat plugin data (next step)
-python scripts/ingest/download_cmip6.py
-
-# CMIP6 minimum temperature — required for FrostRiskPlugin
-python scripts/ingest/download_cmip6_tasmin.py
-
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
 
 # Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
 python scripts/ingest/download_monfreda.py
+
+# Land tenure context for Prescribe (Prindex 2023-2024 survey) — free, CC BY-NC 4.0: non-commercial use only
+python scripts/ingest/download_land_tenure.py
 ```
 
-After downloading CMIP6 data, run the plugin data preparation script to derive files for the drought and heat stress plugins:
-
-```bash
-python scripts/prepare_plugin_data.py
-```
-
-Plugin files land in `data/plugin_data/`. Once they are present, all three climate threat plugins (frost risk, drought stress, heat stress) activate automatically on the next run — no configuration change needed.
+No plugin changes a score today: the frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access plugins were retired in December 2026 (docs/PLUGIN.md, "Retired plugins", says why and what a sound version needs). Every run says so with `plugins: none`; when a plugin does run, that line names it and its data.
 
 ---
 
@@ -287,7 +279,8 @@ Groundshift — Describe phase
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); variables computed with WorldClim's bioclim definitions; dry_months: months with rainfall below 0.5 × ET0 (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73); ET0 by Hargreaves (FAO-56 Eq. 52), extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)
   water:   rain-fed (default; --water irrigated for irrigated farms)
   caveats:
-    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones, so dry months may be overcounted in humid places
+    - dry_months: evaporation estimated from temperature only (Hargreaves), which FAO-56 says tends to run high in humid climates and low in windy ones. Checked against FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central America, and the dry-month count differed in 15-24% of cells, by under 0.3 months on average
+  plugins: none
   cells:   6015 scored, 1184 viable (score > 0)
   score:   min=0.000  mean=0.101  max=1.000
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
@@ -397,6 +390,41 @@ transition suggestions (crops with most similar climate envelopes):
 
 Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
 
+**Context (not scored):**
+
+```
+context (not scored):
+  land tenure: adults who think it likely they could lose the right to use their home or other property against their will in the next five years (Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)
+    Ethiopia: 21% (914 adults surveyed)
+```
+
+Whether a farmer can act on a recommendation depends on more than climate. Prescribe ends with context for the countries the region is named for (Central America lists its seven countries; Belize was not surveyed). Land tenure is the share of adults who think it likely they could lose the right to use their home or other property against their will in the next five years, from Prindex's 2023–2024 survey (914 adults in Ethiopia, 953 in Colombia, 945 to 979 in each Central American country), so a figure can be a few points off either way. It is national and covers all property, not farmland only, so treat it as a reason to ask about tenure locally, not as a measure of any one place. It is never multiplied into a score. Without the data (`python scripts/ingest/download_land_tenure.py`) the line says so. Prindex data is CC BY-NC 4.0: non-commercial use only.
+
+---
+
+### Using the results in QGIS or ArcGIS Pro
+
+Any phase can also write its results as files a GIS opens directly, so you can work with them in the tools you already use. Add `--out` and a new (or empty) folder:
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase prescribe --out outputs/coffee_ethiopia
+```
+
+The report prints as usual and ends with `files:   outputs/coffee_ethiopia (run.json lists each layer)`. The folder holds:
+
+| Phase | Files |
+|-------|-------|
+| describe | `suitability.tif`; `divergence.tif` with `--imagery sentinel2`; `ndvi_trend.tif` with `--imagery landsat`; `anchors.gpkg`, the calibration anchors' boxes with their scores |
+| predict | `suitability_<scenario>_<period>.tif` for each projection, e.g. `suitability_ssp245_2021-2040.tif` |
+| prescribe | `suitability_baseline.tif`, and for each projection `change_…tif` (−1 to +1), `opportunity_…tif` and `loss_…tif` |
+| all | `run.json` (every layer, what it is, and the run's provenance) and `report.txt` (the report exactly as printed) |
+
+Grids are GeoTIFF, on the climate data's own longitude/latitude grid (EPSG:4326; WorldClim's cells are 10′, about 18 km); anchors are a GeoPackage. Cells with no score (sea, or outside the data) are blank. In the opportunity and loss layers 1 means the cell is in the zone, 0 that it is not, and blank that there is no data: Groundshift does not know, which is not the same as "not a zone". Each layer's name says its rule, e.g. "1 = suitability now below 0.3 and rising by more than 0.1".
+
+Open them as you would any raster or vector file: drag them into QGIS, or use Add Data in ArcGIS Pro. Each layer carries the run's provenance in its metadata (in QGIS: Layer Properties → Information): the crop, region and phase, the climate data and models (`data_1`, `data_2`), the water regime, every caveat (`caveat_1`, …), season definitions where the crop has them, and the plugins (`none` today). A layer copied out of the folder still says what it rests on. The files were checked by opening a real run in QGIS 3.20; ArcGIS Pro reads GeoTIFF and GeoPackage, but they have not yet been tested in it.
+
+The folder must be new or empty, so one run's files are never mixed with another's; nothing is written if the run fails. The files carry the same licences as the data behind them; prescribe's `run.json` includes the Prindex land tenure figures, which are CC BY-NC 4.0 (non-commercial use only).
+
 ---
 
 ### Using Your Own Climate Data
@@ -435,6 +463,7 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
   water:   irrigated (rainfall not scored; water supply not assessed)
   caveats:
     - water supply: not scored (irrigated run: rainfall limits are not scored (annual_precipitation_mm); the score assumes irrigation water keeps coming. ...)
+  plugins: none
   cells:   6015 scored, 4570 viable (score > 0)
   score:   min=0.000  mean=0.544  max=1.000
 ```
@@ -469,6 +498,15 @@ dry_months:
 ```
 
 `fraction: 0.5` is the threshold FAO's agro-ecological zoning uses for the growing period (FAO 1996, Soils Bulletin 73). Every setting must be stated; a missing or unknown one stops the run rather than falling back to a default. The bioclim variables (annual temperature and rainfall, warmest month and quarter) are not settings: they reproduce WorldClim's published layers.
+
+**Checking ET0 in your region.** FAO-56 asks that the temperature-only Hargreaves equation be checked against its Penman-Monteith equation in each new region. WorldClim has the radiation, wind and vapour pressure Penman-Monteith needs for its 1970–2000 normals only, so the check runs on that period:
+
+```bash
+python -m scripts.check_et0 --download                  # once: WorldClim srad, wind, vapr
+python -m scripts.check_et0 ethiopia colombia --crop coffee
+```
+
+For each region it prints median annual ET0 by both methods and how often the dry-month count changes; with `--crop`, each anchor's score (whole box) and the region's mean both ways. WorldClim's download page gives wind speed without a measurement height, so the check reads it as 2 m and as 10 m (FAO-56 Eq. 47). The figures in the Hargreaves caveat come from this check.
 
 ### Available Crops
 
@@ -572,8 +610,7 @@ Adding a crop requires only a YAML file in `crop_profiles/`. Copy an existing pr
 
 1. `crop_id`, `name`, `scientific_name`
 2. `climate_envelope.thresholds` — temperature, precipitation, altitude viable/optimal ranges
-3. Plugin threshold keys: `frost_threshold_c`, `precip_viable_min_mm`, `precip_optimal_min_mm`, `heat_max_threshold_c`
-4. `calibration_anchors` — at minimum one origin center and one production reference
+3. `calibration_anchors` — at minimum one origin center and one production reference
 
 See the full crop profile specification in [PLUGIN.md](PLUGIN.md).
 
@@ -587,23 +624,12 @@ curl http://localhost:8000/api/v1/plugins
 
 # Response shows each plugin's status:
 # {
-#   "plugins": [
-#     {"plugin_id": "frost_risk", "status": "available", ...},
-#     {"plugin_id": "drought_stress", "status": "unavailable", ...},
-#     ...
-#   ]
+#   "plugins": [],
+#   "total": 0
 # }
 ```
 
-`unavailable` means the corresponding NetCDF data file is missing from `data/plugin_data/`. Run the relevant ingest script to activate it:
-
-```bash
-# Frost risk plugin:
-python scripts/ingest/download_cmip6_tasmin.py
-
-# Drought stress + heat stress plugins:
-python scripts/prepare_plugin_data.py  # requires CMIP6 data already downloaded
-```
+No plugin ships today, so the list is empty. Once one does, `unavailable` means its data file is missing from `data/plugin_data/`. The CLI's `plugins:` line, printed with every describe, predict and prescribe result, is the record of what changed a score.
 
 ---
 
