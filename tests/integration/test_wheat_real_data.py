@@ -1,8 +1,8 @@
-"""Wheat's seasons on real climate (Ecocrop's planting window, GAEZ v4's winter
-wheat and sub-tropical wheat, each judged on GAEZ v4's crop water balance):
-wheat regions score, places wheat cannot grow do not, and the limitation the
-profile declares shows. Scored as a run scores it: rain-fed, water judged by the
-balance unless the test says otherwise.
+"""Wheat's seasons on real climate (GAEZ v4's winter, sub-tropical, spring and
+tropical highland wheat, each judged on GAEZ v4's crop water balance and
+agro-climatic constraints): wheat regions score, places wheat cannot grow do
+not, and the limitation the profile declares shows. Scored as a run scores it:
+rain-fed, water judged by the balance unless the test says otherwise.
 
 Uses the CLI's default baseline (WorldClim 2.1 historical monthly weather,
 1981-2000); skipped when it is missing (python scripts/ingest/download_worldclim_historical.py).
@@ -167,6 +167,32 @@ def test_subtropical_wheat_suits_wheat_lands_with_mild_winters(subtropical_test,
 def test_subtropical_wheat_needs_mild_winters_outside_the_tropical_lowland(subtropical_test, bbox):
     # A day below 5 °C rules it out (LGPT05 >= 365), and so does the tropical lowland.
     assert subtropical_test(bbox) == 0.0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "bbox", [(75.5, 22.5, 77.5, 24.0), (74, 18, 76, 20)], ids=["Malwa", "Maharashtra"]
+)
+def test_central_indias_wheat_is_grown_from_tropical_highland_cultivars(score, bbox):
+    # GAEZ v4 grows its tropical highland wheat cultivars (100-145 days) in the
+    # tropical lowland too (Table A4-6.1), and GAEZ v5 rates these boxes 0.62 and
+    # 0.60. Without them they scored 0.23 and 0.37; with them 0.55 and 0.59.
+    assert score(bbox) > 0.45
+
+
+@pytest.mark.integration
+def test_spring_wheat_suits_the_northern_plains(score):
+    # Saskatchewan: GAEZ v4's spring wheat, sown as it warms (0.56 with Ecocrop's
+    # season, 0.68 with GAEZ's; GAEZ v5's climate-only layer 0.95, its water
+    # factor higher than ours in dry continental belts).
+    assert score((-107, 50, -104, 52)) > 0.6
+
+
+@pytest.mark.integration
+def test_no_wheat_on_permafrost(score):
+    # Central Yakutia: GAEZ's spring wheat scored it 0.19 until GAEZ's permafrost
+    # rule (frost index above 0.570) set it to 0, as GAEZ v5 has it.
+    assert score((127, 61, 132, 63.5)) < 0.05
 
 
 @pytest.mark.integration

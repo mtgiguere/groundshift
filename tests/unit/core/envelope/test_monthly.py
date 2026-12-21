@@ -301,6 +301,47 @@ def test_growing_season_temperature_is_a_shipped_variable_citing_jones():
     assert "April-October" in calculator.definition
 
 
+# --- Air frost index: GAEZ v4's permafrost zones (Ch. 3, Nelson and Outcalt 1987)
+
+
+def _frost_index(tavg_by_month):
+    from groundshift.core.envelope.monthly import frost_index
+
+    t = _monthly(tavg_by_month)
+    return float(frost_index(MonthlyClimate(tmin=t, tmax=t, prec=_monthly([0] * 12))).squeeze())
+
+
+def test_a_year_without_a_month_at_or_below_0_c_has_a_frost_index_of_0():
+    assert _frost_index([1] * 12) == 0.0
+
+
+def test_the_frost_index_weighs_freezing_against_thawing_degree_days():
+    # FI = DDF^0.5 / (DDF^0.5 + DDT^0.5), DDF and DDT the degree-days of the months
+    # at or below and above 0 °C. January-June have 181 days, July-December 184.
+    fi = _frost_index([-10] * 6 + [10] * 6)
+    assert fi == pytest.approx(np.sqrt(1810) / (np.sqrt(1810) + np.sqrt(1840)))
+
+
+def test_a_long_hard_winter_is_continuous_permafrost():
+    # Seven months at -25 °C against five at +10 °C: FI is 0.65, above 0.625,
+    # GAEZ's continuous class (Table 3-3).
+    assert _frost_index([-25] * 4 + [10] * 5 + [-25] * 3) > 0.625
+
+
+def test_a_missing_month_makes_the_frost_index_missing():
+    values = [-10] * 6 + [10] * 6
+    values[3] = np.nan
+    assert np.isnan(_frost_index(values))
+
+
+def test_the_frost_index_is_a_shipped_variable_citing_gaez():
+    from groundshift.core.envelope.calculators import load_calculators
+
+    calculator = load_calculators()["frost_index"]
+    assert "Nelson and Outcalt" in calculator.definition and "GAEZ v4" in calculator.definition
+    assert "gelic" in calculator.caveat
+
+
 # --- compute: a crop's own calculator over the source's months
 
 

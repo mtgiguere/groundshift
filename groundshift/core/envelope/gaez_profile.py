@@ -25,6 +25,15 @@ cycles and heat units. A profile states them; this module applies them:
 5. The start day must fall on the profile's trend, if it names one ("T trend
    downward": a start while the curve falls; our reading of GAEZ's words).
    Some types need every day of the year above 5 °C (LGPT05 >= 365).
+6. Every day of the cycle must be above 5 °C: crop cycles "are matched with
+   LGPt5", and the hibernating crops (winter.py) "are the only annual crop/LUTs
+   considered for cultivation at daily average temperatures <5C" (Ch. 4).
+7. Some types need a number of days a year with a cool minimum (tropical wheat:
+   NDN16, the "Number of days with minimum daily temperature < 16°C", Appendix
+   4-3), counted on the seasonal curve of monthly minimums and scored by Type B
+   in days, as a constraint of every calendar. Over the year, not the cycle (ours:
+   GAEZ lists it with LGPT05, a count over the year, and its 120-day optimum
+   would be out of reach of a 100-day cycle).
 
 A calendar scores the lowest of its factors; the cell, its best calendar. When
 the profile judges water by GAEZ's crop water balance (crop_water.py), each
@@ -206,6 +215,9 @@ class ProfileSeason:
     not_in: tuple[str, ...]
     water: CropWater | None = None
     wetness: AgroClimatic | None = None
+    # Days a year with a minimum below below_c: (below_c, (optimum, sub-optimum,
+    # not suitable)), at least.
+    min_temp_days: tuple[float, tuple[float, float, float | None]] | None = None
 
     @classmethod
     def from_profile(
@@ -243,6 +255,7 @@ class ProfileSeason:
             not_in=tuple(block.get("not_in") or ()),
             water=water,
             wetness=wetness,
+            min_temp_days=_min_temp_days(block.get("min_temp_days")),
         )
 
     @property
@@ -261,6 +274,12 @@ class ProfileSeason:
         eligible = ~missing
         if self.lgpt5_min_days is not None:
             eligible &= (ta > 5.0).sum(axis=1) >= self.lgpt5_min_days
+        cool = np.ones(len(ta))
+        if self.min_temp_days is not None:
+            # A missing minimum is a missing mean: those cells are already out.
+            tmin = climate.tmin.transpose(..., "month").values.reshape(-1, 12)
+            cool = self._cool_factor(np.where(missing[:, None], 0.0, tmin))
+            eligible &= cool > 0
         cells = np.flatnonzero(eligible)
         result = np.zeros(len(ta))
         weather = reference = wet = None
@@ -283,11 +302,17 @@ class ProfileSeason:
                     reference.rows(part),
                     None if wet is None else wet.rows(part),
                 )
-            result[cells[part]] = self._score_curves(ta[cells[part]], context)
+            result[cells[part]] = self._score_curves(ta[cells[part]], context, cool[cells[part]])
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
         return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
-    def _score_curves(self, ta: np.ndarray, context=None) -> np.ndarray:
+    def _cool_factor(self, tmin: np.ndarray) -> np.ndarray:
+        """Type B on the days a year with a minimum below the type's limit."""
+        below_c, (optimum, sub_optimum, not_suitable) = self.min_temp_days
+        days = (pseudo_daily(tmin) < below_c).sum(axis=1).astype("float64")
+        return type_b(days, optimum, sub_optimum, not_suitable, at_most=False)
+
+    def _score_curves(self, ta: np.ndarray, context=None, cool=None) -> np.ndarray:
         n = len(ta)
         # Rising or falling: the slope of the curve through each day (cyclic);
         # rounding noise on a flat stretch is not a rise.
@@ -306,7 +331,10 @@ class ProfileSeason:
             running(sum(days[k].astype("int16") for k in c.classes), "int32")
             for c in self.constraints
         ]
-        heat = running(np.where(ta > 0.0, ta, 0.0), "float64")
+        # Every day of a calendar that scores is above 5 °C (below), so the sum
+        # of mean temperatures is the sum above GAEZ's 0 °C base.
+        heat = running(ta, "float64")
+        cold = running((ta <= 5.0).astype("int16"), "int32")
         allowed = np.ones((n, _DAYS), dtype=bool)
         if self.trend == "upward":
             allowed = warming
@@ -316,6 +344,9 @@ class ProfileSeason:
         for cycle, heat_units in self.cycles:
             within = lambda c: c[:, cycle : cycle + _DAYS] - c[:, :_DAYS]  # noqa: E731
             factor = WinterSeason.heat_factor(within(heat), heat_units)
+            factor[within(cold) > 0] = 0.0
+            if cool is not None:
+                factor = np.minimum(factor, cool[:, None])
             for constraint, counted in zip(self.constraints, sums, strict=True):
                 o, s, x = constraint.thresholds
                 factor = np.minimum(
@@ -360,6 +391,9 @@ class ProfileSeason:
             rules.append(f"at least {self.lgpt5_min_days} days a year above 5 °C")
         if self.trend:
             rules.append(f"sown as temperatures go {'up' if self.trend == 'upward' else 'down'}")
+        if self.min_temp_days is not None:
+            below_c, (optimum, _, _) = self.min_temp_days
+            rules.append(f"at least {optimum:g} days a year with a minimum below {below_c:g} °C")
         rules += [f"not in the {climate}" for climate in self.not_in]
         definition = (
             f"GAEZ v4 {self.name} (FAO & IIASA 2021, Tables A4-3.3 and A4-6.1): the best "
@@ -383,6 +417,16 @@ class ProfileSeason:
                 f"; wetness and frost: GAEZ v4 agro-climatic constraints, {self.wetness.crop}"
             )
         return Calculator(self.score, definition, caveat)
+
+
+def _min_temp_days(block: dict | None):
+    if block is None:
+        return None
+    optimum, sub_optimum, not_suitable = block["at_least"]
+    return (
+        float(block["below_c"]),
+        (float(optimum), float(sub_optimum), None if not_suitable is None else float(not_suitable)),
+    )
 
 
 def every_day(grid: np.ndarray) -> np.ndarray:

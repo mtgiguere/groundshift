@@ -31,7 +31,8 @@ def scored_variables(profile: dict) -> list[str]:
     its thermal climate."""
     envelope = profile["climate_envelope"]
     variables = list((envelope.get("thresholds") or {}).keys())
-    placed = any(season.get("not_in") for season in envelope.get("gaez_seasons") or [])
+    blocks = [envelope.get("winter_season") or {}, *(envelope.get("gaez_seasons") or [])]
+    placed = any(block.get("not_in") for block in blocks)
     if placed and "altitude_m" not in variables:
         variables.append("altitude_m")
     return variables
@@ -63,10 +64,7 @@ def compute_envelope(
         scores.append(scorer.score({v: source.fetch(v, region, time_range) for v in variables}))
     seasons = []
     for _, season in profile_seasons(profile):
-        if isinstance(season, ProfileSeason):
-            seasons.append(_kept_to_its_climates(season, source, region, time_range))
-        else:
-            seasons.append(source.compute(season.calculator(), region, time_range))
+        seasons.append(_kept_to_its_climates(season, source, region, time_range))
     if seasons:
         require_same_grid(*seasons, what="The seasons of one profile")
         scores.append(functools.reduce(np.fmax, seasons))
@@ -200,10 +198,13 @@ def profile_season_score(
 
 
 def _kept_to_its_climates(
-    season: ProfileSeason, source: ClimateDataSource, region: BoundingBox, time_range: TimeRange
+    season: EcocropSeason | WinterSeason | ProfileSeason,
+    source: ClimateDataSource,
+    region: BoundingBox,
+    time_range: TimeRange,
 ) -> xr.DataArray:
     score = source.compute(season.calculator(), region, time_range)
-    if not season.not_in:
+    if not getattr(season, "not_in", ()):
         return score
     stats = (COLDEST_MONTH, EIGHTH_WARMEST, FOURTH_WARMEST, WARMEST_MONTH, ANNUAL_MEAN)
     months = MonthStats(*(source.compute(c, region, time_range).values for c in stats))

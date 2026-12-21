@@ -54,14 +54,15 @@ _CONGO = [25] * 12  # no cool season
 _CAIRO = [14, 15, 18, 21, 25, 27, 28, 28, 26, 24, 19, 15]
 
 
-def _climate(tavg, y=30.0):
+def _climate(tavg, y=30.0, tmin=None):
     tavg = np.asarray(tavg, dtype="float64")
+    tmin = tavg - 5 if tmin is None else np.asarray(tmin, dtype="float64")
     grid = lambda v: xr.DataArray(  # noqa: E731
         v.reshape(12, 1, 1),
         dims=("month", "y", "x"),
         coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
     )
-    return MonthlyClimate(tmin=grid(tavg - 5), tmax=grid(tavg + 5), prec=grid(np.full(12, 50.0)))
+    return MonthlyClimate(tmin=grid(tmin), tmax=grid(2 * tavg - tmin), prec=grid(np.full(12, 50.0)))
 
 
 def _score(tavg, block=SUBTROPICAL_WHEAT):
@@ -122,22 +123,20 @@ class TestSubtropicalWheat:
         assert _score(cold_january) == 0.0
         assert _score(cold_january, {**SUBTROPICAL_WHEAT, "lgpt5_min_days": None}) > 0.9
 
-    def test_heat_units_count_only_degrees_above_0_c(self):
+    def test_heat_units_are_the_sum_of_the_cycles_mean_temperatures(self):
         # GAEZ v4 Ch. 4: "sum of mean daily temperatures calculated from a base
-        # temperature of 0⁰C". A year-long cycle over a winter below 0 °C.
-        tavg = np.array([-10, -8, -2, 4, 10, 15, 18, 17, 12, 5, -2, -8], dtype=float)
-        above_zero = float(np.clip(pseudo_daily(tavg), 0, None).sum())
+        # temperature of 0⁰C". A year-long cycle in a climate always above 5 °C.
+        tavg = np.array(_CAIRO, dtype=float)
+        total = float(pseudo_daily(tavg).sum())
         any_type = {
             **SUBTROPICAL_WHEAT,
             "trend": None,
-            "lgpt5_min_days": None,
             "constraints": [],
-            "cycles": [
-                {"days": 365, "heat_units": [above_zero - 2, above_zero - 1, above_zero + 1,
-                                             above_zero + 2]}
-            ],
-        }  # fmt: skip
+            "cycles": [{"days": 365, "heat_units": [total - 2, total - 1, total + 1, total + 2]}],
+        }
         assert _score(tavg, any_type) == 1.0
+        above = [total + 1, total + 2, total + 3, total + 4]
+        assert _score(tavg, {**any_type, "cycles": [{"days": 365, "heat_units": above}]}) == 0.0
 
     def test_no_cool_season_scores_zero(self):
         # Days at 5-20 °C must be at least a sixth of the cycle.
@@ -201,6 +200,67 @@ class TestSubtropicalWheat:
     def test_the_method_must_be_named(self):
         with pytest.raises(ValueError, match="gaez_profile"):
             ProfileSeason.from_profile({**SUBTROPICAL_WHEAT, "method": "other"})
+
+
+# Any type: every calendar passes but for the rule under test.
+_ANY_TYPE = {
+    **SUBTROPICAL_WHEAT,
+    "trend": None,
+    "lgpt5_min_days": None,
+    "constraints": [],
+    "cycles": [{"days": 120, "heat_units": [0, 1, 1e6, 1e7]}],
+}
+
+
+class TestTemperatureGrowingPeriod:
+    # GAEZ v4 Ch. 4: crop cycles "are matched with LGPt5", and the hibernating
+    # crops "are the only annual crop/LUTs considered for cultivation at daily
+    # average temperatures <5C". About 152 days above 5 °C, late April to late
+    # September.
+    _SHORT_SUMMER = [-10, -8, -3, 2, 8, 13, 15, 13, 8, 2, -4, -8]
+
+    def test_a_cycle_that_fits_in_the_days_above_5_c_is_scored(self):
+        assert _score(self._SHORT_SUMMER, _ANY_TYPE) == 1.0
+
+    def test_a_cycle_that_reaches_a_day_at_5_c_or_below_is_not(self):
+        too_long = {**_ANY_TYPE, "cycles": [{"days": 160, "heat_units": [0, 1, 1e6, 1e7]}]}
+        assert _score(self._SHORT_SUMMER, too_long) == 0.0
+
+
+class TestDaysWithACoolMinimum:
+    # Tropical wheat (Table A4-3.3): NDN16 at least 120 days (optimum), 10
+    # (sub-optimum) and 10 (not suitable); NDN16 is the "Number of days with
+    # minimum daily temperature < 16°C" (Appendix 4-3). An even 22 °C mean.
+    _NDN16 = {**_ANY_TYPE, "min_temp_days": {"below_c": 16, "at_least": [120, 10, 10]}}
+    _MEAN = [22.0] * 12
+
+    def _score(self, tmin):
+        season = ProfileSeason.from_profile(self._NDN16)
+        return float(season.score(_climate(self._MEAN, tmin=tmin)).squeeze())
+
+    def test_a_year_of_cool_minimums_is_optimum(self):
+        assert self._score([14.0] * 12) == 1.0
+
+    def test_a_year_without_one_is_not_suitable(self):
+        assert self._score([17.0] * 12) == 0.0
+
+    def test_the_days_are_counted_over_the_year_not_the_cycle(self):
+        # A 100-day cycle holds fewer than 120 days, yet a year of cool
+        # minimums is optimum: the count is the year's, as LGPT05 beside it.
+        short = {**self._NDN16, "cycles": [{"days": 100, "heat_units": [0, 1, 1e6, 1e7]}]}
+        season = ProfileSeason.from_profile(short)
+        assert float(season.score(_climate(self._MEAN, tmin=[14.0] * 12)).squeeze()) == 1.0
+
+    def test_between_the_thresholds_the_type_b_line_scores_it(self):
+        # Two cool months: some 60 days below 16 °C on the seasonal curve.
+        tmin = [14.0, 14.0] + [18.0] * 10
+        days = int((pseudo_daily(np.array(tmin)) < 16.0).sum())
+        assert 10 < days < 120
+        assert self._score(tmin) == pytest.approx(0.75 + 0.25 * (days - 10) / 110)
+
+    def test_the_definition_names_the_count(self):
+        calc = ProfileSeason.from_profile(self._NDN16).calculator()
+        assert "at least 120 days a year with a minimum below 16 °C" in calc.definition
 
 
 class TestThermalClimates:

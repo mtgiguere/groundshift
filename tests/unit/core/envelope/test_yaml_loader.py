@@ -79,6 +79,21 @@ def test_a_count_of_months_is_a_unit(tmp_path: Path):
     assert load_profile_from_yaml(path)["crop_id"] == "crop"
 
 
+def test_an_index_is_a_ratio_from_0_to_1(tmp_path: Path):
+    # frost_index: GAEZ v4's permafrost cut-off, 0.570.
+    path = _profile_file(tmp_path, "frost_index", ("0", "0", "0.570", "0.570"))
+    assert load_profile_from_yaml(path)["crop_id"] == "crop"
+
+
+def test_an_index_threshold_outside_0_to_1_is_refused(tmp_path: Path):
+    # 57 for 0.570 (a percentage): plausible-looking, silently wrong.
+    import pytest
+
+    path = _profile_file(tmp_path, "frost_index", ("0", "0", "57", "57"))
+    with pytest.raises(ValueError, match="frost_index.*0 to 1"):
+        load_profile_from_yaml(path)
+
+
 # --- Refuse what can't be true: every threshold declares where it came from
 
 
@@ -259,6 +274,19 @@ def test_an_impossible_winter_season_is_refused(tmp_path, good, bad, match):
         load_profile_from_yaml(_winter_file(tmp_path, text=_WINTER_YAML.replace(good, bad)))
 
 
+def test_a_winter_season_names_the_thermal_climates_it_is_kept_out_of(tmp_path):
+    def with_not_in(climates):
+        block = f"    not_in: {climates}\n  thresholds: {{}}"
+        return _WINTER_YAML.replace("  thresholds: {}", block)
+
+    path = _winter_file(tmp_path, text=with_not_in("[boreal, arctic]"))
+    assert load_profile_from_yaml(path)["climate_envelope"]["winter_season"]["not_in"] == [
+        "boreal", "arctic",
+    ]  # fmt: skip
+    with pytest.raises(ValueError, match="polar"):
+        load_profile_from_yaml(_winter_file(tmp_path, text=with_not_in("[polar]")))
+
+
 # --- gaez_seasons (GAEZ v4 crop types on their temperature profiles)
 
 _SUBTROPICAL_YAML = """
@@ -339,6 +367,42 @@ def test_an_impossible_gaez_season_is_refused(tmp_path, good, bad, match):
     text = _SUBTROPICAL_YAML.replace(good, bad, 1)
     with pytest.raises(ValueError, match=match):
         load_profile_from_yaml(_subtropical_file(tmp_path, text=text))
+
+
+# Tropical wheat's NDN16 (GAEZ v4 Table A4-3.3): days a year with a minimum below 16 °C.
+_NDN16 = "{below_c: 16, at_least: [120, 10, 10]}"
+
+
+def _with_min_temp_days(value=_NDN16):
+    return _SUBTROPICAL_YAML.replace(
+        "      not_in:", f"      min_temp_days: {value}\n      not_in:", 1
+    )
+
+
+def test_a_gaez_season_can_count_days_with_a_cool_minimum(tmp_path):
+    text = _with_min_temp_days()
+    season = load_profile_from_yaml(_subtropical_file(tmp_path, text=text))["climate_envelope"][
+        "gaez_seasons"
+    ][0]
+    assert season["min_temp_days"] == {"below_c": 16, "at_least": [120, 10, 10]}
+
+
+@pytest.mark.parametrize(
+    "value, match",
+    [
+        ("{at_least: [120, 10, 10]}", "below_c"),
+        ("{below_c: cool, at_least: [120, 10, 10]}", "below_c"),
+        ("{below_c: 16, at_least: [120, 10]}", "three"),
+        ("{below_c: 16, at_least: [10, 120, 10]}", "optimum"),
+        ("{below_c: 16, at_least: [120, 10, 20]}", "not suitable"),
+        ("{below_c: 16, at_least: [400, 10, 10]}", "365"),
+        ("{below_c: 16, at_least: [120, 10, -1]}", "365"),
+        ("{below_c: 16, at_most: [120, 10, 10]}", "at_least"),
+    ],
+)
+def test_an_impossible_count_of_cool_days_is_refused(tmp_path, value, match):
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_subtropical_file(tmp_path, text=_with_min_temp_days(value)))
 
 
 # --- anchors: an irrigated anchor says how we know

@@ -137,11 +137,18 @@ class TestDescribe:
         self._run(monkeypatch, tmp_path / "run", crop="wheat")
         out = capsys.readouterr().out
         tags = _tags(tmp_path / "run" / "suitability.tif")
-        assert tags["season_1"] == "growing season: " + _printed(out, "  growing season: ")
-        assert tags["season_2"] == "winter season: " + _printed(out, "  winter season: ")
-        assert tags["season_3"] == "sub-tropical wheat: " + _printed(out, "  sub-tropical wheat: ")
-        assert tags["season_4"] == "seasons: " + _printed(out, "  seasons: ")
-        assert tags["season_5"] == "water balance: " + _printed(out, "  water balance: ")
+        labels = [
+            "winter season",
+            "sub-tropical wheat",
+            "spring wheat",
+            "tropical highland wheat, 100-145 days",
+            "tropical highland wheat, 160-190 days",
+            "seasons",
+            "water balance",
+            "agro-climatic constraints",
+        ]
+        for k, label in enumerate(labels, start=1):
+            assert tags[f"season_{k}"] == f"{label}: " + _printed(out, f"  {label}: ")
 
     def test_the_report_is_kept_as_printed(self, monkeypatch, tmp_path, capsys):
         self._run(monkeypatch, tmp_path / "run")
