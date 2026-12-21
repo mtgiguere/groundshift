@@ -63,6 +63,8 @@ htmlcov/
 data/context/
 # W5E5 daily weather cutouts (parked work on daily weather); large, never committed
 data/w5e5/
+# GAEZ v5 layers and GAEZ v4's appendix tables (CC BY-NC 4.0; downloaded, not redistributed)
+data/gaez/
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store

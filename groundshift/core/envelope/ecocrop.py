@@ -34,6 +34,7 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.agro_climatic import AgroClimatic, measure
 from groundshift.core.envelope.crop_water import CropWater
 from groundshift.core.envelope.daily import daily_weather
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
@@ -84,9 +85,12 @@ class EcocropSeason:
     season_rain_mm: tuple[float, float, float, float] | None = None
     killing_temp_c: float | None = None
     water: CropWater | None = None
+    wetness: AgroClimatic | None = None
 
     @classmethod
-    def from_profile(cls, block: dict, water: CropWater | None = None) -> EcocropSeason:
+    def from_profile(
+        cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
+    ) -> EcocropSeason:
         if block.get("method") != "ecocrop":
             raise ValueError("growing_season: method must be 'ecocrop'.")
         cycle = block["crop_cycle_days"]
@@ -102,7 +106,13 @@ class EcocropSeason:
             ),
             killing_temp_c=None if killing is None else float(killing),
             water=water,
+            wetness=wetness,
         )
+
+    @property
+    def cycle_names(self) -> tuple[str, ...]:
+        """The cycle as GAEZ's tables name it, in days."""
+        return (str(self.duration_days),)
 
     @property
     def duration_days(self) -> int:
@@ -137,13 +147,14 @@ class EcocropSeason:
         step_scores = np.minimum.reduce(steps)
         window = math.ceil(self.duration_days / _HALF_MONTH_DAYS)
         by_date = planting_windows(step_scores, window)
-        if self.water is not None:
+        if self.water is not None or self.wetness is not None:
             by_date = self._with_water(climate, by_date)
         template = tavg.isel(month=0, drop=True)
         return template.copy(data=by_date.max(axis=0))
 
     def _with_water(self, climate: MonthlyClimate, by_date: np.ndarray) -> np.ndarray:
-        """Each planting date's score, the smaller of temperature and water."""
+        """Each planting date's score, the smaller of temperature and water, times
+        the agro-climatic constraint factor fc3 for the season's cycle."""
         weather, missing = daily_weather(climate)
         flat = by_date.reshape(len(by_date), -1).copy()
         # A cell without rainfall cannot be judged on water.
@@ -152,16 +163,21 @@ class EcocropSeason:
         cells = np.flatnonzero(~missing & (np.nan_to_num(flat).max(axis=0) > 0))
         if cells.size:
             local = weather.rows(cells)
-            # Water cannot raise a date that temperature scores 0, so it is not run.
-            fc2 = self.water.season_factor(
-                local,
-                self.water.soil.reference(local),
-                np.arange(len(cells)),
-                HALF_MONTH_STARTS,
-                self.duration_days,
-                needed=(np.nan_to_num(flat[:, cells]) > 0).T,
-            )
-            flat[:, cells] = np.minimum(flat[:, cells], fc2.T)
+            reference = (self.water or self.wetness).soil.reference(local)
+            if self.water is not None:
+                # Water cannot raise a date that temperature scores 0, so it is not run.
+                fc2 = self.water.season_factor(
+                    local,
+                    reference,
+                    np.arange(len(cells)),
+                    HALF_MONTH_STARTS,
+                    self.duration_days,
+                    needed=(np.nan_to_num(flat[:, cells]) > 0).T,
+                )
+                flat[:, cells] = np.minimum(flat[:, cells], fc2.T)
+            if self.wetness is not None:
+                fc3 = self.wetness.factor(measure(local, reference), str(self.duration_days))
+                flat[:, cells] = flat[:, cells] * fc3[None, :]
         return flat.reshape(by_date.shape)
 
     def calculator(self) -> Calculator:
@@ -186,4 +202,8 @@ class EcocropSeason:
             )
         if self.water is not None:
             definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
+        if self.wetness is not None:
+            definition += (
+                f"; wetness and frost: GAEZ v4 agro-climatic constraints, {self.wetness.crop}"
+            )
         return Calculator(self.score, definition, caveat)

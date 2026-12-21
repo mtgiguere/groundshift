@@ -80,7 +80,8 @@ def subtropical_score(crop: str, place: str) -> float:
         CruFixtureProvider(place), static=EtopoFixtureSource(place), calculators=load_calculators()
     )
     region = BoundingBox(min_lon=0.0, min_lat=0.0, max_lon=1.0, max_lat=1.0)  # unused
-    season = profile_season_score(block["subtropical_season"], source, region, _TIME_RANGE)
+    (subtropical,) = [s for s in block["gaez_seasons"] if s["name"] == "sub-tropical wheat"]
+    season = profile_season_score(subtropical, source, region, _TIME_RANGE)
     return float(np.nanmean(season.values))
 
 

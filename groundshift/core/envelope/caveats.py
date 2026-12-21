@@ -50,14 +50,18 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
             caveats.append(f"{variable}: {calculator.caveat}")
     if profile.get("climate_envelope"):
         seasons = profile_seasons(profile)
-        caveats += [
-            f"{label}: {season.calculator().caveat}"
-            for label, season in seasons
-            if season.calculator().caveat
-        ]
+        # Seasons that share a caveat (a crop's GAEZ types) say it once.
+        by_caveat: dict[str, list[str]] = {}
+        for label, season in seasons:
+            if caveat := season.calculator().caveat:
+                by_caveat.setdefault(caveat, []).append(label)
+        caveats += [f"{' / '.join(labels)}: {caveat}" for caveat, labels in by_caveat.items()]
         water = next((season.water for _, season in seasons if season.water), None)
         if water is not None:
             caveats.append(f"water balance: {water.caveat()}")
+        wetness = next((season.wetness for _, season in seasons if season.wetness), None)
+        if wetness is not None:
+            caveats.append(f"agro-climatic constraints: {wetness.caveat()}")
     return caveats
 
 

@@ -78,6 +78,19 @@ def make_plugin():
     return _factory
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _gaez_tables_lose_nothing(tmp_path_factory):
+    """GAEZ v4's agro-climatic constraint tables are downloaded at setup, never in
+    CI: unit tests read made-up ones that lose nothing (tests/unit/gaez_tables.py)."""
+    from groundshift.core.envelope import agro_climatic
+    from tests.unit.gaez_tables import profile_crop_cycles, write_tables
+
+    directory = write_tables(tmp_path_factory.mktemp("gaez"), profile_crop_cycles())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(agro_climatic, "DATA_DIR", directory)
+        yield directory
+
+
 @pytest.fixture(autouse=True)
 def _data_files_are_closed(tmp_path_factory):
     """Every reader closes the files it opens.

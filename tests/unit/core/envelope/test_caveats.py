@@ -151,7 +151,7 @@ def test_a_winter_season_carries_its_caveat():
     assert expected in profile_caveats(profile, BIOCLIM)
 
 
-def test_a_subtropical_season_carries_its_caveat():
+def test_a_gaez_season_carries_its_caveat():
     from groundshift.core.envelope.gaez_profile import ProfileSeason
 
     block = {
@@ -161,8 +161,30 @@ def test_a_subtropical_season_carries_its_caveat():
         "constraints": [{"days_in": ["L1a", "L1b"], "at_most": [0, 0, 0]}],
     }
     profile = {
-        "climate_envelope": {"subtropical_season": block, "thresholds": {}},
-        "threshold_sources": {"subtropical_season": "GAEZ v4"},
+        "climate_envelope": {"gaez_seasons": [block], "thresholds": {}},
+        "threshold_sources": {"gaez_seasons": "GAEZ v4"},
     }
     expected = "sub-tropical wheat: " + ProfileSeason.from_profile(block).calculator().caveat
     assert expected in profile_caveats(profile, BIOCLIM)
+
+
+def test_seasons_with_the_same_caveat_share_one_line():
+    from groundshift.core.envelope.gaez_profile import ProfileSeason
+
+    block = {
+        "method": "gaez_profile",
+        "cycles": [{"days": 105, "heat_units": [1400, 1500, 2050, 2300]}],
+        "constraints": [{"days_in": ["L1a", "L1b"], "at_most": [0, 0, 0]}],
+    }
+    names = ["lowland maize", "highland maize, 120-150 days"]
+    profile = {
+        "climate_envelope": {
+            "gaez_seasons": [{**block, "name": n} for n in names],
+            "thresholds": {},
+        },
+        "threshold_sources": {"gaez_seasons": "GAEZ v4"},
+    }
+    caveat = ProfileSeason.from_profile({**block, "name": names[0]}).calculator().caveat
+    caveats = profile_caveats(profile, BIOCLIM)
+    assert f"lowland maize / highland maize, 120-150 days: {caveat}" in caveats
+    assert not any(c.startswith("lowland maize: ") for c in caveats)

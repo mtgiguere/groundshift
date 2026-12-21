@@ -219,7 +219,7 @@ def test_the_better_season_is_still_held_to_the_thresholds():
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(0.5)
 
 
-# --- subtropical_season: GAEZ v4's sub-tropical wheat, kept out of the tropical lowland
+# --- gaez_seasons: GAEZ v4's sub-tropical wheat, kept out of the tropical lowland
 
 _SUBTROPICAL = {
     "method": "gaez_profile",
@@ -237,7 +237,7 @@ _SANLIURFA = [5.4, 7, 11, 16, 22, 28, 32, 31, 26, 19, 12, 7]
 
 
 def _subtropical_profile(season=_SUBTROPICAL, **seasons):
-    return {"climate_envelope": {"subtropical_season": season, **seasons, "thresholds": {}}}
+    return {"climate_envelope": {"gaez_seasons": [season], **seasons, "thresholds": {}}}
 
 
 def test_a_subtropical_season_scores_a_mild_winter_that_the_others_miss():
@@ -275,6 +275,20 @@ def test_the_subtropical_season_is_not_scored_in_the_tropical_lowland(tavg, alti
     masked = compute_envelope(_subtropical_profile(), source, REGION, TIME_RANGE)
     assert float(unmasked.mean()) > 0.5
     assert float(masked.mean()) == (0.0 if lowland else float(unmasked.mean()))
+
+
+def test_a_cell_without_altitude_cannot_be_placed_and_is_not_scored():
+    class _Coast(_SeasonalSource):
+        def fetch(self, variable, region, time_range):
+            values = np.full((4, 4), 400.0)
+            values[0, 0] = np.nan  # a coastal cell the elevation data leaves out
+            return xr.DataArray(values, dims=("y", "x"))
+
+    result = compute_envelope(
+        _subtropical_profile(), _Coast({}, _SANLIURFA, 0.0), REGION, TIME_RANGE
+    ).values
+    assert np.isnan(result[0, 0])
+    assert np.all(result.ravel()[1:] > 0.99)
 
 
 def test_without_altitude_the_climate_cannot_be_told_and_the_run_stops():
@@ -323,7 +337,7 @@ def test_each_season_carries_the_water_type_it_names():
     profile = _watered(
         growing_season={**_SEASON, "water": "spring wheat"},
         winter_season={**_WINTER, "water": "winter wheat"},
-        subtropical_season={**_SUBTROPICAL, "water": "spring wheat"},
+        gaez_seasons=[{**_SUBTROPICAL, "water": "spring wheat"}],
     )
     named = [(label, season.water.name) for label, season in profile_seasons(profile)]
     assert named == [
@@ -348,7 +362,7 @@ def test_a_watered_winter_season_needs_the_rain(prec, low, high):
 
 
 def test_a_watered_subtropical_season_is_still_kept_out_of_the_tropical_lowland():
-    profile = _watered(subtropical_season={**_SUBTROPICAL, "water": "spring wheat"})
+    profile = _watered(gaez_seasons=[{**_SUBTROPICAL, "water": "spring wheat"}])
     source = _SeasonalSource({"altitude_m": 0.0}, _SEASONAL_LOWLAND, 300.0)
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == 0.0
 
@@ -377,3 +391,114 @@ def test_a_balance_with_only_the_upper_rainfall_limits_is_scored():
     scored = for_water_regime(profile, "rainfed")
     wet = _MonthlySource({"annual_precipitation_mm": 3000.0}, tavg=18.0, prec=250.0)
     assert float(compute_envelope(scored, wet, REGION, TIME_RANGE).mean()) == 0.0
+
+
+def test_every_gaez_season_is_scored_and_the_best_counts():
+    # Two GAEZ crop types: one too cold for the place, one that suits it.
+    source = _SeasonalSource({"altitude_m": 400.0}, _SANLIURFA, 0.0)
+    cold = {**_SUBTROPICAL, "name": "too cold", "cycles": [
+        {"days": 105, "heat_units": [9000, 9100, 9200, 9300]}
+    ]}  # fmt: skip
+    alone = compute_envelope(_subtropical_profile(cold), source, REGION, TIME_RANGE)
+    assert float(alone.mean()) == 0.0
+    profile = {"climate_envelope": {"gaez_seasons": [cold, _SUBTROPICAL], "thresholds": {}}}
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) > 0.99
+
+
+# --- agro_climatic_constraints: each season judged on GAEZ v4's fc3 for its crop type
+
+_AGC = {"method": "gaez", "input_level": "intermediate"}
+_CROPS = {
+    "growing_season": "Spring wheat",
+    "winter_season": "Winter wheat",
+    "gaez_seasons": "Wheat (subtropical cultivars)",
+}
+
+
+def _constrained(tmp_path, monkeypatch, loss=0.0, frost=None, **seasons):
+    from groundshift.core.envelope import agro_climatic
+    from tests.unit.gaez_tables import cycle_names, write_tables
+
+    profile = _watered(**seasons)
+    profile["climate_envelope"]["agro_climatic_constraints"] = dict(_AGC)
+    pairs = set()
+    for key, value in seasons.items():
+        for block in value if isinstance(value, list) else [value]:
+            block["agro_climatic"] = _CROPS[key]
+            pairs |= {(_CROPS[key], c) for c in cycle_names(block)}
+    monkeypatch.setattr(agro_climatic, "DATA_DIR", write_tables(tmp_path, pairs, loss, frost))
+    return profile
+
+
+def test_each_season_carries_the_gaez_crop_type_it_names(tmp_path, monkeypatch):
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+    from groundshift.core.envelope.crop_water import SoilWater
+
+    profile = _constrained(
+        tmp_path,
+        monkeypatch,
+        growing_season={**_SEASON, "water": "spring wheat"},
+        winter_season={**_WINTER, "water": "winter wheat"},
+        gaez_seasons=[{**_SUBTROPICAL, "water": "spring wheat"}],
+    )
+    seasons = [season.wetness for _, season in profile_seasons(profile)]
+    assert [w.crop for w in seasons] == list(_CROPS.values())
+    assert {(w.regime, w.input_level, w.soil) for w in seasons} == {
+        ("rainfed", "intermediate", SoilWater(100.0, 0.55))
+    }
+
+
+def test_an_irrigated_profile_reads_the_irrigated_tables(tmp_path, monkeypatch):
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+
+    profile = _constrained(tmp_path, monkeypatch, winter_season=dict(_WINTER))
+    profile["climate_envelope"]["agro_climatic_constraints"]["regime"] = "irrigated"
+    assert profile_seasons(profile)[0][1].wetness.regime == "irrigated"
+
+
+def test_a_cycle_the_tables_lack_is_refused_before_scoring(tmp_path, monkeypatch):
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+
+    profile = _constrained(tmp_path, monkeypatch, winter_season=dict(_WINTER))
+    profile["climate_envelope"]["winter_season"]["agro_climatic"] = "Durum wheat"
+    with pytest.raises(ValueError, match="Durum wheat"):
+        profile_seasons(profile)
+
+
+def test_without_the_downloaded_tables_the_run_says_how_to_get_them(tmp_path, monkeypatch):
+    from groundshift.core.envelope import agro_climatic
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+
+    profile = _constrained(tmp_path, monkeypatch, winter_season=dict(_WINTER))
+    monkeypatch.setattr(agro_climatic, "DATA_DIR", tmp_path / "nowhere")
+    with pytest.raises(ValueError, match="download_gaez_tables"):
+        profile_seasons(profile)
+
+
+@pytest.mark.parametrize(("loss", "expected"), [(0.0, 1.0), (50.0, 0.125)])
+def test_a_season_is_scored_with_its_losses(tmp_path, monkeypatch, loss, expected):
+    # Wet 300 mm a month: water never short. b, c and d each lose `loss` percent,
+    # (1 - 0.5) ** 3 = 0.125 at 50%; no frost ("n.a.").
+    profile = _constrained(
+        tmp_path, monkeypatch, loss, winter_season={**_WINTER, "water": "winter wheat"}
+    )
+    alone = compute_envelope(
+        _watered(winter_season={**_WINTER, "water": "winter wheat"}),
+        _SeasonalSource({}, _KANSAS, 300.0),
+        REGION,
+        TIME_RANGE,
+    )
+    result = compute_envelope(profile, _SeasonalSource({}, _KANSAS, 300.0), REGION, TIME_RANGE)
+    assert float(result.mean()) == pytest.approx(expected * float(alone.mean()))
+
+
+def test_too_much_rain_judged_twice_is_refused(tmp_path, monkeypatch):
+    # fc3 judges a long wet season; a rainfall total's upper side judges it again.
+    profile = _constrained(
+        tmp_path, monkeypatch, growing_season={**_SEASON, "water": "spring wheat"}
+    )
+    season = profile["climate_envelope"]["growing_season"]
+    season["season_rain_mm"] = {**_RAIN, "viable_min": -np.inf, "optimal_min": -np.inf}
+    source = _MonthlySource({}, tavg=18.0, prec=150.0)
+    with pytest.raises(ValueError, match="too much rain twice"):
+        compute_envelope(profile, source, REGION, TIME_RANGE)

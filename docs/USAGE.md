@@ -205,6 +205,9 @@ python scripts/ingest/download_worldclim_future.py
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
 
+# GAEZ v4 agro-climatic constraint tables (FAO & IIASA 2021, Appendix 5-1) — required for maize; CC BY-NC 4.0: non-commercial use only
+python scripts/ingest/download_gaez_tables.py
+
 # Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
 python scripts/ingest/download_monfreda.py
 
@@ -298,12 +301,12 @@ Groundshift — Describe phase
   calibration anchors:
     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
     [origin_center] Iowa — US Corn Belt: n/a (outside region)  (expected >= 0.70)
-    [production_reference] Ethiopia — Jimma / Wolega Highlands: 0.888  (expected >= 0.60)
+    [production_reference] Ethiopia — Jimma / Wolega Highlands: 0.966  (expected >= 0.60)
       weighted by 173.2 thousand ha of maize (census mostly state or province)
     [stress_reference] Brazil — Nordeste Semi-Arid: n/a (outside region)  (stress reference — no floor)
 ```
 
-Jimma's whole box scores 0.54 and would alert. Weighted by where maize is actually harvested, it scores 0.89. Without the crop map (`python scripts/ingest/download_monfreda.py`), the `cells:` line says anchors were judged on the whole box.
+Weighted by where maize is actually harvested, Jimma scores 0.97; its whole box scores 0.94. The weighting matters most where a box takes in land the crop is not grown on: before maize's December 2026 revision, the whole box scored 0.54 and would have alerted, while the cells that grow maize scored 0.89. Without the crop map (`python scripts/ingest/download_monfreda.py`), the `cells:` line says anchors were judged on the whole box.
 
 - `n/a (outside region)` — the anchor is not within the requested analysis region. Run a broader region to score it.
 - `*** ALERT ***` — score is below the role-based expected minimum. Record it. Investigate whether it reflects real climate change, data gap, or a modeling issue before raising an alarm to stakeholders.
@@ -502,11 +505,11 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
   score:   min=0.000  mean=0.546  max=1.000
 ```
 
-An irrigated run still scores heat and frost, which irrigation does not fix. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
+An irrigated run still scores heat and frost, which irrigation does not fix. For a crop with agro-climatic constraints (maize), it also still judges a long wet season, whose pests, diseases and wet fields irrigation does not remove: `water:   irrigated (rainfall not scored; water supply not assessed); a long wet season judged by GAEZ v4's agro-climatic constraints for irrigated land at low inputs`. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
 
 ### How a rain-fed run judges rain
 
-Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Crops whose profile has a `water_balance` (wheat, so far) are therefore judged by GAEZ v4's crop water balance: day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. The upper side of the annual rainfall limits still judges too much rain, which brings disease and waterlogging:
+Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Crops whose profile has a `water_balance` (wheat and maize, so far) are therefore judged by GAEZ v4's crop water balance: day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. For wheat, the upper side of the annual rainfall limits still judges too much rain, which brings disease and waterlogging:
 
 ```bash
 python -m groundshift run --crop wheat --region ethiopia --phase describe
@@ -532,6 +535,25 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe
 ```
 
 The balance keeps the soil at a reference 100 mm, as GAEZ's reference balance does; a profile can set another value. What it measures, where it departs from GAEZ, and how its results compare with GAEZ v5 are in [ARCHITECTURE.md](ARCHITECTURE.md). The QGIS plugin offers the same choice ("Rainfall judged by").
+
+Maize judges too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a maize run without them stops and says so.
+
+```bash
+python -m groundshift run --crop maize --region ethiopia --phase describe
+```
+
+```
+  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual for the profile's rainfall limits)
+  ...
+  agro-climatic constraints: GAEZ v4 agro-climatic constraints (FAO & IIASA 2021, Ch. 5; Appendix 5-1), low inputs, rain-fed: yield lost to pests, diseases and weeds, to damaged yield formation and to wet fields and produce as the moist growing period lengthens (...), and to early and late frost (days above 10 °C), for each crop type and cycle; factor fc3, 1 = no loss
+  caveats:
+    ...
+    - agro-climatic constraints: GAEZ's loss ratings are expert judgements, not measured here; ...
+  cells:   6015 scored, 4498 viable (score > 0)
+  score:   min=0.000  mean=0.388  max=1.000
+```
+
+The losses depend on how the crop is farmed. GAEZ rates three input levels: low (traditional varieties, no fertilizer or pesticides, hand labour), intermediate and high (improved varieties, fertilizer, pest control, machinery). Runs use low by default, as most smallholders farm and as the GAEZ v5 layer `--gaez` compares with; `--inputs intermediate` or `--inputs high` picks another, and the `water:` line names it. In Ethiopia, high inputs raise maize's mean from 0.388 to 0.429. The input level changes only these losses, so it is refused for crops without them and with `--rainfall annual`. The QGIS plugin has the same choice ("Input level").
 
 ### Caveats
 

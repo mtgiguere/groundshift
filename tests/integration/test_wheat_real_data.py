@@ -136,7 +136,8 @@ def subtropical_test():
     from groundshift.core.envelope.climate_envelope import profile_season_score
 
     source, time_range = baseline_source()
-    block = load_profile_from_yaml(_PROFILE)["climate_envelope"]["subtropical_season"]
+    seasons = load_profile_from_yaml(_PROFILE)["climate_envelope"]["gaez_seasons"]
+    (block,) = [s for s in seasons if s["name"] == "sub-tropical wheat"]
 
     def _score(bbox):
         region = BoundingBox(min_lon=bbox[0], min_lat=bbox[1], max_lon=bbox[2], max_lat=bbox[3])

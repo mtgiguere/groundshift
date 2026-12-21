@@ -47,6 +47,7 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.agro_climatic import AgroClimatic, measure
 from groundshift.core.envelope.crop_water import CropWater
 from groundshift.core.envelope.daily import daily_weather
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
@@ -73,11 +74,23 @@ CLASSES = tuple(f"L{k}{t}" for k in _CLASS_BOUNDS for t in "ab")
 # 100 m, the tropics have every month above 18 °C; their lowland has an actual
 # annual mean above 20 °C, their highland not ("warm in tropical zones refers to
 # annual mean temperatures above 20⁰C", Ch. 3, Thermal zones). 20 °C exactly is
-# taken as highland (ours: the table says above and below).
+# taken as highland (ours: the table says above and below). The subtropics
+# have every month above 5 °C and 8-12 above 10 °C; the temperate zone 4 or
+# more months above 10 °C, the boreal 1-3, the arctic none. The table asks the
+# temperate and boreal zones for a month below 5 °C too, which leaves a cool,
+# mild year (every month above 5 °C, 4-7 above 10 °C) in no climate; it is
+# classed by its months above 10 °C, as PyAEZ does (FAO & GIC-AIT,
+# pyaez/ClimateRegime.py, getThermalClimate). PyAEZ also asks the tropics for
+# less than 15 °C between the warmest and coldest month, which GAEZ's table
+# does not; it is not asked here.
 _TROPICS_ABOVE_C = 18.0
 _LAPSE_C_PER_M = 0.0055
 _TROPICAL_LOWLAND_ABOVE_C = 20.0
-THERMAL_CLIMATES = ("tropical lowland", "tropical highland")
+_SUBTROPICS_ABOVE_C = 5.0
+_GROWING_MONTH_C = 10.0
+THERMAL_CLIMATES = (
+    "tropical lowland", "tropical highland", "subtropics", "temperate", "boreal", "arctic",
+)  # fmt: skip
 # A day-to-day change smaller than this is flat (float rounding, not weather).
 _FLAT_C = 1e-9
 # Cells scored at once, to bound memory (two years of daily counts per class).
@@ -87,6 +100,32 @@ COLDEST_MONTH = Calculator(
     lambda climate: climate.tavg.min("month"), "coldest month's mean temperature", ""
 )
 ANNUAL_MEAN = Calculator(lambda climate: climate.tavg.mean("month"), "annual mean temperature", "")
+
+
+def _kth_warmest(k: int) -> Calculator:
+    def compute(climate: MonthlyClimate) -> xr.DataArray:
+        return climate.tavg.reduce(
+            lambda a, axis: np.sort(a, axis=axis).take(-k, axis=axis), dim="month"
+        )
+
+    return Calculator(compute, f"mean temperature of the month ranked {k} by warmth", "")
+
+
+WARMEST_MONTH = _kth_warmest(1)
+FOURTH_WARMEST = _kth_warmest(4)
+EIGHTH_WARMEST = _kth_warmest(8)
+
+
+@dataclass(frozen=True)
+class MonthStats:
+    """The monthly means Table 3-1 reads, per cell, °C: 'eight or more months above
+    10 °C' is the eighth-warmest month above 10 °C."""
+
+    coldest: np.ndarray
+    eighth_warmest: np.ndarray
+    fourth_warmest: np.ndarray
+    warmest: np.ndarray
+    annual_mean: np.ndarray
 
 
 def class_days(ta: np.ndarray, warming: np.ndarray) -> dict[str, np.ndarray]:
@@ -116,17 +155,38 @@ def type_b(
     return factor
 
 
-def in_thermal_climate(
-    name: str, coldest_month_c: np.ndarray, annual_mean_c: np.ndarray, altitude_m: np.ndarray
-) -> np.ndarray:
+def in_thermal_climate(name: str, months: MonthStats, altitude_m: np.ndarray) -> np.ndarray:
     """Whether each cell is in one of GAEZ's thermal climates (Table 3-1)."""
     if name not in THERMAL_CLIMATES:
         raise ValueError(
             f"Thermal climate '{name}' is unknown; known: {', '.join(THERMAL_CLIMATES)}."
         )
-    tropics = coldest_month_c + _LAPSE_C_PER_M * altitude_m > _TROPICS_ABOVE_C
-    lowland = annual_mean_c > _TROPICAL_LOWLAND_ABOVE_C
-    return tropics & (lowland if name == "tropical lowland" else ~lowland)
+    lapse = _LAPSE_C_PER_M * altitude_m
+    # Unknown altitude or temperature is in no climate (not arctic by elimination).
+    known = np.isfinite(lapse) & np.all(
+        [np.isfinite(v) for v in (months.coldest, months.eighth_warmest, months.fourth_warmest,
+                                  months.warmest, months.annual_mean)], axis=0,
+    )  # fmt: skip
+    tropics = months.coldest + lapse > _TROPICS_ABOVE_C
+    lowland = months.annual_mean > _TROPICAL_LOWLAND_ABOVE_C
+    subtropics = (
+        ~tropics
+        & (months.coldest + lapse > _SUBTROPICS_ABOVE_C)
+        & (months.eighth_warmest + lapse > _GROWING_MONTH_C)
+    )
+    temperate = ~tropics & ~subtropics & (months.fourth_warmest + lapse > _GROWING_MONTH_C)
+    boreal = ~tropics & ~subtropics & ~temperate & (months.warmest + lapse > _GROWING_MONTH_C)
+    return (
+        known
+        & {
+            "tropical lowland": tropics & lowland,
+            "tropical highland": tropics & ~lowland,
+            "subtropics": subtropics,
+            "temperate": temperate,
+            "boreal": boreal,
+            "arctic": ~tropics & ~subtropics & ~temperate & ~boreal,
+        }[name]
+    )
 
 
 @dataclass(frozen=True)
@@ -145,9 +205,12 @@ class ProfileSeason:
     lgpt5_min_days: int | None
     not_in: tuple[str, ...]
     water: CropWater | None = None
+    wetness: AgroClimatic | None = None
 
     @classmethod
-    def from_profile(cls, block: dict, water: CropWater | None = None) -> ProfileSeason:
+    def from_profile(
+        cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
+    ) -> ProfileSeason:
         if block.get("method") != "gaez_profile":
             raise ValueError(
                 f"GAEZ profile season: method '{block.get('method')}' is unknown; "
@@ -179,7 +242,13 @@ class ProfileSeason:
             lgpt5_min_days=block.get("lgpt5_min_days"),
             not_in=tuple(block.get("not_in") or ()),
             water=water,
+            wetness=wetness,
         )
+
+    @property
+    def cycle_names(self) -> tuple[str, ...]:
+        """The cycles as GAEZ's tables name them, in days."""
+        return tuple(str(days) for days, _ in self.cycles)
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
         tavg = climate.tavg.transpose(..., "month")
@@ -194,23 +263,31 @@ class ProfileSeason:
             eligible &= (ta > 5.0).sum(axis=1) >= self.lgpt5_min_days
         cells = np.flatnonzero(eligible)
         result = np.zeros(len(ta))
-        weather = reference = None
-        if self.water is not None:
+        weather = reference = wet = None
+        if self.water is not None or self.wetness is not None:
             everyday, no_rain = daily_weather(climate)
             # A cell without rainfall cannot be judged on water.
             missing |= no_rain
             eligible &= ~no_rain
             cells = np.flatnonzero(eligible)
             weather = everyday.rows(cells)
-            reference = self.water.soil.reference(weather)
+            reference = (self.water or self.wetness).soil.reference(weather)
+            if self.wetness is not None:
+                wet = measure(weather, reference)
         for lo in range(0, len(cells), _CHUNK_CELLS):
             part = np.arange(lo, min(lo + _CHUNK_CELLS, len(cells)))
-            water = None if weather is None else (weather.rows(part), reference.rows(part))
-            result[cells[part]] = self._score_curves(ta[cells[part]], water)
+            context = None
+            if weather is not None:
+                context = (
+                    weather.rows(part),
+                    reference.rows(part),
+                    None if wet is None else wet.rows(part),
+                )
+            result[cells[part]] = self._score_curves(ta[cells[part]], context)
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
         return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
-    def _score_curves(self, ta: np.ndarray, water=None) -> np.ndarray:
+    def _score_curves(self, ta: np.ndarray, context=None) -> np.ndarray:
         n = len(ta)
         # Rising or falling: the slope of the curve through each day (cyclic);
         # rounding noise on a flat stretch is not a rise.
@@ -251,8 +328,10 @@ class ProfileSeason:
                         constraint.at_most,
                     ),
                 )
-            if water is not None:
-                factor = self._with_water(factor, allowed, water, cycle)
+            if context is not None and self.water is not None:
+                factor = self._with_water(factor, allowed, context[:2], cycle)
+            if context is not None and self.wetness is not None:
+                factor = factor * self.wetness.factor(context[2], str(cycle))[:, None]
             best = np.maximum(best, np.where(allowed, factor, 0.0).max(axis=1))
         return best
 
@@ -298,6 +377,10 @@ class ProfileSeason:
             definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
             caveat += (
                 "the water factor is computed for every fifth sowing day and interpolated between"
+            )
+        if self.wetness is not None:
+            definition += (
+                f"; wetness and frost: GAEZ v4 agro-climatic constraints, {self.wetness.crop}"
             )
         return Calculator(self.score, definition, caveat)
 

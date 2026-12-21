@@ -18,11 +18,19 @@ _CROP_REGIONS = [
     ("coffee", "huila"),
 ]
 
-_CANNOT_GROW = [
-    (crop, place)
-    for crop in ("wheat", "wine_grape", "maize")
-    for place in ("amazon", "sahara", "congo", "siberia")
-] + [(crop, place) for crop in ("coffee", "tea") for place in ("sahara", "siberia")]
+# Maize grows in the humid lowlands: GAEZ v5 rates the Congo box 0.61 (climate only,
+# low inputs, rain-fed) and Monfreda et al. (2008) map maize in both boxes (Congo 2.9
+# kha, Amazon 1.8 kha). GAEZ v5 rates the western Amazon 0, by a rule its documented
+# tables do not give (ARCHITECTURE.md, "agro-climatic constraints").
+_CANNOT_GROW = (
+    [
+        (crop, place)
+        for crop in ("wheat", "wine_grape")
+        for place in ("amazon", "sahara", "congo", "siberia")
+    ]
+    + [("maize", place) for place in ("sahara", "siberia")]
+    + [(crop, place) for crop in ("coffee", "tea") for place in ("sahara", "siberia")]
+)
 
 
 @pytest.mark.parametrize(("crop", "place"), _CROP_REGIONS)
