@@ -37,6 +37,7 @@ _CHOICE_FIELDS = (
     "phases",
     "water",
     "rainfall",
+    "inputs",
     "default_baseline",
     "default_gcms",
 )
@@ -74,6 +75,7 @@ class Choices:
     phases: list
     water: list
     rainfall: list  # how a rain-fed run judges water; none chosen = the crop's own
+    inputs: list  # GAEZ input level for crops with agro-climatic constraints; none = low
     default_baseline: str
     default_gcms: list
 
@@ -93,6 +95,7 @@ def parse_choices(text: str) -> Choices:
         phases=list(data["phases"]),
         water=list(data["water"]),
         rainfall=list(data["rainfall"]),
+        inputs=list(data["inputs"]),
         default_baseline=str(data["default_baseline"]),
         default_gcms=list(data["default_gcms"]),
     )
@@ -108,6 +111,7 @@ def run_arguments(
     gcms: list,
     out: Path,
     rainfall: str = "",
+    inputs: str = "",
 ) -> list[str]:
     """The arguments of one run, after the command that starts Groundshift."""
     args = ["run", "--crop", crop, "--region", region, "--phase", phase, "--water", water]
@@ -115,6 +119,13 @@ def run_arguments(
         if water != "rainfed":
             raise ValueError("The rainfall method applies to rain-fed runs only.")
         args += ["--rainfall", rainfall]
+    if inputs:
+        if rainfall == "annual":
+            raise ValueError(
+                "The input level sets the agro-climatic constraints, which the annual "
+                "rainfall limits replace."
+            )
+        args += ["--inputs", inputs]
     if baseline.strip():
         args += ["--baseline", baseline.strip()]
     if phase in _PROJECTION_PHASES:

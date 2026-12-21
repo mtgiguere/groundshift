@@ -5,18 +5,106 @@ gaez_crop_code: MZE  # FAO GAEZ v5 reference layer
 gaez_climate_code: MAIZ  # GAEZ v5 climate-only layer: the best of lowland, highland and temperate maize
 monfreda_crop: maize  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
-# Growing-season envelope (December 2026). Maize is grown in one warm season,
-# so annual mean temperature misjudged it: Iowa (8.6 °C annual mean, ~24 °C
-# summers) scored 0.00. Altitude is no longer scored: it was an uncited
-# stand-in for temperature, which is now scored directly.
+# Revised December 2026: maize the FAO way. GAEZ v4 grows maize as three crop
+# types, each kept to its thermal climates, and takes the best (GAEZ v5's MAIZ,
+# "best of lmze, hmze and tmze"): tropical lowland, tropical highland, and
+# temperate and subtropical cultivars, each scored on its temperature profile and
+# heat units (core/envelope/gaez_profile.py). Highland maize is split in two
+# because GAEZ allows its 120- and 150-day cycles in the tropical lowland too, its
+# longer ones only in the highland. Each type's water is judged by GAEZ v4's crop
+# water balance (core/envelope/crop_water.py) and too much rain by its
+# agro-climatic constraints (core/envelope/agro_climatic.py), in place of FAO
+# Ecocrop's warmest-quarter temperature and annual rainfall; the rainfall limits
+# stay available (--rainfall annual). Before: Ecocrop's 1800 mm rainfall ceiling
+# scored humid Central America 0.16 against GAEZ v5's 0.61 (climate-only).
 climate_envelope:
-  thresholds:
-    warmest_quarter_temp_c:
-      viable_min: 10.0
-      optimal_min: 18.0
-      optimal_max: 33.0
-      viable_max: 47.0
+  water_balance:
+    method: gaez
+    soil_water_mm: 100.0  # GAEZ's reference soil; real soils hold more or less
+    depletion_fraction: 0.55
+    crop_types:  # stages D1, D2a, D2b, D3a, D3b, D4 in % of the cycle; Kc1, Kc3, Kc5; Ky
+      tropical maize:
+        stages_pct: [15, 30, 0, 13, 27, 15]
+        kc: [0.30, 1.20, 0.35]
+        ky: [0.40, 0.40, 0.40, 1.50, 0.50, 0.20]
+        ky_total: 1.25
+      other maize:
+        stages_pct: [20, 30, 0, 12, 23, 15]
+        kc: [0.30, 1.20, 0.35]
+        ky: [0.40, 0.40, 0.40, 1.50, 0.50, 0.20]
+        ky_total: 1.25
 
+  gaez_seasons:
+    - method: gaez_profile
+      name: tropical lowland maize
+      not_in: [tropical highland, temperate, boreal, arctic]
+      cycles:
+        - {days: 90, heat_units: [2100, 2300, 3150, 3600]}
+        - {days: 105, heat_units: [2250, 2450, 3675, 4200]}
+        - {days: 120, heat_units: [2400, 2600, 4200, 4800]}
+        - {days: 135, heat_units: [2550, 2750, 4725, 5400]}
+      constraints:  # days in each class, as fractions of the cycle: optimum, sub-optimum, not suitable
+        - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+        - {days_in: [L5a, L5b], at_most: [0, 0, 0]}
+        - {days_in: [L4a, L4b], at_most: [0, 0.167, 0.167]}
+      water: tropical maize
+      agro_climatic: Maize (tropical lowland cultivars)
+
+    - method: gaez_profile
+      name: tropical highland maize, 120-150 days
+      not_in: [subtropics, temperate, boreal, arctic]
+      cycles:
+        - {days: 120, heat_units: [2000, 2100, 3600, 4200]}
+        - {days: 150, heat_units: [2250, 2400, 3750, 4350]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+        - {days_in: [L5a, L5b], at_most: [0.5, 0.5, 0.5]}
+        - {days_in: [L3a, L3b], at_most: [0.333, 0.333, 0.333]}
+        - {days_in: [L2a, L2b], at_most: [0, 0, 0]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+      water: tropical maize
+      agro_climatic: Maize (tropical highland cultivars)
+
+    - method: gaez_profile
+      name: tropical highland maize, 180-300 days
+      not_in: [tropical lowland, subtropics, temperate, boreal, arctic]
+      cycles:
+        - {days: 180, heat_units: [2500, 2700, 3900, 4500]}
+        - {days: 210, heat_units: [2750, 3000, 4050, 4650]}
+        - {days: 240, heat_units: [3000, 3300, 4200, 4800]}
+        - {days: 270, heat_units: [3250, 3600, 4350, 4950]}
+        - {days: 300, heat_units: [3500, 3900, 4500, 5100]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+        - {days_in: [L5a, L5b], at_most: [0.5, 0.5, 0.5]}
+        - {days_in: [L3a, L3b], at_most: [0.333, 0.333, 0.333]}
+        - {days_in: [L2a, L2b], at_most: [0, 0, 0]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+      water: tropical maize
+      agro_climatic: Maize (tropical highland cultivars)
+
+    - method: gaez_profile
+      name: temperate and subtropical maize
+      not_in: [tropical lowland, tropical highland, boreal, arctic]
+      cycles:
+        - {days: 90, heat_units: [1750, 1800, 2700, 3150]}
+        - {days: 105, heat_units: [1875, 1950, 3150, 3675]}
+        - {days: 120, heat_units: [2000, 2100, 3600, 4200]}
+        - {days: 135, heat_units: [2125, 2250, 4050, 4725]}
+        - {days: 150, heat_units: [2250, 2400, 4500, 5250]}
+        - {days: 165, heat_units: [2375, 2550, 4950, 5775]}
+        - {days: 180, heat_units: [2500, 2700, 5400, 6300]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+        - {days_in: [L5a, L5b], at_most: [0.2, 0.25, 0.25]}
+      water: other maize
+      agro_climatic: Maize (temperate and subtropical cultivars)
+
+  agro_climatic_constraints:
+    method: gaez
+    input_level: low  # --inputs intermediate|high
+
+  thresholds:
     annual_precipitation_mm:
       viable_min: 400.0
       optimal_min: 600.0
@@ -24,15 +112,54 @@ climate_envelope:
       viable_max: 1800.0
 
 threshold_sources:
-  warmest_quarter_temp_c: >-
-    FAO Ecocrop, Zea mays L. s. mays: TMIN 10, TOPMN 18, TOPMX 33, TMAX 47 °C
-    (growing-season mean temperature), via Recocrop 0.4-2 (Hijmans, CRAN 2025).
-    Applied to WorldClim bio 10 (mean temperature of the warmest quarter):
-    Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a
-    3-month season, i.e. one quarter.
+  water_balance: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en (IIASA copy,
+    read directly). The balance itself, its reference soil and the water before
+    sowing as for wheat (crop_profiles/wheat.yaml, water_balance). Stage lengths, Kc
+    and Ky: Table A4-2.1, "Maize, tropical (grain)" for the tropical lowland and
+    highland types and "Maize, other (grain)" for the temperate and subtropical type
+    (ours: the table names no thermal climate; "tropical" is read as GAEZ's two
+    tropical maize types). Depletion fraction p 0.55, adjusted "p = pTable 22 + 0.04
+    (5 - ETc)", 0.1 to 0.8 (Allen et al. 1998, FAO-56, Table 22, maize grain): GAEZ
+    gives maize "soil water depletion factor group" 6 (Table A4-6.1), as wheat, but
+    publishes no table of the groups.
+  gaez_seasons: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, with its
+    tables in GAEZv4_Appendices.xlsx (FAO's GAEZ v4 data repository,
+    data/documentation/; read directly). Cycles, heat units and thermal climates,
+    Table A4-6.1: "Maize (tropical lowland cultivars)" 90-135 days, in the tropical
+    lowland and the subtropics; "Maize (tropical highland cultivars)" 120-300 days,
+    in the tropical highland, and its 120- and 150-day cycles in the tropical lowland
+    too; "Maize (temperate and subtropical cultivars)" 90-180 days, in the
+    subtropics and the temperate zone. None in the boreal or arctic zones.
+    Temperature profiles, Table A4-3.3: "Maize, tropical lowland" L6 and L5 days 0,
+    L4 days at most 0/0.167/0.167 of the cycle; "Maize, tropical highland" L6 0, L5 at
+    most 0.5, L3 at most 0.333, no L2 or L1 day; "Maize, sub-trop/temperate" L6 0, L5
+    at most 0.2/0.25/0.25. No trend or LGPT05 rule is given for maize. Classes from
+    Table A4-3.1, constraint factors by Type B (Figure A4-3.1), heat units above 0 °C
+    (Ch. 4) and thermal climates from Table 3-1 (Ch. 3), as for wheat. The cycle
+    lies within the temperature growing period, "Growth cycle lengths of crop/LUTs
+    are matched with LGPt5" (Ch. 4), and its first day reaches the type's "minimum
+    temperature requirements for emergence" (Ch. 4; Table A4-6.1: 15 °C lowland, 10 °C
+    the others; PyAEZ, CropSimulation.py, applies it to the first day): both follow
+    from the profiles, which allow no day below 10 °C (lowland: 15 °C). Ours: the
+    highland type is two seasons, by the climates its cycles are allowed in; a class
+    holds its upper bound. Not modelled: GAEZ's silage maize.
+  agro_climatic_constraints: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, Ch. 5,
+    with the loss tables of Appendix 5-1 (GAEZv4_Appendices.xlsx, Tables A5-1.1 to
+    A5-1.5; CC BY-NC 4.0, downloaded by scripts/ingest/download_gaez_tables.py, not
+    shipped): yield lost to pests, diseases and weeds, to yield formation and to wet
+    fields as the moist growing period lengthens, and to frost, for each maize type
+    and cycle (the rows named as each season's agro_climatic; GAEZ's worked example,
+    Table 5-3, is lowland maize, 105 days). Low inputs, as GAEZ v5's layer that
+    --gaez compares with and as most smallholders farm; --inputs picks another level.
+    Method as core/envelope/agro_climatic.py describes it.
   annual_precipitation_mm: >-
     FAO Ecocrop, Zea mays L. s. mays: RMIN 400, ROPMN 600, ROPMX 1200,
-    RMAX 1800 mm (annual rainfall), via Recocrop 0.4-2 (Hijmans, CRAN 2025).
+    RMAX 1800 mm (annual rainfall), via Recocrop 0.4-2 (Hijmans, CRAN 2025). Scored
+    only with --rainfall annual: by default the crop water balance judges too little
+    water and the agro-climatic constraints too much.
 
 
 calibration_anchors:

@@ -259,43 +259,63 @@ def test_an_impossible_winter_season_is_refused(tmp_path, good, bad, match):
         load_profile_from_yaml(_winter_file(tmp_path, text=_WINTER_YAML.replace(good, bad)))
 
 
-# --- subtropical_season (a GAEZ v4 crop type on its temperature profile)
+# --- gaez_seasons (GAEZ v4 crop types on their temperature profiles)
 
 _SUBTROPICAL_YAML = """
 crop_id: test
 climate_envelope:
-  subtropical_season:
-    method: gaez_profile
-    name: sub-tropical wheat
-    trend: downward
-    lgpt5_min_days: 365
-    not_in: [tropical lowland]
-    cycles:
-      - {days: 105, heat_units: [1400, 1500, 2050, 2300]}
-    constraints:
-      - {days_in: [L6a, L6b], at_most: [0.333, 0.5, 0.5]}
-      - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0.167, 0.167]}
-      - {days_in: [L1a, L1b], at_most: [0, 0, null]}
+  gaez_seasons:
+    - method: gaez_profile
+      name: sub-tropical wheat
+      trend: downward
+      lgpt5_min_days: 365
+      not_in: [tropical lowland]
+      cycles:
+        - {days: 105, heat_units: [1400, 1500, 2050, 2300]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0.333, 0.5, 0.5]}
+        - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0.167, 0.167]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, null]}
   thresholds: {}
 """
+_GAEZ_CITED = "threshold_sources:\n  gaez_seasons: GAEZ v4\n"
 
 
-def _subtropical_file(
-    tmp_path, text=_SUBTROPICAL_YAML, extra="threshold_sources:\n  subtropical_season: GAEZ v4\n"
-):
+def _subtropical_file(tmp_path, text=_SUBTROPICAL_YAML, extra=_GAEZ_CITED):
     path = tmp_path / "test.yaml"
     path.write_text(text + extra, encoding="utf-8")
     return path
 
 
-def test_a_cited_subtropical_season_loads(tmp_path):
+def test_a_cited_gaez_season_loads(tmp_path):
     envelope = load_profile_from_yaml(_subtropical_file(tmp_path))["climate_envelope"]
-    assert envelope["subtropical_season"]["name"] == "sub-tropical wheat"
+    assert envelope["gaez_seasons"][0]["name"] == "sub-tropical wheat"
 
 
-def test_a_subtropical_season_must_say_where_its_numbers_came_from(tmp_path):
-    with pytest.raises(ValueError, match="subtropical_season"):
+def test_gaez_seasons_must_say_where_their_numbers_came_from(tmp_path):
+    with pytest.raises(ValueError, match="gaez_seasons"):
         load_profile_from_yaml(_subtropical_file(tmp_path, extra=""))
+
+
+def test_gaez_seasons_are_a_list(tmp_path):
+    text = _SUBTROPICAL_YAML.replace("    - method: gaez_profile", "      method: gaez_profile")
+    with pytest.raises(ValueError, match="list"):
+        load_profile_from_yaml(_subtropical_file(tmp_path, text=text))
+
+
+def test_two_gaez_seasons_cannot_share_a_name(tmp_path):
+    body = _SUBTROPICAL_YAML.split("  gaez_seasons:\n")[1].split("  thresholds:")[0]
+    text = _SUBTROPICAL_YAML.replace(body, body + body)
+    with pytest.raises(ValueError, match="sub-tropical wheat"):
+        load_profile_from_yaml(_subtropical_file(tmp_path, text=text))
+
+
+def test_the_old_subtropical_season_key_says_where_it_went(tmp_path):
+    text = _SUBTROPICAL_YAML.replace(
+        "  gaez_seasons:\n    - method", "  subtropical_season:\n      method"
+    )
+    with pytest.raises(ValueError, match="gaez_seasons"):
+        load_profile_from_yaml(_subtropical_file(tmp_path, text=text))
 
 
 @pytest.mark.parametrize(
@@ -311,10 +331,10 @@ def test_a_subtropical_season_must_say_where_its_numbers_came_from(tmp_path):
         ("at_least: [0.333, 0.167, 0.167]", "at_least: [0.167, 0.333, 0.333]", "optimum"),
         ("at_most: [0.333, 0.5, 0.5]", "at_most: [0.333, 0.5]", "three"),
         ("at_most: [0.333, 0.5, 0.5]", "at_most: [0.333, 0.5, 0.4]", "not suitable"),
-        ("not_in: [tropical lowland]", "not_in: [boreal]", "boreal"),
+        ("not_in: [tropical lowland]", "not_in: [polar]", "polar"),
     ],
 )
-def test_an_impossible_subtropical_season_is_refused(tmp_path, good, bad, match):
+def test_an_impossible_gaez_season_is_refused(tmp_path, good, bad, match):
     assert good in _SUBTROPICAL_YAML
     text = _SUBTROPICAL_YAML.replace(good, bad, 1)
     with pytest.raises(ValueError, match=match):
@@ -452,3 +472,53 @@ def test_a_water_balance_needs_a_season_to_judge(tmp_path):
         load_profile_from_yaml(
             _water_file(tmp_path, text, "threshold_sources:\n  water_balance: GAEZ v4\n")
         )
+
+
+# --- agro_climatic_constraints (GAEZ v4's fc3, named by each season)
+
+_AGC_BLOCK = "  agro_climatic_constraints:\n    method: gaez\n    input_level: low\n"
+_AGC_YAML = _WATER_YAML.replace(
+    "    water: spring wheat\n", "    water: spring wheat\n    agro_climatic: Spring wheat\n"
+).replace("  thresholds: {}\n", _AGC_BLOCK + "  thresholds: {}\n")
+_AGC_CITED = _WATER_CITED + "  agro_climatic_constraints: GAEZ v4 Appendix 5-1\n"
+
+
+def test_cited_agro_climatic_constraints_load(tmp_path):
+    profile = load_profile_from_yaml(_water_file(tmp_path, _AGC_YAML, _AGC_CITED))
+    envelope = profile["climate_envelope"]
+    assert envelope["agro_climatic_constraints"]["input_level"] == "low"
+    assert envelope["growing_season"]["agro_climatic"] == "Spring wheat"
+
+
+def test_agro_climatic_constraints_must_say_where_they_came_from(tmp_path):
+    with pytest.raises(ValueError, match="agro_climatic_constraints"):
+        load_profile_from_yaml(_water_file(tmp_path, _AGC_YAML, _WATER_CITED))
+
+
+@pytest.mark.parametrize(
+    ("good", "bad", "match"),
+    [
+        ("    method: gaez\n    input_level", "    method: pyaez\n    input_level", "method"),
+        ("input_level: low", "input_level: medium", "input_level"),
+        ("    agro_climatic: Spring wheat\n", "", "growing_season names no GAEZ crop type"),
+    ],
+)
+def test_impossible_agro_climatic_constraints_are_refused(tmp_path, good, bad, match):
+    assert _AGC_YAML.count(good) == 1
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_water_file(tmp_path, _AGC_YAML.replace(good, bad), _AGC_CITED))
+
+
+def test_a_season_cannot_name_a_gaez_crop_type_without_the_constraints(tmp_path):
+    text = _AGC_YAML.replace(_AGC_BLOCK, "")
+    with pytest.raises(ValueError, match="no agro_climatic_constraints"):
+        load_profile_from_yaml(_water_file(tmp_path, text, _WATER_CITED))
+
+
+def test_the_constraints_need_the_water_balance_for_their_growing_period(tmp_path):
+    start = _AGC_YAML.index("  water_balance:")
+    end = _AGC_YAML.index("  growing_season:")
+    text = (_AGC_YAML[:start] + _AGC_YAML[end:]).replace("    water: spring wheat\n", "")
+    cited = "threshold_sources:\n  growing_season: Ecocrop\n  agro_climatic_constraints: GAEZ\n"
+    with pytest.raises(ValueError, match="water_balance"):
+        load_profile_from_yaml(_water_file(tmp_path, text, cited))

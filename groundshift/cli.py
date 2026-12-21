@@ -18,6 +18,7 @@ from groundshift.core.calibration.crop_area import (
     MonfredaSource,
 )
 from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureContext
+from groundshift.core.envelope.agro_climatic import INPUT_LEVELS, with_input_level
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import profile_seasons, scored_variables
@@ -159,6 +160,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     run.add_argument(
+        "--inputs",
+        default=None,
+        choices=list(INPUT_LEVELS),
+        help=(
+            "GAEZ v4 input level for the agro-climatic constraints of crops that have them: "
+            "yield lost to pests, diseases and weeds and to wet fields in a long wet season, "
+            "less with more inputs (default: low, as most smallholders farm and as GAEZ v5's "
+            "layer --gaez compares with)."
+        ),
+    )
+    run.add_argument(
         "--gaez",
         action="store_true",
         help=(
@@ -197,6 +209,7 @@ def _choices() -> dict:
         "phases": list(_RUNNERS),
         "water": list(WATER_REGIMES),
         "rainfall": list(RAINFALL_METHODS),
+        "inputs": list(INPUT_LEVELS),
         "default_baseline": DEFAULT_BASELINE,
         "default_gcms": list(DEFAULT_GCMS),
     }
@@ -460,18 +473,28 @@ _WATER_LINES = {
 
 def _for_water(profile: dict, args: argparse.Namespace) -> dict:
     # Rain-fed and irrigated runs answer different questions, and a rain-fed run
-    # judges water by the crop water balance or by rainfall limits (core/envelope/water.py).
+    # judges water by the crop water balance or by rainfall limits (core/envelope/water.py);
+    # the input level sets the agro-climatic constraints (core/envelope/agro_climatic.py).
     try:
-        return for_water_regime(profile, args.water, args.rainfall)
+        result = for_water_regime(with_input_level(profile, args.inputs), args.water, args.rainfall)
     except ValueError as exc:
         raise SystemExit(str(exc))
+    if args.inputs and not result["climate_envelope"].get("agro_climatic_constraints"):
+        raise SystemExit(
+            "--inputs sets the agro-climatic constraints, which --rainfall annual drops (the "
+            "profile's rainfall limits judge too much rain instead): leave out one or the other."
+        )
+    return result
 
 
 def _candidate(profile: dict, args: argparse.Namespace) -> dict:
     # A crop compared in prescribe judges water the asked way where it can: a crop
-    # without a water balance is judged by its rainfall limits under --rainfall balance.
+    # without a water balance is judged by its rainfall limits under --rainfall balance,
+    # and one without agro-climatic constraints has no input level to set.
     has_balance = bool(profile["climate_envelope"].get("water_balance"))
     rainfall = args.rainfall if args.rainfall != "balance" or has_balance else None
+    if profile["climate_envelope"].get("agro_climatic_constraints"):
+        profile = with_input_level(profile, args.inputs)
     return for_water_regime(profile, args.water, rainfall)
 
 
@@ -479,15 +502,29 @@ def _water_line(args: argparse.Namespace, profile: dict) -> str:
     # The regime, and for a rain-fed run how its rainfall was judged when there was a choice.
     line = _WATER_LINES[args.water]
     envelope = profile["climate_envelope"]
+    constraints = envelope.get("agro_climatic_constraints")
+    wetness = ""
+    if constraints:
+        chosen = f" (--inputs {args.inputs})" if args.inputs else ""
+        land = " for irrigated land" if args.water == "irrigated" else ""
+        wetness = (
+            f"GAEZ v4's agro-climatic constraints{land} at {constraints['input_level']} "
+            f"inputs{chosen}"
+        )
+    if args.water == "irrigated":
+        return f"{line}; a long wet season judged by {wetness}" if wetness else line
     if envelope.get("water_balance"):
         how = (
             "--rainfall balance"
             if args.rainfall
             else "default; --rainfall annual for the profile's rainfall limits"
         )
-        # The balance judges too little rain; rainfall totals keep their upper limits.
+        # The balance judges too little rain; the constraints, or the rainfall totals'
+        # upper limits, too much.
         upper = [n for n in (envelope.get("thresholds") or {}) if n.endswith("_mm")]
         too_much = f", too much of it by the upper limits of {', '.join(upper)}" if upper else ""
+        if wetness:
+            too_much = f", too much of it by {wetness}"
         return f"{line}; rainfall judged by GAEZ v4's crop water balance{too_much} ({how})"
     if args.rainfall == "annual":
         return f"{line}; rainfall judged by the profile's rainfall limits (--rainfall annual)"
@@ -519,12 +556,15 @@ def _season_lines(profile: dict) -> list[str]:
     lines = [f"{label}: {season.calculator().definition}" for label, season in seasons]
     if len(seasons) > 1:
         lines.append(
-            "seasons: each cell scores the best of its seasons, as GAEZ v4 scores wheat "
-            '(the better of spring wheat and "winter, sub-tropical and tropical highland wheat")'
+            "seasons: each cell scores the best of its seasons, as GAEZ v4 scores a crop by "
+            'the best of its types (Table 4-3, e.g. "Maize (best of lmze, hmze and tmze)")'
         )
     water = next((season.water for _, season in seasons if season.water), None)
     if water is not None:
         lines.append(f"water balance: {water.describe()}")
+    wetness = next((season.wetness for _, season in seasons if season.wetness), None)
+    if wetness is not None:
+        lines.append(f"agro-climatic constraints: {wetness.describe()}")
     return lines
 
 

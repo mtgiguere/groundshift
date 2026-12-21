@@ -193,3 +193,65 @@ def test_an_irrigated_run_keeps_a_winter_season_with_nothing_else_left():
     }
     irrigated = for_water_regime(profile, "irrigated")
     assert irrigated["climate_envelope"]["winter_season"] == {"method": "gaez_winter"}
+
+
+# --- Too much rain: GAEZ v4's agro-climatic constraints (fc3), with the balance
+
+_AGC = {"method": "gaez", "input_level": "low"}
+
+
+def _with_constraints():
+    profile = _with_balance()
+    envelope = profile["climate_envelope"]
+    envelope["agro_climatic_constraints"] = dict(_AGC)
+    envelope["growing_season"]["agro_climatic"] = "Spring wheat"
+    profile["threshold_sources"]["agro_climatic_constraints"] = "GAEZ v4"
+    return profile
+
+
+def test_with_the_constraints_the_balance_and_fc3_replace_the_rainfall_totals():
+    # The balance judges too little rain and fc3 too much: a total would judge both again.
+    envelope = for_water_regime(_with_constraints(), "rainfed")["climate_envelope"]
+    assert "annual_precipitation_mm" not in envelope["thresholds"]
+    assert "season_rain_mm" not in envelope["growing_season"]
+    assert envelope["agro_climatic_constraints"]["regime"] == "rainfed"
+    assert envelope["growing_season"]["agro_climatic"] == "Spring wheat"
+
+
+def test_the_constraints_leave_other_water_limits_whole():
+    envelope = for_water_regime(_with_constraints(), "rainfed")["climate_envelope"]
+    assert envelope["thresholds"]["dry_months"] == _D
+    assert envelope["thresholds"]["growing_season_temp_c"] == _T
+
+
+def test_replaced_rainfall_totals_are_no_longer_called_uncited():
+    rainfed = for_water_regime(_with_constraints(), "rainfed")
+    assert "annual_precipitation_mm" not in rainfed["uncited"]
+    assert "dry_months" in rainfed["uncited"]
+
+
+def test_annual_drops_the_constraints_with_the_balance():
+    # Rainfall limits judge too much rain themselves; fc3 would judge it twice.
+    envelope = for_water_regime(_with_constraints(), "rainfed", "annual")["climate_envelope"]
+    assert "agro_climatic_constraints" not in envelope
+    assert "agro_climatic" not in envelope["growing_season"]
+    assert envelope["growing_season"]["season_rain_mm"] == _R
+    assert envelope["thresholds"]["annual_precipitation_mm"] == _R
+
+
+def test_an_irrigated_run_keeps_the_constraints_on_their_irrigated_tables():
+    # A long wet season brings pests, disease and wet fields to irrigated land too.
+    irrigated = for_water_regime(_with_constraints(), "irrigated")
+    envelope = irrigated["climate_envelope"]
+    assert envelope["agro_climatic_constraints"]["regime"] == "irrigated"
+    assert envelope["growing_season"]["agro_climatic"] == "Spring wheat"
+    assert "agro-climatic constraints" in irrigated["not_scored"]["water supply"]
+
+
+def test_an_irrigated_run_keeps_the_reference_soil_but_judges_no_season_on_water():
+    # GAEZ's growing period comes from its reference water balance, on this soil.
+    envelope = for_water_regime(_with_constraints(), "irrigated")["climate_envelope"]
+    assert envelope["water_balance"]["soil_water_mm"] == 100.0
+    assert envelope["water_balance"]["depletion_fraction"] == 0.55
+    assert "crop_types" not in envelope["water_balance"]
+    assert "water" not in envelope["growing_season"]

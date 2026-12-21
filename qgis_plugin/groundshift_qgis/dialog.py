@@ -82,8 +82,15 @@ class GroundshiftDialog(QDialog):
             "How a rain-fed run judges water: the crop's own way (its water balance where "
             "it has one), the water balance, or its annual rainfall limits"
         )
+        self.inputs = QComboBox()
+        self.inputs.setToolTip(
+            "GAEZ input level, for crops with GAEZ's agro-climatic constraints: yield lost "
+            "to pests, diseases and weeds and to wet fields in a long wet season, less with "
+            "more inputs (low by default, as most smallholders farm)"
+        )
         self.phase.currentTextChanged.connect(self._phase_changed)
         self.water.currentTextChanged.connect(self._water_changed)
+        self.rainfall.currentIndexChanged.connect(self._rainfall_changed)
         self.baseline = QLineEdit()
         self.gcms = QLineEdit()
         self.gcms.setToolTip("Climate models for projections, separated by spaces; averaged")
@@ -96,6 +103,7 @@ class GroundshiftDialog(QDialog):
         form.addRow("Phase", self.phase)
         form.addRow("Water", self.water)
         form.addRow("Rainfall judged by", self.rainfall)
+        form.addRow("Input level", self.inputs)
         form.addRow("Baseline period", self.baseline)
         form.addRow("Climate models", self.gcms)
 
@@ -169,6 +177,7 @@ class GroundshiftDialog(QDialog):
                 self.rainfall,
                 [("the crop's own (default)", "")] + [(r, r) for r in choices.rainfall],
             ),
+            (self.inputs, [("the crop's own (default)", "")] + [(i, i) for i in choices.inputs]),
         ):
             combo.clear()
             for text, data in items:
@@ -187,6 +196,12 @@ class GroundshiftDialog(QDialog):
     def _water_changed(self, water: str) -> None:
         # An irrigated run scores no rainfall, so there is nothing to judge it by.
         self.rainfall.setEnabled(water == "rainfed")
+        self._rainfall_changed()
+
+    def _rainfall_changed(self, *_) -> None:
+        # The annual rainfall limits replace the constraints the input level sets.
+        annual = self.rainfall.isEnabled() and self.rainfall.currentData() == "annual"
+        self.inputs.setEnabled(not annual)
 
     # -- running -----------------------------------------------------------------
 
@@ -209,6 +224,7 @@ class GroundshiftDialog(QDialog):
                 phase=phase,
                 water=self.water.currentData(),
                 rainfall=self.rainfall.currentData() if self.rainfall.isEnabled() else "",
+                inputs=self.inputs.currentData() if self.inputs.isEnabled() else "",
                 baseline=self.baseline.text(),
                 gcms=self.gcms.text().split(),
                 out=self._run_folder,

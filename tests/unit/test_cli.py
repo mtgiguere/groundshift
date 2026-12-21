@@ -764,16 +764,77 @@ class TestWaterRegime:
         assert "annual_precipitation_mm" in profile["climate_envelope"]["thresholds"]
 
     def test_a_crop_with_a_water_balance_is_judged_by_it_by_default_and_says_so(self, capsys):
-        out, profile = self._describe("wheat", capsys)
+        out, profile = self._describe("maize", capsys)
         envelope = profile["climate_envelope"]
         assert "water_balance" in envelope
+        assert "annual_precipitation_mm" not in envelope["thresholds"]
+        assert (
+            "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
+            "judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic "
+            "constraints at low inputs (default; --rainfall annual for the profile's rainfall "
+            "limits)"
+        ) in out
+
+    def test_a_balance_without_the_constraints_keeps_the_upper_rainfall_limits(self, capsys):
+        # Wheat: its Ecocrop spring season has no heat-unit limit, so GAEZ's wetness
+        # constraints alone would let it into hot humid lowlands; it keeps Ecocrop's cap.
+        out, profile = self._describe("wheat", capsys)
+        envelope = profile["climate_envelope"]
+        assert "agro_climatic_constraints" not in envelope
         assert envelope["thresholds"]["annual_precipitation_mm"]["viable_min"] == -math.inf
+        assert envelope["thresholds"]["annual_precipitation_mm"]["viable_max"] == 1600.0
         assert (
             "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
             "judged by GAEZ v4's crop water balance, too much of it by the upper limits of "
             "annual_precipitation_mm (default; --rainfall annual for the profile's rainfall "
             "limits)"
         ) in out
+
+    def test_an_irrigated_run_still_judges_a_long_wet_season_and_says_so(self, capsys):
+        out, profile = self._describe("maize", capsys, "--water", "irrigated")
+        assert profile["climate_envelope"]["agro_climatic_constraints"]["regime"] == "irrigated"
+        assert (
+            "  water:   irrigated (rainfall not scored; water supply not assessed); a long wet "
+            "season judged by GAEZ v4's agro-climatic constraints for irrigated land at low "
+            "inputs"
+        ) in out
+
+
+class TestInputLevel:
+    """GAEZ's input level (low, intermediate, high) sets the agro-climatic losses."""
+
+    def _describe(self, crop, capsys, *extra):
+        return TestWaterRegime()._describe(crop, capsys, *extra)
+
+    def test_inputs_are_low_by_default(self, capsys):
+        _, profile = self._describe("maize", capsys)
+        assert profile["climate_envelope"]["agro_climatic_constraints"]["input_level"] == "low"
+
+    def test_another_input_level_is_used_and_said(self, capsys):
+        out, profile = self._describe("maize", capsys, "--inputs", "high")
+        assert profile["climate_envelope"]["agro_climatic_constraints"]["input_level"] == "high"
+        assert "agro-climatic constraints at high inputs (--inputs high)" in out
+
+    def test_an_input_level_for_a_crop_without_the_constraints_is_refused(self, capsys):
+        with pytest.raises(SystemExit, match="agro-climatic constraints"):
+            self._describe("coffee", capsys, "--inputs", "high")
+
+    def test_an_input_level_with_rainfall_limits_is_refused(self, capsys):
+        # --rainfall annual drops the constraints: the input level would change nothing.
+        with pytest.raises(SystemExit, match="--rainfall annual"):
+            self._describe("maize", capsys, "--rainfall", "annual", "--inputs", "high")
+
+    def test_an_unknown_input_level_is_refused_by_the_parser(self):
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(
+                ["run", "--crop", "wheat", "--region", "ethiopia", "--phase", "describe"]
+                + ["--inputs", "medium"]
+            )
+
+    def test_the_constraints_and_their_caveat_are_described(self, capsys):
+        out, _ = self._describe("maize", capsys)
+        assert "  agro-climatic constraints: GAEZ v4 agro-climatic constraints (FAO & IIASA" in out
+        assert "    - agro-climatic constraints: GAEZ's loss ratings are expert judgements" in out
 
     def test_rainfall_limits_can_be_chosen_instead_and_the_run_says_so(self, capsys):
         out, profile = self._describe("wheat", capsys, "--rainfall", "annual")
@@ -958,8 +1019,8 @@ class TestCaveats:
         assert "  winter season: GAEZ v4 winter-crop test (FAO & IIASA 2021)" in out
         assert "  sub-tropical wheat: GAEZ v4 sub-tropical wheat (FAO & IIASA 2021" in out
         assert (
-            "  seasons: each cell scores the best of its seasons, as GAEZ v4 scores wheat "
-            '(the better of spring wheat and "winter, sub-tropical and tropical highland wheat")'
+            "  seasons: each cell scores the best of its seasons, as GAEZ v4 scores a crop by "
+            'the best of its types (Table 4-3, e.g. "Maize (best of lmze, hmze and tmze)")'
         ) in out
         assert "    - winter season: daily values are interpolated from monthly means" in out
         assert "    - sub-tropical wheat: daily values are interpolated from monthly means" in out
@@ -974,7 +1035,7 @@ class TestCaveats:
 
         wheat = yaml.safe_load((_PROFILES_DIR / "wheat.yaml").read_text(encoding="utf-8"))
         seasons = wheat["climate_envelope"]
-        for kept in (("winter_season", "subtropical_season"), ("growing_season",)):
+        for kept in (("winter_season", "gaez_seasons"), ("growing_season",)):
             profile = {"climate_envelope": {k: seasons[k] for k in kept}}
             best = [line for line in _season_lines(profile) if line.startswith("seasons:")]
             assert len(best) == (1 if len(kept) > 1 else 0)

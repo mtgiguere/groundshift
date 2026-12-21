@@ -13,6 +13,11 @@ import xarray as xr
 from groundshift.core.envelope.gaez_profile import (
     ANNUAL_MEAN,
     COLDEST_MONTH,
+    EIGHTH_WARMEST,
+    FOURTH_WARMEST,
+    THERMAL_CLIMATES,
+    WARMEST_MONTH,
+    MonthStats,
     ProfileSeason,
     class_days,
     in_thermal_climate,
@@ -199,30 +204,85 @@ class TestSubtropicalWheat:
 
 
 class TestThermalClimates:
-    """GAEZ v4 Table 3-1: from monthly means corrected to sea level at 0.55 °C per
-    100 m, the tropics have every month above 18 °C; their lowland has an actual
-    annual mean above 20 °C ("warm in tropical zones", Ch. 3), their highland not."""
+    """GAEZ v4 Table 3-1, from monthly means corrected to sea level at 0.55 °C per
+    100 m: the tropics have every month above 18 °C, their lowland an actual annual
+    mean above 20 °C ("warm in tropical zones", Ch. 3), their highland not; the
+    subtropics every month above 5 °C and 8 or more above 10 °C; the temperate zone
+    4 or more months above 10 °C, the boreal 1-3, the arctic none. Table 3-1 leaves
+    out a cool, mild year (every month above 5 °C, 4-7 above 10 °C); it is temperate,
+    as PyAEZ (FAO & GIC-AIT) classes it."""
+
+    @staticmethod
+    def _stats(*months, altitude=0.0):
+        """MonthStats and altitude for cells given by their 12 monthly means."""
+        m = np.array(months, dtype=float)
+        s = np.sort(m, axis=1)
+        stats = MonthStats(
+            coldest=s[:, 0], eighth_warmest=s[:, -8], fourth_warmest=s[:, -4],
+            warmest=s[:, -1], annual_mean=m.mean(axis=1),
+        )  # fmt: skip
+        return stats, np.full(len(m), altitude)
 
     def test_the_tropics_are_split_by_the_actual_annual_mean(self):
-        coldest = np.array([25.0, 15.0, 15.0, 10.0, 19.0, 19.0, 17.9])
-        annual = np.array([27.0, 22.0, 17.0, 14.0, 20.0, 20.5, 25.0])
+        stats = MonthStats(
+            coldest=np.array([25.0, 15.0, 15.0, 10.0, 19.0, 19.0, 17.9]),
+            eighth_warmest=np.full(7, 30.0), fourth_warmest=np.full(7, 30.0),
+            warmest=np.full(7, 30.0),
+            annual_mean=np.array([27.0, 22.0, 17.0, 14.0, 20.0, 20.5, 25.0]),
+        )  # fmt: skip
         altitude = np.array([0.0, 0.0, 1000.0, 1400.0, 0.0, 0.0, 0.0])
         # 15 + 5.5 = 20.5 > 18: tropical, and highland at 17 °C; 10 + 7.7 = 17.7: not
         # tropical. 22 °C at sea level with a 15 °C month is not tropical either, nor
         # a 17.9 °C month. A 20 °C annual mean is highland; 20.5, lowland.
-        lowland = in_thermal_climate("tropical lowland", coldest, annual, altitude)
-        highland = in_thermal_climate("tropical highland", coldest, annual, altitude)
+        lowland = in_thermal_climate("tropical lowland", stats, altitude)
+        highland = in_thermal_climate("tropical highland", stats, altitude)
         assert lowland.tolist() == [True, False, False, False, False, True, False]
         assert highland.tolist() == [False, False, True, False, True, False, False]
 
-    def test_an_unknown_climate_is_refused(self):
-        with pytest.raises(ValueError, match="tropical lowland"):
-            in_thermal_climate("boreal", np.zeros(1), np.zeros(1), np.zeros(1))
+    @pytest.mark.parametrize(
+        ("months", "altitude", "climate"),
+        [
+            # Sanliurfa: coldest 5.4 °C, ten months above 10 °C.
+            (_SANLIURFA, 0.0, "subtropics"),
+            # Iowa: January -8 °C, May-September above 10 °C.
+            ((-8, -5, 2, 10, 16, 21, 24, 22, 18, 11, 3, -4), 0.0, "temperate"),
+            # A cool, mild year: every month above 5 °C, six above 10 °C.
+            ((6, 6, 7, 8, 11, 13, 15, 15, 13, 11, 8, 7), 0.0, "temperate"),
+            # Three months above 10 °C.
+            ((-20, -18, -10, -2, 5, 12, 15, 13, 6, -2, -12, -18), 0.0, "boreal"),
+            # No month above 10 °C.
+            ((-30, -28, -25, -15, -5, 3, 8, 6, 0, -10, -22, -28), 0.0, "arctic"),
+            # The Ethiopian highlands at 2,500 m: 14-17 °C, 27.75-30.75 at sea level.
+            ((15, 16, 17, 17, 17, 16, 14, 14, 15, 15, 15, 15), 2500.0, "tropical highland"),
+        ],
+    )
+    def test_each_cell_falls_in_one_thermal_climate(self, months, altitude, climate):
+        stats, alt = self._stats(months, altitude=altitude)
+        found = [c for c in THERMAL_CLIMATES if in_thermal_climate(c, stats, alt)[0]]
+        assert found == [climate]
 
-    def test_the_coldest_month_and_annual_mean_come_from_the_monthly_means(self):
+    @pytest.mark.parametrize("climate", ["tropical lowland", "subtropics", "arctic"])
+    def test_a_cell_without_altitude_or_temperature_is_in_no_climate(self, climate):
+        # Unknown is not arctic: a comparison with NaN is false, which would leave
+        # such a cell outside every other climate.
+        stats, alt = self._stats([25.0] * 12, [25.0] * 12)
+        alt[0] = np.nan
+        stats.coldest[1] = np.nan
+        assert in_thermal_climate(climate, stats, alt).tolist() == [False, False]
+
+    def test_an_unknown_climate_is_refused(self):
+        stats, alt = self._stats(_SANLIURFA)
+        with pytest.raises(ValueError, match="tropical lowland"):
+            in_thermal_climate("polar", stats, alt)
+
+    def test_the_month_statistics_come_from_the_monthly_means(self):
         climate = _climate(_SANLIURFA)
         assert float(COLDEST_MONTH.compute(climate).squeeze()) == pytest.approx(5.4)
         assert float(ANNUAL_MEAN.compute(climate).squeeze()) == pytest.approx(216.4 / 12)
+        ranked = sorted(_SANLIURFA)
+        assert float(WARMEST_MONTH.compute(climate).squeeze()) == pytest.approx(ranked[-1])
+        assert float(FOURTH_WARMEST.compute(climate).squeeze()) == pytest.approx(ranked[-4])
+        assert float(EIGHTH_WARMEST.compute(climate).squeeze()) == pytest.approx(ranked[-8])
 
     def test_pseudo_daily_values_are_the_seasonal_curve(self):
         # The curve the profile is read from: mid-month days carry the month's mean.

@@ -83,6 +83,7 @@ CHOICES = {
     "phases": ["describe", "predict", "prescribe"],
     "water": ["rainfed", "irrigated"],
     "rainfall": ["balance", "annual"],
+    "inputs": ["low", "intermediate", "high"],
     "default_baseline": "1981-2000",
     "default_gcms": ["MIROC6", "MRI-ESM2-0"],
 }
@@ -96,6 +97,7 @@ class TestChoices:
         assert choices.phases == ["describe", "predict", "prescribe"]
         assert choices.water == ["rainfed", "irrigated"]
         assert choices.rainfall == ["balance", "annual"]
+        assert choices.inputs == ["low", "intermediate", "high"]
         assert choices.default_baseline == "1981-2000"
         assert choices.default_gcms == ["MIROC6", "MRI-ESM2-0"]
 
@@ -137,6 +139,26 @@ class TestRunArguments:
             engine.run_arguments(
                 crop="wheat", region="ethiopia", phase="describe", water="irrigated",
                 rainfall="annual", baseline="", gcms=[], out=Path("o"),
+            )  # fmt: skip
+
+    def test_an_input_level_is_passed_when_chosen(self):
+        args = engine.run_arguments(
+            crop="wheat", region="ethiopia", phase="describe", water="irrigated",
+            inputs="high", baseline="", gcms=[], out=Path("o"),
+        )  # fmt: skip
+        assert args[args.index("--inputs") + 1] == "high"
+        default = engine.run_arguments(
+            crop="wheat", region="ethiopia", phase="describe", water="rainfed",
+            baseline="", gcms=[], out=Path("o"),
+        )  # fmt: skip
+        assert "--inputs" not in default
+
+    def test_an_input_level_with_annual_rainfall_limits_is_refused(self):
+        # The rainfall limits replace the agro-climatic constraints the level sets.
+        with pytest.raises(ValueError, match="annual"):
+            engine.run_arguments(
+                crop="wheat", region="ethiopia", phase="describe", water="rainfed",
+                rainfall="annual", inputs="high", baseline="", gcms=[], out=Path("o"),
             )  # fmt: skip
 
     def test_a_baseline_is_passed_when_given(self):

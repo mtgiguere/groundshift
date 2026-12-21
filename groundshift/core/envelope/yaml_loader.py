@@ -22,8 +22,9 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_provenance(profile)
     _check_growing_season(profile)
     _check_winter_season(profile)
-    _check_subtropical_season(profile)
+    _check_gaez_seasons(profile)
     _check_water_balance(profile)
+    _check_agro_climatic(profile)
     _check_anchors(profile)
     return profile
 
@@ -145,15 +146,39 @@ def _check_winter_season(profile: dict) -> None:
         )
 
 
-def _check_subtropical_season(profile: dict) -> None:
-    """A GAEZ crop type on its temperature profile (core/envelope/gaez_profile.py)
-    that can be true."""
+def _check_gaez_seasons(profile: dict) -> None:
+    """GAEZ crop types on their temperature profiles (core/envelope/gaez_profile.py)
+    that can be true, each with its own name."""
+    envelope = profile.get("climate_envelope") or {}
+    if "subtropical_season" in envelope:
+        raise ValueError(
+            "subtropical_season is now an entry of gaez_seasons, a list of GAEZ crop types: "
+            "move the block under gaez_seasons as '- method: gaez_profile ...', and its "
+            "citation to threshold_sources: gaez_seasons."
+        )
+    key = "gaez_seasons"
+    seasons = envelope.get(key)
+    if not seasons:
+        return
+    if not isinstance(seasons, list):
+        raise ValueError(f"{key}: give a list of GAEZ crop types ('- method: gaez_profile ...').")
+    names = [str(s.get("name")) for s in seasons]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ValueError(f"{key}: each crop type needs its own name; {', '.join(twice)} repeats.")
+    for season in seasons:
+        _check_gaez_season(season, f"{key} '{season.get('name')}'")
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):
+        raise ValueError(
+            f"'{key}' has no citation in threshold_sources and no reason under uncited: "
+            "say where the numbers came from, or that nobody knows."
+        )
+
+
+def _check_gaez_season(season: dict, key: str) -> None:
     from groundshift.core.envelope.gaez_profile import CLASSES, THERMAL_CLIMATES
 
-    key = "subtropical_season"
-    season = (profile.get("climate_envelope") or {}).get(key)
-    if not season:
-        return
     if season.get("method") != "gaez_profile":
         raise ValueError(
             f"{key}: method '{season.get('method')}' is unknown; the method is 'gaez_profile'."
@@ -207,15 +232,6 @@ def _check_subtropical_season(profile: dict) -> None:
             raise ValueError(
                 f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
             )
-    cited = profile.get("threshold_sources") or {}
-    if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):
-        raise ValueError(
-            f"'{key}' has no citation in threshold_sources and no reason under uncited: "
-            "say where the numbers came from, or that nobody knows."
-        )
-
-
-_SEASONS = ("growing_season", "winter_season", "subtropical_season")
 
 
 def _numbers(values, count: int) -> list[float] | None:
@@ -229,10 +245,12 @@ def _numbers(values, count: int) -> list[float] | None:
 def _check_water_balance(profile: dict) -> None:
     """GAEZ v4's crop water balance (core/envelope/crop_water.py) that can be true,
     and a crop type for every season it judges."""
+    from groundshift.core.envelope.water import season_blocks
+
     key = "water_balance"
     envelope = profile.get("climate_envelope") or {}
     balance = envelope.get(key)
-    seasons = {name: envelope[name] for name in _SEASONS if envelope.get(name)}
+    seasons = dict(season_blocks(envelope))
     if not balance:
         for name, season in seasons.items():
             if season.get("water"):
@@ -288,6 +306,53 @@ def _check_water_balance(profile: dict) -> None:
         if water not in types:
             raise ValueError(
                 f"{name}: water type '{water}' is not in {key}; it gives {', '.join(types)}."
+            )
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):
+        raise ValueError(
+            f"'{key}' has no citation in threshold_sources and no reason under uncited: "
+            "say where the numbers came from, or that nobody knows."
+        )
+
+
+def _check_agro_climatic(profile: dict) -> None:
+    """GAEZ v4's agro-climatic constraints (core/envelope/agro_climatic.py): a known
+    method and input level, the water balance whose reference soil gives the
+    growing period, and a GAEZ crop type (Appendix 5-1) for every season."""
+    from groundshift.core.envelope.agro_climatic import INPUT_LEVELS
+    from groundshift.core.envelope.water import season_blocks
+
+    key = "agro_climatic_constraints"
+    envelope = profile.get("climate_envelope") or {}
+    block = envelope.get(key)
+    seasons = dict(season_blocks(envelope))
+    if not block:
+        for name, season in seasons.items():
+            if season.get("agro_climatic"):
+                raise ValueError(
+                    f"{name} names GAEZ crop type '{season['agro_climatic']}' but the profile "
+                    f"has no {key}: add them, or remove the name."
+                )
+        return
+    if block.get("method") != "gaez":
+        raise ValueError(f"{key}: method '{block.get('method')}' is unknown; the method is 'gaez'.")
+    if block.get("input_level") not in INPUT_LEVELS:
+        raise ValueError(
+            f"{key}: input_level '{block.get('input_level')}' is unknown; use one of "
+            f"{', '.join(INPUT_LEVELS)} (GAEZ v4's input levels)."
+        )
+    if not envelope.get("water_balance"):
+        raise ValueError(
+            f"{key} count the growing period on GAEZ's reference water balance: the profile "
+            "needs a water_balance for its soil."
+        )
+    if not seasons:
+        raise ValueError(f"{key}: the profile has no season for them to judge.")
+    for name, season in seasons.items():
+        if not str(season.get("agro_climatic") or "").strip():
+            raise ValueError(
+                f"{name} names no GAEZ crop type (agro_climatic: the crop's name in GAEZ v4 "
+                "Appendix 5-1), so its wetness and frost would not be judged."
             )
     cited = profile.get("threshold_sources") or {}
     if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):

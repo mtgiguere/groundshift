@@ -65,6 +65,7 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.agro_climatic import AgroClimatic, measure
 from groundshift.core.envelope.crop_water import CropWater
 from groundshift.core.envelope.daily import DAYS as _DAYS
 from groundshift.core.envelope.daily import daily_weather, snow_day
@@ -132,9 +133,12 @@ class WinterSeason:
     after_days: int
     cycles: tuple[tuple[int, int, tuple[float, float, float, float]], ...]
     water: CropWater | None = None
+    wetness: AgroClimatic | None = None
 
     @classmethod
-    def from_profile(cls, block: dict, water: CropWater | None = None) -> WinterSeason:
+    def from_profile(
+        cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
+    ) -> WinterSeason:
         if block.get("method") != "gaez_winter":
             raise ValueError(
                 f"winter_season: method '{block.get('method')}' is unknown; "
@@ -159,6 +163,7 @@ class WinterSeason:
             after_days=int(vern["after_days"]),
             cycles=cycles,
             water=water,
+            wetness=wetness,
         )
 
     @staticmethod
@@ -174,6 +179,11 @@ class WinterSeason:
         # Days past the year that vernalization and the last cycle may reach.
         return max([self.after_days] + [post for _, post, _ in self.cycles])
 
+    @property
+    def cycle_names(self) -> tuple[str, ...]:
+        """The cycles as GAEZ's tables name them: days before and after the winter."""
+        return tuple(f"{pre}+{post}" for pre, post, _ in self.cycles)
+
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
         tavg = climate.tavg.transpose(..., "month")
         dims = [d for d in tavg.dims if d != "month"]
@@ -183,7 +193,7 @@ class WinterSeason:
         seasonality = monthly.max(axis=1) - monthly.min(axis=1)
         base_kill = cold_kill_c(seasonality, self.cold_kill_oceanic_c, self.cold_kill_continental_c)
         water = None
-        if self.water is not None:
+        if self.water is not None or self.wetness is not None:
             water = (weather, curves["ta"].argmax(axis=1))
         result = self._score_rows(*self._rows(curves), base_kill, water)
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
@@ -210,7 +220,9 @@ class WinterSeason:
             if water is not None:
                 weather, warmest = water
                 local = weather.rows(dormant)
-                context = (local, self.water.soil.reference(local), warmest[dormant])
+                reference = (self.water or self.wetness).soil.reference(local)
+                wet = None if self.wetness is None else measure(local, reference)
+                context = (local, reference, warmest[dormant], wet)
             result[dormant] = self._score_dormant(*rows, context)
         return result
 
@@ -239,14 +251,16 @@ class WinterSeason:
             fits = pre + span + post <= _DAYS
             heat = np.where(cool & fits, self.heat_factor(tsum, limits), 0.0)
             cycle = np.where(ok, np.minimum(vernalization, heat), 0.0)
-            if water is not None:
+            if water is not None and self.water is not None:
                 cycle = cycle * self._water_factor(water, cycle > 0, first, span, pre, post)
+            if water is not None and self.wetness is not None:
+                cycle = cycle * self.wetness.factor(water[3], f"{pre}+{post}")
             best = np.maximum(best, cycle)
         return best
 
     def _water_factor(self, water, live, first, span, pre, post) -> np.ndarray:
         """fc2 of each live cell's calendar: pre days, the dormant span, post days."""
-        weather, reference, warmest = water
+        weather, reference, warmest, _ = water
         factor = np.ones(len(live))
         rows = np.flatnonzero(live)
         if not rows.size:
@@ -277,6 +291,10 @@ class WinterSeason:
         )
         if self.water is not None:
             definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
+        if self.wetness is not None:
+            definition += (
+                f"; wetness and frost: GAEZ v4 agro-climatic constraints, {self.wetness.crop}"
+            )
         caveat = (
             "daily values are interpolated from monthly means, as GAEZ reads its temperature "
             "profile from the seasonal curve, so single cold snaps and heat waves are not seen; "

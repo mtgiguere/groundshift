@@ -417,7 +417,7 @@ The API reports an open side as `null`, and the transition recommender leaves on
 
 **Match the variable to what the source measured.** A threshold for air temperature during growth (e.g. "above 30 °C reduces shoot growth") belongs on a variable that captures the hot season, such as `warmest_month_max_temp_c`, not on an annual mean that averages the heat away.
 
-**Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize now scores `warmest_quarter_temp_c`.
+**Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize then scored `warmest_quarter_temp_c`, and now GAEZ's maize types (`gaez_seasons`, below).
 
 **Crops whose limits describe their own season** (FAO Ecocrop's temperatures and cycle lengths) can be scored by Ecocrop's planting-window method instead of a fixed variable. Groundshift follows Hijmans's Recocrop code (`core/envelope/ecocrop.py`): the season lasts the shortest crop cycle plus up to 30 days, rounded to 15; each half-month of it must sit within the limits; the cell scores its best planting date. The season score is combined with the profile's other thresholds by minimum.
 
@@ -450,6 +450,37 @@ climate_envelope:
 threshold_sources:
   winter_season: "..."
 ```
+
+**GAEZ crop types** (`core/envelope/gaez_profile.py`) are a list, `gaez_seasons`, each one of GAEZ v4's crop types with its numbers copied from GAEZ's tables: cycles and heat units (Table A4-6.1), the days allowed in each 5 °C class of the rising and falling year (Table A4-3.3), and the thermal climates it is kept out of (Table 3-1). Each cell scores the best of all its seasons, as GAEZ scores a crop by the best of its types. Each season's water is judged by the profile's `water_balance` (GAEZ v4's crop water balance, `core/envelope/crop_water.py`; stages, Kc and Ky per crop type from Table A4-2.1), and too much rain and frost by `agro_climatic_constraints` (`core/envelope/agro_climatic.py`), the losses of GAEZ's Appendix 5-1 for the crop type each season names. The constraints need a water balance, for its soil; a rain-fed run then drops both sides of the profile's rainfall totals, and a profile that would judge too much rain twice is refused.
+
+```yaml
+climate_envelope:
+  water_balance:
+    method: gaez
+    soil_water_mm: 100.0                             # GAEZ's reference soil
+    depletion_fraction: 0.55                         # FAO-56 Table 22
+    crop_types:                                      # Table A4-2.1
+      tropical maize: {stages_pct: [15, 30, 0, 13, 27, 15], kc: [0.30, 1.20, 0.35], ky: [0.40, 0.40, 0.40, 1.50, 0.50, 0.20], ky_total: 1.25}
+  gaez_seasons:
+    - method: gaez_profile
+      name: tropical lowland maize
+      not_in: [tropical highland, temperate, boreal, arctic]   # Table A4-6.1
+      cycles:
+        - {days: 105, heat_units: [2250, 2450, 3675, 4200]}    # range low, optimum low, optimum high, range high
+      constraints:                                   # Table A4-3.3: fractions of the cycle (optimum, sub-optimum, not suitable)
+        - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+      water: tropical maize                          # a water_balance crop type
+      agro_climatic: Maize (tropical lowland cultivars)   # GAEZ's crop type in Appendix 5-1
+  agro_climatic_constraints:
+    method: gaez
+    input_level: low                                 # low, intermediate or high; --inputs overrides
+threshold_sources:
+  water_balance: "..."
+  gaez_seasons: "..."
+  agro_climatic_constraints: "..."
+```
+
+Appendix 5-1 is CC BY-NC 4.0, so it is not shipped: `python scripts/ingest/download_gaez_tables.py` downloads it, and the run refuses, with that instruction, until it has. A season whose crop type or cycle the tables do not have is refused by name before anything is scored.
 
 ### Cite every threshold
 

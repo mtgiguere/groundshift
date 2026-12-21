@@ -87,13 +87,16 @@ def reference_kc(ta: np.ndarray, tx: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Balance:
-    """Soil water and snow (mm) at the end of each day of the year, (cells, 365)."""
+    """Soil water and snow (mm) at the end of each day of the year, and the day's
+    ETa and ETm (mm), (cells, 365)."""
 
     water: np.ndarray
     snow: np.ndarray
+    eta: np.ndarray
+    etm: np.ndarray
 
     def rows(self, index) -> Balance:
-        return Balance(self.water[index], self.snow[index])
+        return Balance(self.water[index], self.snow[index], self.eta[index], self.etm[index])
 
 
 @dataclass(frozen=True)
@@ -126,16 +129,16 @@ class SoilWater:
         """A year of the reference balance from the given starting state."""
         if kc is None:
             kc = reference_kc(weather.ta, weather.tx)
-        out_water = np.empty_like(weather.ta, dtype="float64")
-        out_snow = np.empty_like(weather.ta, dtype="float64")
+        out = [np.empty_like(weather.ta, dtype="float64") for _ in range(4)]
         wb, sb = np.asarray(water, dtype="float64"), np.asarray(snow, dtype="float64")
         for d in range(DAYS):
-            wb, sb, _, _ = self.step(
+            wb, sb, eta, etm = self.step(
                 wb, sb, weather.ta[:, d], weather.tx[:, d], weather.pr[:, d],
                 weather.et0[:, d], kc[:, d],
             )  # fmt: skip
-            out_water[:, d], out_snow[:, d] = wb, sb
-        return Balance(out_water, out_snow)
+            for a, v in zip(out, (wb, sb, eta, etm), strict=True):
+                a[:, d] = v
+        return Balance(*out)
 
     def reference(self, weather: DailyWeather) -> Balance:
         """GAEZ's year-round reference balance, run from an empty soil until a
