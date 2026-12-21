@@ -82,6 +82,7 @@ CHOICES = {
     "regions": [{"id": "ethiopia", "countries": ["Ethiopia"]}],
     "phases": ["describe", "predict", "prescribe"],
     "water": ["rainfed", "irrigated"],
+    "rainfall": ["balance", "annual"],
     "default_baseline": "1981-2000",
     "default_gcms": ["MIROC6", "MRI-ESM2-0"],
 }
@@ -94,6 +95,7 @@ class TestChoices:
         assert choices.regions == [("ethiopia", "Ethiopia")]
         assert choices.phases == ["describe", "predict", "prescribe"]
         assert choices.water == ["rainfed", "irrigated"]
+        assert choices.rainfall == ["balance", "annual"]
         assert choices.default_baseline == "1981-2000"
         assert choices.default_gcms == ["MIROC6", "MRI-ESM2-0"]
 
@@ -117,6 +119,25 @@ class TestRunArguments:
             "run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe",
             "--water", "rainfed", "--out", str(Path("C:/runs/a")),
         ]  # fmt: skip
+
+    def test_a_rainfall_method_is_passed_when_chosen(self):
+        args = engine.run_arguments(
+            crop="wheat", region="ethiopia", phase="describe", water="rainfed",
+            rainfall="annual", baseline="", gcms=[], out=Path("o"),
+        )  # fmt: skip
+        assert args[args.index("--rainfall") + 1] == "annual"
+        default = engine.run_arguments(
+            crop="wheat", region="ethiopia", phase="describe", water="rainfed",
+            baseline="", gcms=[], out=Path("o"),
+        )  # fmt: skip
+        assert "--rainfall" not in default
+
+    def test_an_irrigated_run_takes_no_rainfall_method(self):
+        with pytest.raises(ValueError, match="rain-fed"):
+            engine.run_arguments(
+                crop="wheat", region="ethiopia", phase="describe", water="irrigated",
+                rainfall="annual", baseline="", gcms=[], out=Path("o"),
+            )  # fmt: skip
 
     def test_a_baseline_is_passed_when_given(self):
         args = engine.run_arguments(

@@ -1,3 +1,4 @@
+import math
 from unittest.mock import patch
 
 import numpy as np
@@ -758,9 +759,53 @@ class TestWaterRegime:
         return capsys.readouterr().out, run.call_args.args[0]
 
     def test_runs_are_rainfed_by_default_and_say_so(self, capsys):
-        out, profile = self._describe("wheat", capsys)
+        out, profile = self._describe("coffee", capsys)
         assert "  water:   rain-fed (default; --water irrigated for irrigated farms)" in out
         assert "annual_precipitation_mm" in profile["climate_envelope"]["thresholds"]
+
+    def test_a_crop_with_a_water_balance_is_judged_by_it_by_default_and_says_so(self, capsys):
+        out, profile = self._describe("wheat", capsys)
+        envelope = profile["climate_envelope"]
+        assert "water_balance" in envelope
+        assert envelope["thresholds"]["annual_precipitation_mm"]["viable_min"] == -math.inf
+        assert (
+            "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
+            "judged by GAEZ v4's crop water balance, too much of it by the upper limits of "
+            "annual_precipitation_mm (default; --rainfall annual for the profile's rainfall "
+            "limits)"
+        ) in out
+
+    def test_rainfall_limits_can_be_chosen_instead_and_the_run_says_so(self, capsys):
+        out, profile = self._describe("wheat", capsys, "--rainfall", "annual")
+        envelope = profile["climate_envelope"]
+        assert "water_balance" not in envelope
+        assert "annual_precipitation_mm" in envelope["thresholds"]
+        assert (
+            "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
+            "judged by the profile's rainfall limits (--rainfall annual)"
+        ) in out
+
+    def test_the_balance_cannot_be_asked_of_a_crop_without_one(self, capsys):
+        with pytest.raises(SystemExit, match="no water_balance"):
+            self._describe("coffee", capsys, "--rainfall", "balance")
+
+    def test_an_irrigated_run_takes_no_rainfall_method(self, capsys):
+        with pytest.raises(SystemExit, match="rain-fed"):
+            self._describe("wheat", capsys, "--water", "irrigated", "--rainfall", "annual")
+
+    def test_an_unknown_rainfall_method_is_refused_by_the_parser(self):
+        argv = ["run", "--crop", "wheat", "--region", "ethiopia", "--rainfall", "monthly"]
+        with pytest.raises(SystemExit):
+            build_arg_parser().parse_args(argv)
+
+    def test_the_water_balance_is_described_once_with_its_caveat(self, capsys):
+        out, _ = self._describe("wheat", capsys)
+        assert out.count("  water balance: GAEZ v4 crop water balance (FAO & IIASA 2021") == 1
+        assert out.count("    - water balance: rain is the month's total spread evenly") == 1
+        assert "evaporation estimated from temperature only (Hargreaves)" in out
+        assert (
+            "  winter season: " in out and "water: GAEZ v4 crop water balance, winter wheat" in out
+        )
 
     def test_an_irrigated_run_scores_without_rainfall_and_says_so(self, capsys):
         out, profile = self._describe("wheat", capsys, "--water", "irrigated")
@@ -821,6 +866,35 @@ class TestWaterRegime:
             "annual_precipitation_mm" not in run.call_args.args[0]["climate_envelope"]["thresholds"]
         )
         assert "  water:   irrigated" in capsys.readouterr().out
+
+    def test_predict_judges_water_the_chosen_way(self, capsys):
+        argv = ["run", "--crop", "wheat", "--region", "ethiopia", "--phase", "predict"]
+        with patch(
+            "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+        ) as run:
+            run_predict(build_arg_parser().parse_args([*argv, "--rainfall", "annual"]))
+        assert "water_balance" not in run.call_args.args[0]["climate_envelope"]
+        assert "(--rainfall annual)" in capsys.readouterr().out
+
+    def test_prescribe_compares_crops_on_rainfall_limits_when_asked(self, capsys):
+        args = TestRunPrescribe()._args()
+        args.crop = "wheat"
+        args.rainfall = "annual"
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch(
+                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
+            ) as d,
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+            patch("groundshift.cli.TransitionRecommender") as recommender,
+        ):
+            run_prescribe(args)
+        assert "water_balance" not in d.call_args.args[0]["climate_envelope"]
+        candidates = recommender.call_args.args[0]
+        assert all("water_balance" not in c["climate_envelope"] for c in candidates)
 
     def test_prescribe_scores_and_compares_crops_under_the_chosen_regime(self, capsys):
         args = TestRunPrescribe()._args()

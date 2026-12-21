@@ -33,6 +33,7 @@ from groundshift.core.envelope.calculators import DEFAULT_SETTINGS_PATH, load_ca
 from groundshift.core.envelope.climate_envelope import compute_envelope
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.water_balance import (
     _DAYS_IN_MONTH,
     MID_MONTH_DAY,
@@ -248,7 +249,7 @@ def compare_region(name: str, data_dir: Path) -> list[str]:
 
 
 def compare_crop(crop: str, regions: list[str], data_dir: Path) -> list[str]:
-    profile = load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml")
+    profile = for_water_regime(load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml"), "rainfed")
     places = {
         f"{a['name']} (whole box)": BoundingBox(
             min_lon=a["bbox"][0], min_lat=a["bbox"][1], max_lon=a["bbox"][2], max_lat=a["bbox"][3]

@@ -288,3 +288,92 @@ def test_altitude_is_named_among_the_scored_variables_when_the_climate_needs_it(
 
     assert scored_variables(_subtropical_profile()) == ["altitude_m"]
     assert scored_variables(_subtropical_profile({**_SUBTROPICAL, "not_in": []})) == []
+
+
+# --- water_balance: each season judged on GAEZ v4's crop water balance
+
+_WATER_BALANCE = {
+    "method": "gaez",
+    "soil_water_mm": 100.0,
+    "depletion_fraction": 0.55,
+    "crop_types": {
+        "winter wheat": {
+            "stages_pct": [15, 30, 0, 12, 23, 20],
+            "kc": [0.40, 1.15, 0.30],
+            "ky": [0.20, 0.20, 0.20, 0.60, 0.50, 0.20],
+            "ky_total": 1.05,
+        },
+        "spring wheat": {
+            "stages_pct": [15, 25, 0, 13, 27, 20],
+            "kc": [0.30, 1.10, 0.30],
+            "ky": [0.20, 0.20, 0.20, 0.65, 0.55, 0.20],
+            "ky_total": 1.15,
+        },
+    },
+}
+
+
+def _watered(**seasons):
+    return {"climate_envelope": {"water_balance": _WATER_BALANCE, **seasons, "thresholds": {}}}
+
+
+def test_each_season_carries_the_water_type_it_names():
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+
+    profile = _watered(
+        growing_season={**_SEASON, "water": "spring wheat"},
+        winter_season={**_WINTER, "water": "winter wheat"},
+        subtropical_season={**_SUBTROPICAL, "water": "spring wheat"},
+    )
+    named = [(label, season.water.name) for label, season in profile_seasons(profile)]
+    assert named == [
+        ("growing season", "spring wheat"),
+        ("winter season", "winter wheat"),
+        ("sub-tropical wheat", "spring wheat"),
+    ]
+
+
+def test_without_a_water_balance_the_seasons_judge_temperature_only():
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+
+    profile = {"climate_envelope": {"winter_season": _WINTER, "thresholds": {}}}
+    assert [season.water for _, season in profile_seasons(profile)] == [None]
+
+
+@pytest.mark.parametrize(("prec", "low", "high"), [(0.0, 0.0, 0.0), (300.0, 0.99, 1.0)])
+def test_a_watered_winter_season_needs_the_rain(prec, low, high):
+    profile = _watered(winter_season={**_WINTER, "water": "winter wheat"})
+    result = compute_envelope(profile, _SeasonalSource({}, _KANSAS, prec), REGION, TIME_RANGE)
+    assert low <= float(result.mean()) <= high
+
+
+def test_a_watered_subtropical_season_is_still_kept_out_of_the_tropical_lowland():
+    profile = _watered(subtropical_season={**_SUBTROPICAL, "water": "spring wheat"})
+    source = _SeasonalSource({"altitude_m": 0.0}, _SEASONAL_LOWLAND, 300.0)
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == 0.0
+
+
+_RAIN = {"viable_min": 300.0, "optimal_min": 750.0, "optimal_max": 900.0, "viable_max": 1600.0}
+
+
+@pytest.mark.parametrize("where", ["thresholds", "season"])
+def test_a_shortfall_judged_twice_is_refused(where):
+    # A water balance and a rainfall lower limit both judge too little rain; a run
+    # picks one with for_water_regime (core/envelope/water.py).
+    profile = _watered(growing_season={**_SEASON, "water": "spring wheat"})
+    if where == "thresholds":
+        del profile["climate_envelope"]["growing_season"]["season_rain_mm"]
+        profile["climate_envelope"]["thresholds"] = {"annual_precipitation_mm": _RAIN}
+    source = _MonthlySource({"annual_precipitation_mm": 800.0}, tavg=18.0, prec=150.0)
+    with pytest.raises(ValueError, match="for_water_regime"):
+        compute_envelope(profile, source, REGION, TIME_RANGE)
+
+
+def test_a_balance_with_only_the_upper_rainfall_limits_is_scored():
+    from groundshift.core.envelope.water import for_water_regime
+
+    profile = _watered(growing_season={**_SEASON, "water": "spring wheat"})
+    profile["climate_envelope"]["thresholds"] = {"annual_precipitation_mm": _RAIN}
+    scored = for_water_regime(profile, "rainfed")
+    wet = _MonthlySource({"annual_precipitation_mm": 3000.0}, tavg=18.0, prec=250.0)
+    assert float(compute_envelope(scored, wet, REGION, TIME_RANGE).mean()) == 0.0

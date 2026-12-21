@@ -43,6 +43,7 @@ class TestJson:
         choices = json.loads(_list(monkeypatch, capsys, "--json"))
         assert choices["phases"] == ["describe", "predict", "prescribe"]
         assert choices["water"] == ["rainfed", "irrigated"]
+        assert choices["rainfall"] == ["balance", "annual"]
         assert choices["default_baseline"] == DEFAULT_BASELINE
         assert choices["default_gcms"] == list(DEFAULT_GCMS)
 

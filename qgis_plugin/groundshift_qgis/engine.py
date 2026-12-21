@@ -31,7 +31,15 @@ _QGIS_ONLY = (
 # Every layer kind this plugin knows how to draw (see styles.py).
 KNOWN_KINDS = ("suitability", "change", "opportunity", "loss", "divergence", "trend", "anchors")
 
-_CHOICE_FIELDS = ("crops", "regions", "phases", "water", "default_baseline", "default_gcms")
+_CHOICE_FIELDS = (
+    "crops",
+    "regions",
+    "phases",
+    "water",
+    "rainfall",
+    "default_baseline",
+    "default_gcms",
+)
 _PROJECTION_PHASES = ("predict", "prescribe")
 
 
@@ -65,6 +73,7 @@ class Choices:
     regions: list  # (id, "Country, Country")
     phases: list
     water: list
+    rainfall: list  # how a rain-fed run judges water; none chosen = the crop's own
     default_baseline: str
     default_gcms: list
 
@@ -83,6 +92,7 @@ def parse_choices(text: str) -> Choices:
         regions=[(r["id"], ", ".join(r["countries"])) for r in data["regions"]],
         phases=list(data["phases"]),
         water=list(data["water"]),
+        rainfall=list(data["rainfall"]),
         default_baseline=str(data["default_baseline"]),
         default_gcms=list(data["default_gcms"]),
     )
@@ -97,9 +107,14 @@ def run_arguments(
     baseline: str,
     gcms: list,
     out: Path,
+    rainfall: str = "",
 ) -> list[str]:
     """The arguments of one run, after the command that starts Groundshift."""
     args = ["run", "--crop", crop, "--region", region, "--phase", phase, "--water", water]
+    if rainfall:
+        if water != "rainfed":
+            raise ValueError("The rainfall method applies to rain-fed runs only.")
+        args += ["--rainfall", rainfall]
     if baseline.strip():
         args += ["--baseline", baseline.strip()]
     if phase in _PROJECTION_PHASES:

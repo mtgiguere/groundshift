@@ -23,6 +23,7 @@ def load_profile_from_yaml(path: Path) -> dict:
     _check_growing_season(profile)
     _check_winter_season(profile)
     _check_subtropical_season(profile)
+    _check_water_balance(profile)
     _check_anchors(profile)
     return profile
 
@@ -205,6 +206,88 @@ def _check_subtropical_season(profile: dict) -> None:
         if not_suitable is not None and sign * (float(not_suitable) - float(sub_optimum)) < 0:
             raise ValueError(
                 f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
+            )
+    cited = profile.get("threshold_sources") or {}
+    if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):
+        raise ValueError(
+            f"'{key}' has no citation in threshold_sources and no reason under uncited: "
+            "say where the numbers came from, or that nobody knows."
+        )
+
+
+_SEASONS = ("growing_season", "winter_season", "subtropical_season")
+
+
+def _numbers(values, count: int) -> list[float] | None:
+    if not isinstance(values, list) or len(values) != count:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, int | float) for v in values):
+        return None
+    return [float(v) for v in values]
+
+
+def _check_water_balance(profile: dict) -> None:
+    """GAEZ v4's crop water balance (core/envelope/crop_water.py) that can be true,
+    and a crop type for every season it judges."""
+    key = "water_balance"
+    envelope = profile.get("climate_envelope") or {}
+    balance = envelope.get(key)
+    seasons = {name: envelope[name] for name in _SEASONS if envelope.get(name)}
+    if not balance:
+        for name, season in seasons.items():
+            if season.get("water"):
+                raise ValueError(
+                    f"{name} names water type '{season['water']}' but the profile has no "
+                    f"{key}: add one, or remove the name."
+                )
+        return
+    if balance.get("method") != "gaez":
+        raise ValueError(
+            f"{key}: method '{balance.get('method')}' is unknown; the method is 'gaez'."
+        )
+    soil = balance.get("soil_water_mm")
+    if isinstance(soil, bool) or not isinstance(soil, int | float) or not soil > 0:
+        raise ValueError(f"{key}: soil_water_mm must be a positive number of mm, got {soil!r}.")
+    p = balance.get("depletion_fraction")
+    if isinstance(p, bool) or not isinstance(p, int | float) or not 0 < p < 1:
+        raise ValueError(f"{key}: depletion_fraction must be between 0 and 1, got {p!r}.")
+    types = balance.get("crop_types") or {}
+    if not types:
+        raise ValueError(f"{key}: give at least one crop type.")
+    for name, t in types.items():
+        where = f"{key}: crop type '{name}'"
+        stages = _numbers(t.get("stages_pct"), 6)
+        if stages is None or min(stages) < 0:
+            raise ValueError(
+                f"{where}: stages_pct must be six lengths in percent of the cycle (D1, D2a, "
+                "D2b, D3a, D3b, D4; GAEZ v4 Table A4-2.1)."
+            )
+        if abs(sum(stages) - 100) > 1e-6:
+            raise ValueError(f"{where}: stages_pct must add up to 100, not {sum(stages):g}.")
+        kc = _numbers(t.get("kc"), 3)
+        if kc is None or min(kc) <= 0:
+            raise ValueError(f"{where}: kc must be three positive numbers: Kc1, Kc3, Kc5.")
+        ky = _numbers(t.get("ky"), 6)
+        if ky is None or min(ky) < 0:
+            raise ValueError(
+                f"{where}: ky must be six numbers of at least 0, one per stage "
+                "(Ky1, Ky2a, Ky2b, Ky3a, Ky3b, Ky4)."
+            )
+        total = _numbers([t.get("ky_total")], 1)
+        if total is None or total[0] < 0:
+            raise ValueError(f"{where}: ky_total must be a number of at least 0.")
+    if not seasons:
+        raise ValueError(f"{key}: the profile has no season for it to judge.")
+    for name, season in seasons.items():
+        water = season.get("water")
+        if not water:
+            raise ValueError(
+                f"{name} names no water type, so it would not be judged on water: "
+                f"name one of {', '.join(types)}."
+            )
+        if water not in types:
+            raise ValueError(
+                f"{name}: water type '{water}' is not in {key}; it gives {', '.join(types)}."
             )
     cited = profile.get("threshold_sources") or {}
     if not str(cited.get(key) or "").strip() and key not in (profile.get("uncited") or {}):

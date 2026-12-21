@@ -12,8 +12,27 @@ monfreda_crop: wheat  # Monfreda et al. 2008 crop map: anchors are judged where 
 # scored by GAEZ v4's test for hibernating crops (core/envelope/winter.py), and
 # wheat sown in autumn and grown through a mild winter by GAEZ v4's sub-tropical
 # wheat (core/envelope/gaez_profile.py); each cell takes the best of the three
-# seasons, as GAEZ v4's wheat takes the best of its wheat types.
+# seasons, as GAEZ v4's wheat takes the best of its wheat types. Each season's
+# water is judged by GAEZ v4's crop water balance (core/envelope/crop_water.py):
+# daily rain and soil water against the crop's need through that season, in place
+# of Ecocrop's annual rainfall, which stays available (--rainfall annual).
 climate_envelope:
+  water_balance:
+    method: gaez
+    soil_water_mm: 100.0  # GAEZ's reference soil; real soils hold more or less
+    depletion_fraction: 0.55
+    crop_types:  # stages D1, D2a, D2b, D3a, D3b, D4 in % of the cycle; Kc1, Kc3, Kc5; Ky
+      winter wheat:
+        stages_pct: [15, 30, 0, 12, 23, 20]
+        kc: [0.40, 1.15, 0.30]
+        ky: [0.20, 0.20, 0.20, 0.60, 0.50, 0.20]
+        ky_total: 1.05
+      spring wheat:
+        stages_pct: [15, 25, 0, 13, 27, 20]
+        kc: [0.30, 1.10, 0.30]
+        ky: [0.20, 0.20, 0.20, 0.65, 0.55, 0.20]
+        ky_total: 1.15
+
   growing_season:
     method: ecocrop
     crop_cycle_days: {min: 90, max: 250}
@@ -23,6 +42,7 @@ climate_envelope:
       optimal_max: 23.0
       viable_max: 27.0
     killing_temp_c: -20.0
+    water: spring wheat
 
   winter_season:
     method: gaez_winter
@@ -35,6 +55,7 @@ climate_envelope:
       - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}
       - {pre_days: 45, post_days: 135, heat_units: [1500, 1600, 2350, 2700]}
       - {pre_days: 50, post_days: 150, heat_units: [1600, 1700, 2500, 2900]}
+    water: winter wheat
 
   subtropical_season:
     method: gaez_profile
@@ -52,6 +73,7 @@ climate_envelope:
       - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0.167, 0.167]}
       - {days_in: [L2a, L2b], at_most: [0.333, 0.4, 0.4]}
       - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+    water: spring wheat
 
   thresholds:
     annual_precipitation_mm:
@@ -61,6 +83,35 @@ climate_envelope:
       viable_max: 1600.0
 
 threshold_sources:
+  water_balance: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en (IIASA copy,
+    read directly). Water balance (Ch. 3, section 3.4.2): stored water up to Sa x D,
+    with crop water use below Wr = Wx(1 - p) reduced in proportion to the water left;
+    snow below a 0 °C maximum, melt 5.5 mm per °C, sublimation as in the winter
+    season; daily, from rain, snowmelt and the day before. Soil: GAEZ's reference
+    balance, "effective soil depth D of 1m and a soil water holding capacity Smax of
+    100 mm" (Ch. 3); GAEZ's crop yields instead run "8 different levels of soil water
+    holding capacity" and take each cell's from its soil (Ch. 4, Module V): ours is
+    the reference, for climate alone. Water before sowing: the reference balance with
+    Table 3-4's Kc (0.5 rising to 1.0 over a month once the mean passes 5 °C; 0.2 from
+    0 to 5 °C; 0.1 or 0.0 below; 1.0 year-round where every day is above 5 °C). Ours:
+    the table's 0.5, where the text (Ch. 3, p. 27) says the rise starts at 0.4; the
+    rise starts on the first warm day, where the table holds 0.5 until the growing
+    period starts (its case 1); dormant winter days use the same cold-season Kc and
+    count in no stage.
+    Crop need Kc x ET0, Kc by stage (D1 at Kc1, D2 rising to Kc3, D3 at Kc3, D4
+    falling to Kc5); fc2 = min(1 - KyT(1 - ETa/ETm) over the cycle, and the same by
+    stage with each stage's Ky) (Ch. 4, p. 61). Stage lengths, Kc and Ky: Table A4-2.1,
+    "Wheat (winter)" and "Wheat (spring)". Sub-tropical wheat and the Ecocrop season
+    take the spring set (ours: Table A4-2.1 lists only winter and spring wheat;
+    sub-tropical cultivars share spring wheat's photosynthesis curve, 1 against
+    winter wheat's 2, Table A4-6.1). Depletion fraction p 0.55 for spring and winter
+    wheat, adjusted "p = pTable 22 + 0.04 (5 - ETc)", 0.1 to 0.8 (Allen et al. 1998,
+    FAO-56, Table 22 and its note): GAEZ gives wheat "soil water depletion factor
+    group" 6 (Table A4-6.1) but publishes no table of the groups. Not applied: GAEZ's
+    adjustment of Kc for local wind and humidity (Ch. 4), and its initial Kc from the
+    frequency of wetting (the worked example's tropical wheat, Table A4-7.2, has
+    KcI 0.22-0.38 and KcM 1.07).
   growing_season: >-
     FAO Ecocrop, Triticum aestivum (id 2114, read directly; same values in the
     Recocrop 0.4-2 parameter table, "Wheat, common"): temperature optimal 15-23,
@@ -115,7 +166,8 @@ threshold_sources:
     requires every month to reach them (at least 122 mm a month for the optimum):
     that scores Beauce, France (about 630 mm a year, 50 mm a month, among the
     highest wheat yields anywhere) at 0.06. Rain-fed: irrigated wheat (Punjab) is
-    not modelled.
+    not modelled. Scored only with --rainfall annual: by default the crop water
+    balance judges wheat's water instead.
 
 not_scored:
   heat at grain filling: >-

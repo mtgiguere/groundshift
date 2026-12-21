@@ -20,16 +20,13 @@ from groundshift.core.calibration.crop_area import (
 from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureContext
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
-from groundshift.core.envelope.climate_envelope import scored_variables
+from groundshift.core.envelope.climate_envelope import profile_seasons, scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
-from groundshift.core.envelope.ecocrop import EcocropSeason
 from groundshift.core.envelope.era5_source import ERA5Source
-from groundshift.core.envelope.gaez_profile import ProfileSeason
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
-from groundshift.core.envelope.water import WATER_REGIMES, for_water_regime
-from groundshift.core.envelope.winter import WinterSeason
+from groundshift.core.envelope.water import RAINFALL_METHODS, WATER_REGIMES, for_water_regime
 from groundshift.core.envelope.worldclim_future_source import (
     DEFAULT_GCMS,
     WorldClimFutureSource,
@@ -151,6 +148,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     run.add_argument(
+        "--rainfall",
+        default=None,
+        choices=list(RAINFALL_METHODS),
+        help=(
+            "How a rain-fed run judges water (default: the crop's own). balance: GAEZ v4's "
+            "crop water balance, day by day through each season (FAO-56 crop need, FAO-33 "
+            "yield response), for crops that define one; annual: the crop's rainfall limits, "
+            "e.g. FAO Ecocrop's annual rainfall."
+        ),
+    )
+    run.add_argument(
         "--gaez",
         action="store_true",
         help=(
@@ -188,6 +196,7 @@ def _choices() -> dict:
         "regions": regions,
         "phases": list(_RUNNERS),
         "water": list(WATER_REGIMES),
+        "rainfall": list(RAINFALL_METHODS),
         "default_baseline": DEFAULT_BASELINE,
         "default_gcms": list(DEFAULT_GCMS),
     }
@@ -271,7 +280,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             "--gaez compares with GAEZ v5's rain-fed, low-input layer, which answers a "
             "different question from an irrigated run; run --gaez without --water irrigated."
         )
-    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
+    profile = _for_water(load_profile_from_yaml(profile_path), args)
     if args.source == "era5":
         if args.baseline is not None:
             raise SystemExit(
@@ -316,7 +325,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(f"  baseline: {source.provenance_for(scored_variables(profile))}")
-    _print_water(args.water)
+    _print_water(args, profile)
     _print_caveats(profile)
     _print_plugins(result.suitability.plugins)
     print(f"  cells:   {len(finite)} scored, {len(viable)} viable (score > 0)")
@@ -449,16 +458,44 @@ _WATER_LINES = {
 }
 
 
-def _for_water(profile: dict, regime: str) -> dict:
-    # Rain-fed and irrigated runs answer different questions (core/envelope/water.py).
+def _for_water(profile: dict, args: argparse.Namespace) -> dict:
+    # Rain-fed and irrigated runs answer different questions, and a rain-fed run
+    # judges water by the crop water balance or by rainfall limits (core/envelope/water.py).
     try:
-        return for_water_regime(profile, regime)
+        return for_water_regime(profile, args.water, args.rainfall)
     except ValueError as exc:
         raise SystemExit(str(exc))
 
 
-def _print_water(regime: str) -> None:
-    print(f"  water:   {_WATER_LINES[regime]}")
+def _candidate(profile: dict, args: argparse.Namespace) -> dict:
+    # A crop compared in prescribe judges water the asked way where it can: a crop
+    # without a water balance is judged by its rainfall limits under --rainfall balance.
+    has_balance = bool(profile["climate_envelope"].get("water_balance"))
+    rainfall = args.rainfall if args.rainfall != "balance" or has_balance else None
+    return for_water_regime(profile, args.water, rainfall)
+
+
+def _water_line(args: argparse.Namespace, profile: dict) -> str:
+    # The regime, and for a rain-fed run how its rainfall was judged when there was a choice.
+    line = _WATER_LINES[args.water]
+    envelope = profile["climate_envelope"]
+    if envelope.get("water_balance"):
+        how = (
+            "--rainfall balance"
+            if args.rainfall
+            else "default; --rainfall annual for the profile's rainfall limits"
+        )
+        # The balance judges too little rain; rainfall totals keep their upper limits.
+        upper = [n for n in (envelope.get("thresholds") or {}) if n.endswith("_mm")]
+        too_much = f", too much of it by the upper limits of {', '.join(upper)}" if upper else ""
+        return f"{line}; rainfall judged by GAEZ v4's crop water balance{too_much} ({how})"
+    if args.rainfall == "annual":
+        return f"{line}; rainfall judged by the profile's rainfall limits (--rainfall annual)"
+    return line
+
+
+def _print_water(args: argparse.Namespace, profile: dict) -> None:
+    print(f"  water:   {_water_line(args, profile)}")
 
 
 def _plugins_of(*results: SuitabilityResult) -> list[str]:
@@ -478,24 +515,16 @@ def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
 
 def _season_lines(profile: dict) -> list[str]:
     # How a growing season is scored (core/envelope/ecocrop.py, winter.py, gaez_profile.py).
-    season = profile["climate_envelope"].get("growing_season")
-    winter = profile["climate_envelope"].get("winter_season")
-    subtropical = profile["climate_envelope"].get("subtropical_season")
-    lines = []
-    if season:
-        lines.append(
-            f"growing season: {EcocropSeason.from_profile(season).calculator().definition}"
-        )
-    if winter:
-        lines.append(f"winter season: {WinterSeason.from_profile(winter).calculator().definition}")
-    if subtropical:
-        typed = ProfileSeason.from_profile(subtropical)
-        lines.append(f"{typed.name}: {typed.calculator().definition}")
-    if len([s for s in (season, winter, subtropical) if s]) > 1:
+    seasons = profile_seasons(profile)
+    lines = [f"{label}: {season.calculator().definition}" for label, season in seasons]
+    if len(seasons) > 1:
         lines.append(
             "seasons: each cell scores the best of its seasons, as GAEZ v4 scores wheat "
             '(the better of spring wheat and "winter, sub-tropical and tropical highland wheat")'
         )
+    water = next((season.water for _, season in seasons if season.water), None)
+    if water is not None:
+        lines.append(f"water balance: {water.describe()}")
     return lines
 
 
@@ -560,7 +589,7 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     if not profile_path.exists():
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
-    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
+    profile = _for_water(load_profile_from_yaml(profile_path), args)
     future = future_source(args.gcm)
     runner = PredictPhaseRunner(
         future,
@@ -581,7 +610,7 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     print(f"  crop:    {args.crop}")
     print(f"  region:  {args.region}")
     print(_climate_provenance(future, profile))
-    _print_water(args.water)
+    _print_water(args, profile)
     _print_caveats(profile)
     # Each projection names its own; the same plugin on the same data is listed once.
     _print_plugins(_plugins_of(*(p.suitability for p in result.projections)))
@@ -624,7 +653,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     if not profile_path.exists():
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
-    profile = _for_water(load_profile_from_yaml(profile_path), args.water)
+    profile = _for_water(load_profile_from_yaml(profile_path), args)
     baseline, baseline_range = baseline_source(args.baseline)
     future = future_source(args.gcm)
 
@@ -650,7 +679,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     loss = loss_detector.detect(describe_result, result)
 
     candidates = [
-        for_water_regime(load_profile_from_yaml(p), args.water)
+        _candidate(load_profile_from_yaml(p), args)
         for p in sorted(_PROFILES_DIR.glob("*.yaml"))
         if p.stem != args.crop
     ]
@@ -661,7 +690,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance_for(scored_variables(profile))}")
     print(_climate_provenance(future, profile))
-    _print_water(args.water)
+    _print_water(args, profile)
     _print_caveats(profile)
     plugins = _plugins_of(
         describe_result.suitability, *(p.suitability for p in predict_result.projections)
@@ -764,7 +793,7 @@ def _about(args: argparse.Namespace, profile: dict, data: list[str], plugins, **
         "crop": args.crop,
         "region": args.region,
         "phase": args.phase,
-        "water": _WATER_LINES[args.water],
+        "water": _water_line(args, profile),
         "data": list(data),
         # Nothing when the crop is scored year-round, as the console prints nothing.
         **({"seasons": seasons} if (seasons := _season_lines(profile)) else {}),

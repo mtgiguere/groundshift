@@ -6,6 +6,8 @@ the result is the best planting date. Expected values below follow Recocrop's
 source (R/params.R, src/ecocrop.cpp) by hand.
 """
 
+import math
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -59,6 +61,14 @@ def test_season_length_is_the_shortest_cycle_plus_up_to_30_days_rounded_to_15():
 def test_season_rainfall_becomes_monthly_limits_as_recocrop_divides_it():
     # Mean cycle 170 days; divisors (200, 185, 155, 140) / 30, rounded.
     assert EcocropSeason.from_profile(WHEAT).monthly_rain_mm == (45, 122, 174, 343)
+
+
+def test_an_open_rainfall_bound_stays_open_and_scores_as_no_limit():
+    # A crop water balance judges too little rain; the upper limits still judge too much.
+    rain = {**WHEAT["season_rain_mm"], "viable_min": -math.inf, "optimal_min": -math.inf}
+    season = EcocropSeason.from_profile({**WHEAT, "season_rain_mm": rain})
+    assert season.monthly_rain_mm == (-math.inf, -math.inf, 174, 343)
+    assert "monthly rainfall at most 174/343 mm" in season.calculator().definition
 
 
 def test_half_months_put_the_1st_between_two_months_and_the_15th_on_the_month():

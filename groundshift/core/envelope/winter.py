@@ -37,7 +37,13 @@ it like this, and this module follows it:
    Table A4-3.2). The year must hold the whole cycle: pre days, the dormant
    span and post days. The best cycle counts.
 
-The score is the smaller of the vernalization and heat factors.
+The score is the smaller of the vernalization and heat factors. When the
+profile judges water by GAEZ's crop water balance (crop_water.py), each cycle's
+score is multiplied by its water factor, as GAEZ multiplies yield by fc2, and
+the best cycle counts. The crop is sown pre days before the first day below
+5 °C; through the dormant span the soil keeps its balance at the reference
+crop's cold-day Kc (GAEZ v4 Table 3-4), and those days count in no crop stage
+(ours: GAEZ does not say how its stages treat dormancy).
 
 Monthly means become pseudo-daily values by linear interpolation between
 mid-month days; GAEZ versions before v4 used quadratic splines for the same
@@ -59,36 +65,17 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.crop_water import CropWater
+from groundshift.core.envelope.daily import DAYS as _DAYS
+from groundshift.core.envelope.daily import daily_weather, snow_day
+from groundshift.core.envelope.daily import pseudo_daily as pseudo_daily  # re-exported
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
-from groundshift.core.envelope.water_balance import monthly_et0
 
-_DAYS = 365
-_DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
-# 0-based day of the 15th of each month in a 365-day year.
-_MID_MONTH = np.array([14, 44, 73, 104, 134, 165, 195, 226, 257, 287, 318, 348])
 # Fischer et al. 2002, Table 3.2: seasonality (warmest minus coldest month).
 _OCEANIC_BELOW_C = 20.0
 _CONTINENTAL_ABOVE_C = 35.0
 # GAEZ v4 Table A4-3.2: no post-dormancy cycle day above 30 °C (L1a + L1b = 0).
 _HOT_DAY_C = 30.0
-
-
-def _interpolation_weights() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    day = np.arange(_DAYS)
-    nodes = np.concatenate([_MID_MONTH - _DAYS, _MID_MONTH, _MID_MONTH + _DAYS])
-    months = np.tile(np.arange(12), 3)
-    hi = np.searchsorted(nodes, day, side="right")
-    lo = hi - 1
-    w = (day - nodes[lo]) / (nodes[hi] - nodes[lo])
-    return months[lo], months[hi], w
-
-
-_LO, _HI, _W = _interpolation_weights()
-
-
-def pseudo_daily(monthly: np.ndarray) -> np.ndarray:
-    """365 daily values from 12 monthly means (last axis), linear between mid-months."""
-    return monthly[..., _LO] * (1 - _W) + monthly[..., _HI] * _W
 
 
 def wang_engel(t: np.ndarray, tn: float, topt: float, tx: float) -> np.ndarray:
@@ -105,10 +92,6 @@ def cold_kill_c(seasonality: np.ndarray, oceanic: float, continental: float) -> 
     return np.interp(seasonality, [_OCEANIC_BELOW_C, _CONTINENTAL_ABOVE_C], [oceanic, continental])
 
 
-# GAEZ v4 Ch. 3 snow balance (also Fischer et al. 2002): snow below a 0 °C
-# maximum, melt 5.5 mm per °C of maximum above it.
-_SNOW_BELOW_C = 0.0
-_MELT_MM_PER_C = 5.5
 # Sturm et al. (2010), Table 3: prairie snow, test dataset mean bulk density.
 _SNOW_DENSITY_G_CM3 = 0.26
 # Fischer et al. (2002), Eq. 3.6: the limit falls 0.11 °C per cm of snow, to -22.
@@ -119,16 +102,12 @@ _KILL_FLOOR_C = -22.0
 def snow_balance(ta: np.ndarray, tx: np.ndarray, pr: np.ndarray, et0: np.ndarray) -> np.ndarray:
     """Snow water on the ground at the end of each day, mm (rows, days).
 
-    GAEZ v4 Ch. 3: Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow.
+    GAEZ v4 Ch. 3: Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow (daily.snow_day).
     """
     sb = np.zeros(ta.shape[0])
     out = np.empty_like(ta, dtype="float64")
     for j in range(ta.shape[1]):
-        warm = tx[:, j] > _SNOW_BELOW_C
-        snow = np.where(warm, 0.0, pr[:, j])
-        melt = np.where(warm, np.minimum(_MELT_MM_PER_C * (tx[:, j] - _SNOW_BELOW_C), sb), 0.0)
-        ks = np.where(warm, np.where(ta[:, j] < 0.0, 0.1, 0.2), 0.0)
-        sb = np.maximum(sb - melt - ks * et0[:, j] + snow, 0.0)
+        sb, _, _ = snow_day(sb, ta[:, j], tx[:, j], pr[:, j], et0[:, j])
         out[:, j] = sb
     return out
 
@@ -152,9 +131,10 @@ class WinterSeason:
     vd100: float
     after_days: int
     cycles: tuple[tuple[int, int, tuple[float, float, float, float]], ...]
+    water: CropWater | None = None
 
     @classmethod
-    def from_profile(cls, block: dict) -> WinterSeason:
+    def from_profile(cls, block: dict, water: CropWater | None = None) -> WinterSeason:
         if block.get("method") != "gaez_winter":
             raise ValueError(
                 f"winter_season: method '{block.get('method')}' is unknown; "
@@ -178,6 +158,7 @@ class WinterSeason:
             vd100=float(vern["vd100"]),
             after_days=int(vern["after_days"]),
             cycles=cycles,
+            water=water,
         )
 
     @staticmethod
@@ -196,23 +177,15 @@ class WinterSeason:
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
         tavg = climate.tavg.transpose(..., "month")
         dims = [d for d in tavg.dims if d != "month"]
-        monthly = tavg.values.reshape(-1, 12)
-        tmax = climate.tmax.transpose(..., "month").values.reshape(-1, 12)
-        rain = climate.prec.transpose(..., "month").values.reshape(-1, 12)
-        et0 = monthly_et0(climate).transpose(..., "month").values.reshape(-1, 12)
-        missing = np.isnan(monthly).any(axis=1) | np.isnan(tmax).any(axis=1)
-        missing |= np.isnan(rain).any(axis=1)
-        clean = lambda a: np.where(missing[:, None], 0.0, a)  # noqa: E731
-        per_day = np.array(_DAYS_IN_MONTH, dtype="float64")
-        curves = {
-            "ta": pseudo_daily(clean(monthly)),
-            "tx": pseudo_daily(clean(tmax)),
-            "pr": pseudo_daily(clean(rain) / per_day),
-            "et0": pseudo_daily(clean(et0) / per_day),
-        }
-        seasonality = clean(monthly).max(axis=1) - clean(monthly).min(axis=1)
+        weather, missing = daily_weather(climate)
+        curves = {"ta": weather.ta, "tx": weather.tx, "pr": weather.pr, "et0": weather.et0}
+        monthly = np.where(missing[:, None], 0.0, tavg.values.reshape(-1, 12))
+        seasonality = monthly.max(axis=1) - monthly.min(axis=1)
         base_kill = cold_kill_c(seasonality, self.cold_kill_oceanic_c, self.cold_kill_continental_c)
-        result = self._score_rows(*self._rows(curves), base_kill)
+        water = None
+        if self.water is not None:
+            water = (weather, curves["ta"].argmax(axis=1))
+        result = self._score_rows(*self._rows(curves), base_kill, water)
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
         return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
@@ -226,17 +199,22 @@ class WinterSeason:
         doy = (warmest[:, None] + np.arange(length)[None, :]) % _DAYS
         return tuple(np.take_along_axis(curves[c], doy, axis=1) for c in ("ta", "tx", "pr", "et0"))
 
-    def _score_rows(self, ta, tx, pr, et0, base_kill) -> np.ndarray:
+    def _score_rows(self, ta, tx, pr, et0, base_kill, water=None) -> np.ndarray:
         count = (ta[:, :_DAYS] < self.dormancy_below_c).sum(axis=1)
         dormant = np.flatnonzero((count > 0) & (count <= self.dormancy_max_days))
         result = np.zeros(len(ta))
         if dormant.size:
             # Only cells with a dormancy can score; the rest are 0 and skip the work.
             rows = (a[dormant] for a in (ta, tx, pr, et0, base_kill))
-            result[dormant] = self._score_dormant(*rows)
+            context = None
+            if water is not None:
+                weather, warmest = water
+                local = weather.rows(dormant)
+                context = (local, self.water.soil.reference(local), warmest[dormant])
+            result[dormant] = self._score_dormant(*rows, context)
         return result
 
-    def _score_dormant(self, ta, tx, pr, et0, base_kill) -> np.ndarray:
+    def _score_dormant(self, ta, tx, pr, et0, base_kill, water=None) -> np.ndarray:
         year = ta[:, :_DAYS]
         cold = year < self.dormancy_below_c
         first = np.argmax(cold, axis=1)
@@ -253,15 +231,37 @@ class WinterSeason:
         vd50 = self.vd100 / 2
         vernalization = vd**5 / (vd50**5 + vd**5)
 
-        heat = np.zeros(len(ta))
+        best = np.zeros(len(ta))
         for pre, post, limits in self.cycles:
             in_cycle = (day > last[:, None]) & (day <= (last + post)[:, None])
             tsum = np.where(in_cycle & (ta > 0), ta, 0.0).sum(axis=1)
             cool = ~(in_cycle & (ta > _HOT_DAY_C)).any(axis=1)
             fits = pre + span + post <= _DAYS
-            heat = np.maximum(heat, np.where(cool & fits, self.heat_factor(tsum, limits), 0.0))
+            heat = np.where(cool & fits, self.heat_factor(tsum, limits), 0.0)
+            cycle = np.where(ok, np.minimum(vernalization, heat), 0.0)
+            if water is not None:
+                cycle = cycle * self._water_factor(water, cycle > 0, first, span, pre, post)
+            best = np.maximum(best, cycle)
+        return best
 
-        return np.where(ok, np.minimum(vernalization, heat), 0.0)
+    def _water_factor(self, water, live, first, span, pre, post) -> np.ndarray:
+        """fc2 of each live cell's calendar: pre days, the dormant span, post days."""
+        weather, reference, warmest = water
+        factor = np.ones(len(live))
+        rows = np.flatnonzero(live)
+        if not rows.size:
+            return factor
+        span = span[rows][:, None]
+        cycle_kc, cycle_stage = self.water.calendar(pre + post)
+        c = np.arange(pre + int(span.max()) + post)[None, :]
+        dormant = (c >= pre) & (c < pre + span)
+        after = c >= pre + span + post
+        cycle_day = np.clip(np.where(c < pre, c, c - span), 0, pre + post - 1)
+        kc = np.where(dormant, np.nan, np.where(after, 0.0, cycle_kc[cycle_day]))
+        stage = np.where(dormant | after, -1, cycle_stage[cycle_day])
+        sowing = (warmest[rows] + first[rows] - pre) % _DAYS
+        factor[rows] = self.water.run(weather, reference, rows, sowing, kc, stage)
+        return factor
 
     def calculator(self) -> Calculator:
         cycles = ", ".join(f"{pre}+{post}" for pre, post, _ in self.cycles)
@@ -275,6 +275,8 @@ class WinterSeason:
             f"{self.vd100:g} days); then the best crop cycle ({cycles} days) by heat units above "
             f"0 °C after the winter, with no day above {_HOT_DAY_C:g} °C"
         )
+        if self.water is not None:
+            definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
         caveat = (
             "daily values are interpolated from monthly means, as GAEZ reads its temperature "
             "profile from the seasonal curve, so single cold snaps and heat waves are not seen; "
