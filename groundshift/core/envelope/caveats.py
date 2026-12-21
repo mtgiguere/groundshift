@@ -8,10 +8,8 @@ known weaknesses of the methods behind the variables scored.
 
 import math
 
-from groundshift.core.envelope.ecocrop import EcocropSeason
-from groundshift.core.envelope.gaez_profile import ProfileSeason
+from groundshift.core.envelope.climate_envelope import profile_seasons
 from groundshift.core.envelope.monthly import Calculator
-from groundshift.core.envelope.winter import WinterSeason
 
 # The range each variable takes on land, 60°S to 84°N, in WorldClim 2.1's
 # 1970-2000 normals at 10′ (checked by an integration test). An optimum
@@ -50,18 +48,16 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
         calculator = calculators.get(variable)
         if calculator is not None and calculator.caveat:
             caveats.append(f"{variable}: {calculator.caveat}")
-    season = (profile.get("climate_envelope") or {}).get("growing_season")
-    if season:
-        caveat = EcocropSeason.from_profile(season).calculator().caveat
-        if caveat:
-            caveats.append(f"growing season: {caveat}")
-    winter = (profile.get("climate_envelope") or {}).get("winter_season")
-    if winter:
-        caveats.append(f"winter season: {WinterSeason.from_profile(winter).calculator().caveat}")
-    subtropical = (profile.get("climate_envelope") or {}).get("subtropical_season")
-    if subtropical:
-        season = ProfileSeason.from_profile(subtropical)
-        caveats.append(f"{season.name}: {season.calculator().caveat}")
+    if profile.get("climate_envelope"):
+        seasons = profile_seasons(profile)
+        caveats += [
+            f"{label}: {season.calculator().caveat}"
+            for label, season in seasons
+            if season.calculator().caveat
+        ]
+        water = next((season.water for _, season in seasons if season.water), None)
+        if water is not None:
+            caveats.append(f"water balance: {water.caveat()}")
     return caveats
 
 

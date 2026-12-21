@@ -27,6 +27,7 @@ import pytest
 
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
 from groundshift.core.envelope.worldclim_monthly_provider import (
     WorldClimHistoricalProvider,
@@ -87,7 +88,8 @@ def _baseline(kind: str):
 def phases(request):
     _skip_if_no_data()
     profile_path, baseline_kind = request.param
-    profile = load_profile_from_yaml(profile_path)
+    # Scored as a run scores it: rain-fed, rain judged the crop's own way.
+    profile = for_water_regime(load_profile_from_yaml(profile_path), "rainfed")
     baseline = _baseline(baseline_kind)
     future = WorldClimFutureSource(
         _FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM], calculators=load_calculators()

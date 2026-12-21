@@ -17,6 +17,11 @@ monthly climate, and this module follows that code step by step:
 4. A planting date's score is its season's worst half-month; the cell's
    score is the best planting date, wrapping across the new year.
 
+When the profile judges water by GAEZ's crop water balance (crop_water.py),
+each planting date is also scored on water over its season, from the 1st or
+the 15th, and takes the smaller of the two, as Recocrop takes the worst of its
+factors; the best planting date is then chosen on both.
+
 The result is one score per cell, 0 to 1, scored alongside the profile's
 other thresholds (minimum of all).
 """
@@ -29,10 +34,15 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.crop_water import CropWater
+from groundshift.core.envelope.daily import daily_weather
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
 
 _ORDER = ("viable_min", "optimal_min", "optimal_max", "viable_max")
 _HALF_MONTH_DAYS = 15
+_MONTH_STARTS = np.cumsum([0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30])
+# The day of the year (0-364) each half-month planting date falls on: the 1st, the 15th.
+HALF_MONTH_STARTS = np.stack([_MONTH_STARTS, _MONTH_STARTS + 14], axis=1).ravel()
 
 
 def half_months(monthly: np.ndarray) -> np.ndarray:
@@ -44,10 +54,14 @@ def half_months(monthly: np.ndarray) -> np.ndarray:
     return steps
 
 
+def planting_windows(step_scores: np.ndarray, window: int) -> np.ndarray:
+    """For each of 24 planting dates, the worst score in the next `window` half-months."""
+    return np.stack([np.roll(step_scores, -k, axis=0) for k in range(window)]).min(axis=0)
+
+
 def best_planting_window(step_scores: np.ndarray, window: int) -> np.ndarray:
     """Best over 24 planting dates of the worst score in the next `window` half-months."""
-    worst = np.stack([np.roll(step_scores, -k, axis=0) for k in range(window)]).min(axis=0)
-    return worst.max(axis=0)
+    return planting_windows(step_scores, window).max(axis=0)
 
 
 def _trapezoid(values: np.ndarray, limits: tuple[float, float, float, float]) -> np.ndarray:
@@ -69,9 +83,10 @@ class EcocropSeason:
     mean_temp_c: tuple[float, float, float, float]
     season_rain_mm: tuple[float, float, float, float] | None = None
     killing_temp_c: float | None = None
+    water: CropWater | None = None
 
     @classmethod
-    def from_profile(cls, block: dict) -> EcocropSeason:
+    def from_profile(cls, block: dict, water: CropWater | None = None) -> EcocropSeason:
         if block.get("method") != "ecocrop":
             raise ValueError("growing_season: method must be 'ecocrop'.")
         cycle = block["crop_cycle_days"]
@@ -86,6 +101,7 @@ class EcocropSeason:
                 else None
             ),
             killing_temp_c=None if killing is None else float(killing),
+            water=water,
         )
 
     @property
@@ -94,7 +110,7 @@ class EcocropSeason:
         return _HALF_MONTH_DAYS * round(days / _HALF_MONTH_DAYS)
 
     @property
-    def monthly_rain_mm(self) -> tuple[int, int, int, int] | None:
+    def monthly_rain_mm(self) -> tuple[float, float, float, float] | None:
         if self.season_rain_mm is None:
             return None
         mean = (self.cycle_min_days + self.cycle_max_days) / 2
@@ -102,8 +118,10 @@ class EcocropSeason:
             (mean + 30, mean - 30) if self.cycle_max_days > self.cycle_min_days else (mean, mean)
         )
         divisors = (wide, (mean + wide) / 2, (mean + narrow) / 2, narrow)
+        # An open bound (no limit on that side) stays open.
         return tuple(
-            round(r / (d / 30)) for r, d in zip(self.season_rain_mm, divisors, strict=True)
+            round(r / (d / 30)) if math.isfinite(r) else r
+            for r, d in zip(self.season_rain_mm, divisors, strict=True)
         )
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
@@ -118,9 +136,33 @@ class EcocropSeason:
             steps.append(_trapezoid(tmin, (k - 1, k + 1, math.inf, math.inf)))
         step_scores = np.minimum.reduce(steps)
         window = math.ceil(self.duration_days / _HALF_MONTH_DAYS)
-        best = best_planting_window(step_scores, window)
+        by_date = planting_windows(step_scores, window)
+        if self.water is not None:
+            by_date = self._with_water(climate, by_date)
         template = tavg.isel(month=0, drop=True)
-        return template.copy(data=best)
+        return template.copy(data=by_date.max(axis=0))
+
+    def _with_water(self, climate: MonthlyClimate, by_date: np.ndarray) -> np.ndarray:
+        """Each planting date's score, the smaller of temperature and water."""
+        weather, missing = daily_weather(climate)
+        flat = by_date.reshape(len(by_date), -1).copy()
+        # A cell without rainfall cannot be judged on water.
+        flat[:, missing] = np.nan
+        # Cells no planting date suits on temperature stay 0 and skip the work.
+        cells = np.flatnonzero(~missing & (np.nan_to_num(flat).max(axis=0) > 0))
+        if cells.size:
+            local = weather.rows(cells)
+            # Water cannot raise a date that temperature scores 0, so it is not run.
+            fc2 = self.water.season_factor(
+                local,
+                self.water.soil.reference(local),
+                np.arange(len(cells)),
+                HALF_MONTH_STARTS,
+                self.duration_days,
+                needed=(np.nan_to_num(flat[:, cells]) > 0).T,
+            )
+            flat[:, cells] = np.minimum(flat[:, cells], fc2.T)
+        return flat.reshape(by_date.shape)
 
     def calculator(self) -> Calculator:
         definition = (
@@ -129,8 +171,12 @@ class EcocropSeason:
             f"{'/'.join(f'{t:g}' for t in self.mean_temp_c)} °C"
         )
         if self.monthly_rain_mm is not None:
-            rain = "/".join(str(r) for r in self.monthly_rain_mm)
-            definition += f" and monthly rainfall {rain} mm"
+            limits = self.monthly_rain_mm
+            if math.isinf(limits[0]) and math.isinf(limits[1]):
+                definition += f" and monthly rainfall at most {limits[2]:g}/{limits[3]:g} mm"
+            else:
+                rain = "/".join(f"{r:g}" for r in limits)
+                definition += f" and monthly rainfall {rain} mm"
         caveat = ""
         if self.killing_temp_c is not None:
             definition += f", minimum temperature above {self.killing_temp_c:g} °C"
@@ -138,4 +184,6 @@ class EcocropSeason:
                 "killing cold is checked against the monthly mean minimum temperature, "
                 "which is milder than the coldest nights, so frost kill may be missed"
             )
+        if self.water is not None:
+            definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
         return Calculator(self.score, definition, caveat)

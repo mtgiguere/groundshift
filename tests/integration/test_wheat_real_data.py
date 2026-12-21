@@ -1,6 +1,8 @@
 """Wheat's seasons on real climate (Ecocrop's planting window, GAEZ v4's winter
-wheat and sub-tropical wheat): wheat regions score, places wheat cannot grow do
-not, and the limitation the profile declares shows.
+wheat and sub-tropical wheat, each judged on GAEZ v4's crop water balance):
+wheat regions score, places wheat cannot grow do not, and the limitation the
+profile declares shows. Scored as a run scores it: rain-fed, water judged by the
+balance unless the test says otherwise.
 
 Uses the CLI's default baseline (WorldClim 2.1 historical monthly weather,
 1981-2000); skipped when it is missing (python scripts/ingest/download_worldclim_historical.py).
@@ -13,6 +15,7 @@ import pytest
 
 from groundshift.cli import baseline_source
 from groundshift.core.envelope.climate_envelope import compute_envelope
+from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.models.bounding_box import BoundingBox
 
@@ -23,9 +26,10 @@ _PROFILE = Path(__file__).parents[2] / "crop_profiles" / "wheat.yaml"
 def score():
     try:
         source, time_range = baseline_source()
-        profile = load_profile_from_yaml(_PROFILE)
+        raw = load_profile_from_yaml(_PROFILE)
 
-        def _score(bbox):
+        def _score(bbox, rainfall=None):
+            profile = for_water_regime(raw, "rainfed", rainfall)
             region = BoundingBox(min_lon=bbox[0], min_lat=bbox[1], max_lon=bbox[2], max_lat=bbox[3])
             return float(np.nanmean(compute_envelope(profile, source, region, time_range).values))
 
@@ -94,13 +98,36 @@ def test_siberian_winters_are_too_long_for_winter_wheat(winter_test):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("place", ["Kansas", "Henan, North China Plain"])
-def test_winter_wheat_belts_with_enough_rain_score_well(score, place):
+@pytest.mark.parametrize("place", ["Kansas", "Poltava, Ukraine"])
+def test_winter_wheat_belts_with_rain_in_their_season_score_well(score, place):
     # Kansas's summers are too hot for a spring season; with winter wheat it
-    # scores well. Drier belts (Montana about 380 mm a year, Poltava about 520)
-    # pass the winter test but are held down by annual rainfall (Ecocrop's
-    # optimum 750-900 mm).
-    assert score(_WINTER_BELTS[place]) > 0.5
+    # scores well. Poltava's 520 mm a year held it to 0.49 on Ecocrop's annual
+    # rainfall (optimum 750-900 mm); judged on the water the crop gets while it
+    # grows, it scores 0.69 (GAEZ v5's moisture factor: 0.75).
+    assert score(_WINTER_BELTS[place]) > 0.6
+
+
+@pytest.mark.integration
+def test_rain_that_falls_after_the_harvest_does_not_water_the_crop(score):
+    # Henan's 650 mm a year pass Ecocrop's annual rainfall, but most falls in the
+    # July-August monsoon, between harvest in June and sowing in October, and the
+    # summer's evaporation takes it: rain-fed winter wheat is short of water.
+    henan = _WINTER_BELTS["Henan, North China Plain"]
+    assert score(henan, "annual") > 0.7
+    assert 0.3 < score(henan) < 0.55
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "bbox",
+    [(40, 36, 42, 37), (116, -33, 118, -31), (-5.5, 33.5, -4.5, 34.2)],
+    ids=["NE Syria", "WA wheatbelt", "Morocco Saiss"],
+)  # fmt: skip
+def test_winter_rain_lands_score_on_the_rain_their_wheat_grows_in(score, bbox):
+    # Little rain a year (Ecocrop's annual rainfall: 0.13 to 0.37), but it falls
+    # in the cool season, when wheat grows there.
+    assert score(bbox, "annual") < 0.4
+    assert score(bbox) > 0.55
 
 
 @pytest.fixture(scope="module")

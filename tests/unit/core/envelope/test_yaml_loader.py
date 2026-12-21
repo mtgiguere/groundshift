@@ -363,3 +363,92 @@ def test_an_elevation_band_is_two_numbers(tmp_path, band):
     lines = f"    elevation_m: {band}\n    elevation_source: Moat et al. 2017\n"
     with pytest.raises(ValueError, match="elevation_m"):
         load_profile_from_yaml(_anchor_file(tmp_path, lines))
+
+
+# --- water_balance (GAEZ v4's crop water balance, named by each season)
+
+_WATER_YAML = """
+crop_id: test
+climate_envelope:
+  water_balance:
+    method: gaez
+    soil_water_mm: 100
+    depletion_fraction: 0.55
+    crop_types:
+      spring wheat:
+        stages_pct: [15, 25, 0, 13, 27, 20]
+        kc: [0.30, 1.10, 0.30]
+        ky: [0.20, 0.20, 0.20, 0.65, 0.55, 0.20]
+        ky_total: 1.15
+  growing_season:
+    method: ecocrop
+    crop_cycle_days: {min: 90, max: 250}
+    mean_temp_c: {viable_min: 5, optimal_min: 15, optimal_max: 23, viable_max: 27}
+    water: spring wheat
+  thresholds: {}
+"""
+_WATER_CITED = "threshold_sources:\n  growing_season: Ecocrop\n  water_balance: GAEZ v4\n"
+
+
+def _water_file(tmp_path, text=_WATER_YAML, extra=_WATER_CITED):
+    path = tmp_path / "test.yaml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
+def test_a_cited_water_balance_loads(tmp_path):
+    envelope = load_profile_from_yaml(_water_file(tmp_path))["climate_envelope"]
+    assert envelope["growing_season"]["water"] == "spring wheat"
+
+
+def test_a_water_balance_must_say_where_its_numbers_came_from(tmp_path):
+    extra = "threshold_sources:\n  growing_season: Ecocrop\n"
+    with pytest.raises(ValueError, match="water_balance"):
+        load_profile_from_yaml(_water_file(tmp_path, extra=extra))
+
+
+@pytest.mark.parametrize(
+    ("good", "bad", "match"),
+    [
+        ("method: gaez", "method: monthly", "method"),
+        ("soil_water_mm: 100", "soil_water_mm: 0", "soil_water_mm"),
+        ("depletion_fraction: 0.55", "depletion_fraction: 1.2", "depletion_fraction"),
+        ("[15, 25, 0, 13, 27, 20]", "[15, 25, 0, 13, 27, 21]", "add up to 100"),
+        ("[15, 25, 0, 13, 27, 20]", "[15, 25, 13, 27, 20]", "six"),
+        ("kc: [0.30, 1.10, 0.30]", "kc: [0.30, 1.10]", "kc"),
+        ("kc: [0.30, 1.10, 0.30]", "kc: [0.30, -1.10, 0.30]", "kc"),
+        ("ky: [0.20, 0.20, 0.20, 0.65, 0.55, 0.20]", "ky: [0.20, 0.20, 0.65, 0.55, 0.20]", "ky"),
+        (
+            "ky: [0.20, 0.20, 0.20, 0.65, 0.55, 0.20]",
+            "ky: [0.20, 0.20, 0.20, -0.65, 0.55, 0.20]",
+            "ky",
+        ),
+        ("ky_total: 1.15", "ky_total: -1", "ky_total"),
+        ("water: spring wheat", "water: durum wheat", "durum wheat"),
+        ("    water: spring wheat\n", "", "growing_season names no water type"),
+    ],
+)
+def test_an_impossible_water_balance_is_refused(tmp_path, good, bad, match):
+    assert _WATER_YAML.count(good) == 1
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_water_file(tmp_path, _WATER_YAML.replace(good, bad)))
+
+
+def test_a_season_cannot_name_a_water_type_without_a_water_balance(tmp_path):
+    start = _WATER_YAML.index("  water_balance:")
+    end = _WATER_YAML.index("  growing_season:")
+    text = _WATER_YAML[:start] + _WATER_YAML[end:]
+    with pytest.raises(ValueError, match="no water_balance"):
+        load_profile_from_yaml(
+            _water_file(tmp_path, text, "threshold_sources:\n  growing_season: Ecocrop\n")
+        )
+
+
+def test_a_water_balance_needs_a_season_to_judge(tmp_path):
+    start = _WATER_YAML.index("  growing_season:")
+    end = _WATER_YAML.index("  thresholds:")
+    text = _WATER_YAML[:start] + _WATER_YAML[end:]
+    with pytest.raises(ValueError, match="season"):
+        load_profile_from_yaml(
+            _water_file(tmp_path, text, "threshold_sources:\n  water_balance: GAEZ v4\n")
+        )

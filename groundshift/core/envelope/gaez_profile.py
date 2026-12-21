@@ -26,7 +26,12 @@ cycles and heat units. A profile states them; this module applies them:
    downward": a start while the curve falls; our reading of GAEZ's words).
    Some types need every day of the year above 5 °C (LGPT05 >= 365).
 
-A calendar scores the lowest of its factors; the cell, its best calendar. GAEZ
+A calendar scores the lowest of its factors; the cell, its best calendar. When
+the profile judges water by GAEZ's crop water balance (crop_water.py), each
+calendar's score is multiplied by its water factor, as GAEZ multiplies yield by
+fc2, before the best is chosen. The water factor is computed for every fifth
+sowing day and interpolated between (ours, to keep the run time down: one
+balance a day for every start and cycle would take five times as long). GAEZ
 also keeps each type to some thermal climates (Table A4-6.1). A profile names
 the ones its type is kept out of (not_in); telling them apart needs elevation,
 so climate_envelope.py applies them with in_thermal_climate. Only the tropical
@@ -42,10 +47,15 @@ from dataclasses import dataclass
 import numpy as np
 import xarray as xr
 
+from groundshift.core.envelope.crop_water import CropWater
+from groundshift.core.envelope.daily import daily_weather
 from groundshift.core.envelope.monthly import Calculator, MonthlyClimate
 from groundshift.core.envelope.winter import WinterSeason, pseudo_daily
 
 _DAYS = 365
+# The water factor is computed for every fifth sowing day (365 = 73 x 5).
+_WATER_STEP_DAYS = 5
+_WATER_STARTS = np.arange(0, _DAYS, _WATER_STEP_DAYS)
 # Table A4-3.1: class Lk holds mean temperatures in (lower, upper].
 _CLASS_BOUNDS = {
     1: (30.0, np.inf),
@@ -134,9 +144,10 @@ class ProfileSeason:
     trend: str | None
     lgpt5_min_days: int | None
     not_in: tuple[str, ...]
+    water: CropWater | None = None
 
     @classmethod
-    def from_profile(cls, block: dict) -> ProfileSeason:
+    def from_profile(cls, block: dict, water: CropWater | None = None) -> ProfileSeason:
         if block.get("method") != "gaez_profile":
             raise ValueError(
                 f"GAEZ profile season: method '{block.get('method')}' is unknown; "
@@ -167,6 +178,7 @@ class ProfileSeason:
             trend=block.get("trend"),
             lgpt5_min_days=block.get("lgpt5_min_days"),
             not_in=tuple(block.get("not_in") or ()),
+            water=water,
         )
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
@@ -182,13 +194,23 @@ class ProfileSeason:
             eligible &= (ta > 5.0).sum(axis=1) >= self.lgpt5_min_days
         cells = np.flatnonzero(eligible)
         result = np.zeros(len(ta))
+        weather = reference = None
+        if self.water is not None:
+            everyday, no_rain = daily_weather(climate)
+            # A cell without rainfall cannot be judged on water.
+            missing |= no_rain
+            eligible &= ~no_rain
+            cells = np.flatnonzero(eligible)
+            weather = everyday.rows(cells)
+            reference = self.water.soil.reference(weather)
         for lo in range(0, len(cells), _CHUNK_CELLS):
-            chunk = cells[lo : lo + _CHUNK_CELLS]
-            result[chunk] = self._score_curves(ta[chunk])
+            part = np.arange(lo, min(lo + _CHUNK_CELLS, len(cells)))
+            water = None if weather is None else (weather.rows(part), reference.rows(part))
+            result[cells[part]] = self._score_curves(ta[cells[part]], water)
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
         return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
-    def _score_curves(self, ta: np.ndarray) -> np.ndarray:
+    def _score_curves(self, ta: np.ndarray, water=None) -> np.ndarray:
         n = len(ta)
         # Rising or falling: the slope of the curve through each day (cyclic);
         # rounding noise on a flat stretch is not a rise.
@@ -229,8 +251,28 @@ class ProfileSeason:
                         constraint.at_most,
                     ),
                 )
+            if water is not None:
+                factor = self._with_water(factor, allowed, water, cycle)
             best = np.maximum(best, np.where(allowed, factor, 0.0).max(axis=1))
         return best
+
+    def _with_water(self, factor, allowed, water, cycle) -> np.ndarray:
+        """Each calendar's score times its water factor."""
+        live = np.flatnonzero((allowed & (factor > 0)).any(axis=1))
+        if not live.size:
+            return factor
+        weather, reference = water
+        # A grid start is needed where a sowing day it is interpolated into scores
+        # above 0 on temperature (every_day); water cannot raise a 0.
+        scored = (allowed & (factor > 0))[live]
+        step = np.arange(_DAYS) // _WATER_STEP_DAYS
+        needed = np.zeros((len(live), len(_WATER_STARTS)), bool)
+        for k in (step, (step + 1) % len(_WATER_STARTS)):
+            np.logical_or.at(needed, (slice(None), k), scored)
+        grid = self.water.season_factor(weather, reference, live, _WATER_STARTS, cycle, needed)
+        factor = factor.copy()
+        factor[live] *= every_day(grid)
+        return factor
 
     def calculator(self) -> Calculator:
         cycles = ", ".join(str(days) for days, _ in self.cycles)
@@ -249,6 +291,21 @@ class ProfileSeason:
         caveat = (
             "daily values are interpolated from monthly means, as GAEZ reads its temperature "
             "profile from the seasonal curve, so cold snaps and heat waves are not seen; "
-            "rainfall and soil moisture during the season are not checked here"
         )
+        if self.water is None:
+            caveat += "rainfall and soil moisture during the season are not checked here"
+        else:
+            definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
+            caveat += (
+                "the water factor is computed for every fifth sowing day and interpolated between"
+            )
         return Calculator(self.score, definition, caveat)
+
+
+def every_day(grid: np.ndarray) -> np.ndarray:
+    """A value for every sowing day from one for every fifth (rows, 73): linear
+    between, wrapping across the new year."""
+    day = np.arange(_DAYS)
+    k = day // _WATER_STEP_DAYS
+    w = (day % _WATER_STEP_DAYS) / _WATER_STEP_DAYS
+    return grid[:, k] * (1 - w) + grid[:, (k + 1) % grid.shape[1]] * w

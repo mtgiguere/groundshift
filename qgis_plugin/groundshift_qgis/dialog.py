@@ -77,7 +77,13 @@ class GroundshiftDialog(QDialog):
         browse_results.clicked.connect(self._browse_results)
 
         self.crop, self.region, self.phase, self.water = (QComboBox() for _ in range(4))
+        self.rainfall = QComboBox()
+        self.rainfall.setToolTip(
+            "How a rain-fed run judges water: the crop's own way (its water balance where "
+            "it has one), the water balance, or its annual rainfall limits"
+        )
         self.phase.currentTextChanged.connect(self._phase_changed)
+        self.water.currentTextChanged.connect(self._water_changed)
         self.baseline = QLineEdit()
         self.gcms = QLineEdit()
         self.gcms.setToolTip("Climate models for projections, separated by spaces; averaged")
@@ -89,6 +95,7 @@ class GroundshiftDialog(QDialog):
         form.addRow("Region", self.region)
         form.addRow("Phase", self.phase)
         form.addRow("Water", self.water)
+        form.addRow("Rainfall judged by", self.rainfall)
         form.addRow("Baseline period", self.baseline)
         form.addRow("Climate models", self.gcms)
 
@@ -158,6 +165,10 @@ class GroundshiftDialog(QDialog):
             (self.region, [(f"{rid} ({countries})", rid) for rid, countries in choices.regions]),
             (self.phase, [(p, p) for p in choices.phases]),
             (self.water, [(w, w) for w in choices.water]),
+            (
+                self.rainfall,
+                [("the crop's own (default)", "")] + [(r, r) for r in choices.rainfall],
+            ),
         ):
             combo.clear()
             for text, data in items:
@@ -165,12 +176,17 @@ class GroundshiftDialog(QDialog):
         self.baseline.setPlaceholderText(f"{choices.default_baseline} (default)")
         self.gcms.setText(" ".join(choices.default_gcms))
         self._phase_changed(self.phase.currentText())
+        self._water_changed(self.water.currentText())
         self._say("Ready.")
         self.run_button.setEnabled(True)
         self.choices_ready.emit()
 
     def _phase_changed(self, phase: str) -> None:
         self.gcms.setEnabled(phase in ("predict", "prescribe"))
+
+    def _water_changed(self, water: str) -> None:
+        # An irrigated run scores no rainfall, so there is nothing to judge it by.
+        self.rainfall.setEnabled(water == "rainfed")
 
     # -- running -----------------------------------------------------------------
 
@@ -192,6 +208,7 @@ class GroundshiftDialog(QDialog):
                 region=region,
                 phase=phase,
                 water=self.water.currentData(),
+                rainfall=self.rainfall.currentData() if self.rainfall.isEnabled() else "",
                 baseline=self.baseline.text(),
                 gcms=self.gcms.text().split(),
                 out=self._run_folder,

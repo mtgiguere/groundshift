@@ -7,12 +7,18 @@ not assessed.
 """
 
 import copy
+import math
 
 import pytest
 
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.monthly import BIOCLIM
-from groundshift.core.envelope.water import WATER_REGIMES, for_water_regime, is_water_variable
+from groundshift.core.envelope.water import (
+    RAINFALL_METHODS,
+    WATER_REGIMES,
+    for_water_regime,
+    is_water_variable,
+)
 
 _T = {"viable_min": 10.0, "optimal_min": 15.0, "optimal_max": 25.0, "viable_max": 30.0}
 _R = {"viable_min": 300.0, "optimal_min": 600.0, "optimal_max": 900.0, "viable_max": 1500.0}
@@ -99,3 +105,91 @@ def test_a_profile_with_nothing_but_rainfall_cannot_run_irrigated():
 def test_an_unknown_regime_is_refused():
     with pytest.raises(ValueError, match="rainfed, irrigated"):
         for_water_regime(_profile(), "sprinkled")
+
+
+# --- How a rain-fed run judges water: the crop water balance, or rainfall limits
+
+_BALANCE = {"method": "gaez", "soil_water_mm": 100.0, "depletion_fraction": 0.55, "crop_types": {}}
+
+
+def _with_balance():
+    profile = _profile()
+    profile["climate_envelope"]["water_balance"] = _BALANCE
+    profile["climate_envelope"]["growing_season"]["water"] = "spring wheat"
+    profile["threshold_sources"]["water_balance"] = "GAEZ v4"
+    return profile
+
+
+def test_the_rainfall_methods_are_the_balance_and_annual_limits():
+    assert RAINFALL_METHODS == ("balance", "annual")
+
+
+def test_a_profile_with_a_water_balance_is_judged_by_it_by_default():
+    rainfed = for_water_regime(_with_balance(), "rainfed")
+    envelope = rainfed["climate_envelope"]
+    assert envelope["water_balance"] == _BALANCE
+    assert envelope["growing_season"]["water"] == "spring wheat"
+    assert for_water_regime(_with_balance(), "rainfed", "balance") == rainfed
+
+
+def test_the_balance_judges_too_little_rain_and_the_upper_limits_too_much():
+    # The balance replaces the dry side of each rainfall total; GAEZ judges excess
+    # wetness apart (fc3), which is not modelled, so Ecocrop's upper limits stay.
+    envelope = for_water_regime(_with_balance(), "rainfed")["climate_envelope"]
+    open_below = {**_R, "viable_min": -math.inf, "optimal_min": -math.inf}
+    assert envelope["thresholds"]["annual_precipitation_mm"] == open_below
+    assert envelope["growing_season"]["season_rain_mm"] == open_below
+
+
+def test_the_balance_leaves_other_water_limits_whole():
+    # Dry months can mean a need for a dry season (coffee's flowering), not drought.
+    envelope = for_water_regime(_with_balance(), "rainfed")["climate_envelope"]
+    assert envelope["thresholds"]["dry_months"] == _D
+    assert envelope["thresholds"]["growing_season_temp_c"] == _T
+
+
+def test_annual_keeps_the_rainfall_limits_and_drops_the_water_balance():
+    annual = for_water_regime(_with_balance(), "rainfed", "annual")
+    envelope = annual["climate_envelope"]
+    assert "water_balance" not in envelope
+    assert "water" not in envelope["growing_season"]
+    assert envelope["thresholds"] == _profile()["climate_envelope"]["thresholds"]
+    assert envelope["growing_season"]["season_rain_mm"] == _R
+
+
+def test_without_a_water_balance_rainfall_limits_are_the_default():
+    assert for_water_regime(_profile(), "rainfed", "annual") == _profile()
+
+
+def test_the_balance_cannot_be_asked_of_a_profile_without_one():
+    with pytest.raises(ValueError, match="no water_balance"):
+        for_water_regime(_profile(), "rainfed", "balance")
+
+
+def test_an_unknown_rainfall_method_is_refused():
+    with pytest.raises(ValueError, match="balance, annual"):
+        for_water_regime(_with_balance(), "rainfed", "monthly")
+
+
+def test_an_irrigated_run_drops_the_water_balance_too():
+    irrigated = for_water_regime(_with_balance(), "irrigated")
+    envelope = irrigated["climate_envelope"]
+    assert "water_balance" not in envelope
+    assert "water" not in envelope["growing_season"]
+    assert "crop water balance" in irrigated["not_scored"]["water supply"]
+
+
+def test_an_irrigated_run_takes_no_rainfall_method():
+    with pytest.raises(ValueError, match="rain-fed"):
+        for_water_regime(_with_balance(), "irrigated", "annual")
+
+
+def test_an_irrigated_run_keeps_a_winter_season_with_nothing_else_left():
+    profile = {
+        "climate_envelope": {
+            "thresholds": {"annual_precipitation_mm": _R},
+            "winter_season": {"method": "gaez_winter"},
+        }
+    }
+    irrigated = for_water_regime(profile, "irrigated")
+    assert irrigated["climate_envelope"]["winter_season"] == {"method": "gaez_winter"}

@@ -17,6 +17,7 @@ from groundshift.cli import baseline_source, future_source
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
+from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.worldclim_future_source import (
     DATASET,
     DEFAULT_GCMS,
@@ -85,10 +86,9 @@ def export_emerging(
     gcms: list[str] = DEFAULT_GCMS,
 ) -> Path:
     region = resolve_region(region_id)
-    profile = load_profile_from_yaml(_PROFILES_DIR / f"{crop_id}.yaml")
-
-    # The CLI's default baseline and calculator settings, so the API serves
-    # what `groundshift run` prints.
+    # The CLI's defaults (rain-fed, the crop's own way of judging rain, the default
+    # baseline and calculator settings), so the API serves what `groundshift run` prints.
+    profile = for_water_regime(load_profile_from_yaml(_PROFILES_DIR / f"{crop_id}.yaml"), "rainfed")
     baseline, baseline_range = baseline_source()
     describe_result = DescribePhaseRunner(baseline, PluginRegistry()).run(
         profile, region, baseline_range
