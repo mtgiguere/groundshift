@@ -5,10 +5,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Weekly, so advisories are found, and ignores expire, when nothing is pushed.
+    - cron: "17 6 * * 1"
 
 jobs:
   lint:
     name: Lint
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,12 +37,24 @@ jobs:
       - name: Upgrade pip
         run: pip install --upgrade pip
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        # Every optional group, so every package anyone installs is audited
+        # (tests/unit/scripts/test_check_audit.py keeps this in step with pyproject).
+        run: pip install -e ".[dev,ingest,api]"
       - name: Audit dependencies
-        run: pip-audit --skip-editable
+        # pip-audit reports everything; scripts/check_audit.py judges the report
+        # against the advisories we knowingly ignore (each with why it cannot reach
+        # us), and fails once an ignored one is fixed or no longer reported, or the
+        # code uses what its reason rules out. Ignore nothing here: pip-audit's own
+        # ignore flag would never expire, and a test refuses it.
+        # pip-audit exits 1 on any finding, so its own exit code is not the verdict;
+        # a run that leaves no report fails the check.
+        run: |
+          pip-audit --skip-editable --format json --output audit.json || true
+          python -m scripts.check_audit audit.json
 
   test:
     name: Tests
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
