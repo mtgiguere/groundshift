@@ -5,10 +5,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    # Weekly, so advisories are found, and ignores expire, when nothing is pushed.
+    - cron: "17 6 * * 1"
 
 jobs:
   lint:
     name: Lint
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,17 +39,18 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]"
       - name: Audit dependencies
-        # Ignored, one advisory at a time, each with why and when it goes:
-        # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow's ImageMath divide and
-        #   modulo crash on INT32_MIN / -1 in an "I"-mode image. Every release
-        #   through 13.0.0 is affected and no fixed release exists yet. Not
-        #   reachable here: Pillow only encodes our own RGBA arrays as PNG
-        #   (scripts/export_mbtiles.py); nothing reads an outside image or uses
-        #   ImageMath. Remove once a fixed Pillow is released.
-        run: pip-audit --skip-editable --ignore-vuln CVE-2026-137940
+        # pip-audit reports everything; scripts/check_audit.py judges the report
+        # against the advisories we knowingly ignore (each with why it cannot reach
+        # us), and fails once an ignored one is fixed or no longer reported.
+        # pip-audit exits 1 on any finding, so its own exit code is not the verdict;
+        # a run that leaves no report fails the check.
+        run: |
+          pip-audit --skip-editable --format json --output audit.json || true
+          python -m scripts.check_audit audit.json
 
   test:
     name: Tests
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
