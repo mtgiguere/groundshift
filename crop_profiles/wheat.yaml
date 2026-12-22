@@ -5,17 +5,19 @@ gaez_crop_code: WHE  # FAO GAEZ v5 reference layer
 gaez_climate_code: WHEA  # GAEZ v5 climate-only layer: the best of its wheat types
 monfreda_crop: wheat  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
-# Revised December 2026. FAO Ecocrop's wheat temperatures describe the crop's
-# own season, so they are scored by Ecocrop's planting-window method (best
-# 120-day season; core/envelope/ecocrop.py) rather than against the annual mean.
-# Annual mean temperature and altitude (uncited) were dropped. Winter wheat is
-# scored by GAEZ v4's test for hibernating crops (core/envelope/winter.py), and
-# wheat sown in autumn and grown through a mild winter by GAEZ v4's sub-tropical
-# wheat (core/envelope/gaez_profile.py); each cell takes the best of the three
-# seasons, as GAEZ v4's wheat takes the best of its wheat types. Each season's
-# water is judged by GAEZ v4's crop water balance (core/envelope/crop_water.py):
-# daily rain and soil water against the crop's need through that season, in place
-# of Ecocrop's annual rainfall, which stays available (--rainfall annual).
+# Revised December 2026: wheat is scored as GAEZ v4 scores it, the best of its
+# four wheat types (Table 4-3), each kept to the thermal climates GAEZ grows it
+# in. Winter wheat by GAEZ v4's test for hibernating crops (core/envelope/winter.py);
+# spring, sub-tropical and tropical highland wheat on their temperature profiles
+# (core/envelope/gaez_profile.py). Each type's water is judged by GAEZ v4's crop
+# water balance (core/envelope/crop_water.py): daily rain and soil water against
+# the crop's need through that season; and too much rain by GAEZ v4's
+# agro-climatic constraints (core/envelope/agro_climatic.py); in place of
+# Ecocrop's annual rainfall, which stays available (--rainfall annual). GAEZ's
+# spring wheat replaced FAO Ecocrop's wheat season (a 120-day planting window
+# at 5-27 °C), which had no heat-unit limit: with the rain cap gone it let wheat
+# into hot, humid lowlands (Congo basin 0.44; GAEZ v5 0). Annual mean
+# temperature and altitude (uncited) were dropped earlier.
 climate_envelope:
   water_balance:
     method: gaez
@@ -33,29 +35,20 @@ climate_envelope:
         ky: [0.20, 0.20, 0.20, 0.65, 0.55, 0.20]
         ky_total: 1.15
 
-  growing_season:
-    method: ecocrop
-    crop_cycle_days: {min: 90, max: 250}
-    mean_temp_c:
-      viable_min: 5.0
-      optimal_min: 15.0
-      optimal_max: 23.0
-      viable_max: 27.0
-    killing_temp_c: -20.0
-    water: spring wheat
-
   winter_season:
     method: gaez_winter
     dormancy_below_c: 5.0
     dormancy_max_days: 200
     cold_kill_c: {oceanic: -8.0, continental: -11.0}
     vernalization: {tvn: -1.0, tvopt: 5.0, tvx: 15.0, vd0: 10.0, vd100: 45.0, after_days: 60}
+    not_in: [tropical lowland, tropical highland, boreal, arctic]
     cycles:
       - {pre_days: 35, post_days: 105, heat_units: [1300, 1400, 2050, 2300]}
       - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}
       - {pre_days: 45, post_days: 135, heat_units: [1500, 1600, 2350, 2700]}
       - {pre_days: 50, post_days: 150, heat_units: [1600, 1700, 2500, 2900]}
     water: winter wheat
+    agro_climatic: Winter wheat
 
   gaez_seasons:
     - method: gaez_profile
@@ -74,6 +67,67 @@ climate_envelope:
         - {days_in: [L2a, L2b], at_most: [0.333, 0.4, 0.4]}
         - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
       water: spring wheat
+      agro_climatic: Wheat (subtropical cultivars)
+
+    - method: gaez_profile
+      name: spring wheat
+      trend: upward
+      not_in: [tropical lowland, tropical highland, arctic]
+      cycles:
+        - {days: 90, heat_units: [1200, 1300, 1900, 2100]}
+        - {days: 105, heat_units: [1300, 1400, 2050, 2300]}
+        - {days: 120, heat_units: [1400, 1500, 2200, 2500]}
+        - {days: 135, heat_units: [1500, 1600, 2350, 2700]}
+        - {days: 150, heat_units: [1600, 1700, 2500, 2900]}
+      constraints:
+        - {days_in: [L6a], at_most: [0.375, 0.5, 0.5]}
+        - {days_in: [L6b], at_most: [0, 0, 0]}
+        - {days_in: [L6a, L5a], at_least: [0.167, 0.0835, 0.0835]}
+        - {days_in: [L2a, L2b], at_most: [0.333, 0.333, 0.333]}
+        - {days_in: [L4a, L3a, L2a, L2b, L3b, L4b], at_least: [0.667, 0.5, 0.333]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+        - {days_in: [L2b, L3b, L4b, L5b, L6b], at_most: [0.5, 0.5, 0.5]}
+      water: spring wheat
+      agro_climatic: Spring wheat
+
+    - method: gaez_profile
+      name: tropical highland wheat, 100-145 days
+      lgpt5_min_days: 365
+      min_temp_days: {below_c: 16, at_least: [120, 10, 10]}  # GAEZ's NDN16
+      not_in: [temperate, boreal, arctic]
+      cycles:
+        - {days: 100, heat_units: [1250, 1350, 2200, 2550]}
+        - {days: 115, heat_units: [1375, 1500, 2400, 2950]}
+        - {days: 130, heat_units: [1500, 1650, 2600, 3350]}
+        - {days: 145, heat_units: [1625, 1800, 2800, 3750]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0.167, 0.333, 0.5]}
+        - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0, null]}
+        - {days_in: [L2a, L2b], at_most: [0.333, 0.667, 0.667]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+      water: spring wheat
+      agro_climatic: Wheat (tropical highland cultivars)
+
+    - method: gaez_profile
+      name: tropical highland wheat, 160-190 days
+      lgpt5_min_days: 365
+      min_temp_days: {below_c: 16, at_least: [120, 10, 10]}
+      not_in: [tropical lowland, subtropics, temperate, boreal, arctic]
+      cycles:
+        - {days: 160, heat_units: [1625, 1800, 2800, 3750]}
+        - {days: 175, heat_units: [1625, 1800, 2800, 3750]}
+        - {days: 190, heat_units: [1625, 1800, 2800, 3750]}
+      constraints:
+        - {days_in: [L6a, L6b], at_most: [0.167, 0.333, 0.5]}
+        - {days_in: [L6a, L5a, L4a, L4b, L5b, L6b], at_least: [0.333, 0, null]}
+        - {days_in: [L2a, L2b], at_most: [0.333, 0.667, 0.667]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+      water: spring wheat
+      agro_climatic: Wheat (tropical highland cultivars)
+
+  agro_climatic_constraints:
+    method: gaez
+    input_level: low  # --inputs intermediate|high
 
   thresholds:
     annual_precipitation_mm:
@@ -81,6 +135,11 @@ climate_envelope:
       optimal_min: 750.0
       optimal_max: 900.0
       viable_max: 1600.0
+    frost_index:  # no crop on continuous or discontinuous permafrost
+      viable_min: 0.0
+      optimal_min: 0.0
+      optimal_max: 0.570
+      viable_max: 0.570
 
 threshold_sources:
   water_balance: >-
@@ -102,23 +161,17 @@ threshold_sources:
     Crop need Kc x ET0, Kc by stage (D1 at Kc1, D2 rising to Kc3, D3 at Kc3, D4
     falling to Kc5); fc2 = min(1 - KyT(1 - ETa/ETm) over the cycle, and the same by
     stage with each stage's Ky) (Ch. 4, p. 61). Stage lengths, Kc and Ky: Table A4-2.1,
-    "Wheat (winter)" and "Wheat (spring)". Sub-tropical wheat and the Ecocrop season
+    "Wheat (winter)" and "Wheat (spring)". Sub-tropical and tropical highland wheat
     take the spring set (ours: Table A4-2.1 lists only winter and spring wheat;
     sub-tropical cultivars share spring wheat's photosynthesis curve, 1 against
-    winter wheat's 2, Table A4-6.1). Depletion fraction p 0.55 for spring and winter
+    winter wheat's 2, Table A4-6.1; tropical highland cultivars, curve 3, are sown
+    and grown without a dormancy, as spring wheat is). Depletion fraction p 0.55 for spring and winter
     wheat, adjusted "p = pTable 22 + 0.04 (5 - ETc)", 0.1 to 0.8 (Allen et al. 1998,
     FAO-56, Table 22 and its note): GAEZ gives wheat "soil water depletion factor
     group" 6 (Table A4-6.1) but publishes no table of the groups. Not applied: GAEZ's
     adjustment of Kc for local wind and humidity (Ch. 4), and its initial Kc from the
     frequency of wetting (the worked example's tropical wheat, Table A4-7.2, has
     KcI 0.22-0.38 and KcM 1.07).
-  growing_season: >-
-    FAO Ecocrop, Triticum aestivum (id 2114, read directly; same values in the
-    Recocrop 0.4-2 parameter table, "Wheat, common"): temperature optimal 15-23,
-    absolute 5-27 °C; crop cycle 90-250 days; killing temperature during rest
-    -20 °C (Recocrop's table has 0, the early-growth value; the datasheet's rest
-    value is used). Scored by planting window as Recocrop does (Hijmans; R/params.R,
-    src/ecocrop.cpp): a 120-day season (90 + 30), every half-month within the limits.
   winter_season: >-
     FAO & IIASA (2021), Global Agro-ecological Zones v4 Model Documentation,
     doi:10.4060/cb4744en (IIASA copy, read directly). Dormancy: days with mean
@@ -140,24 +193,48 @@ threshold_sources:
     units (Appendix 4-1, Table A4-1.3), counted after dormancy as Fischer et al. (2002,
     Table 2.1) count post-dormancy accumulated temperature; no post-dormancy day above
     30 °C (L1 = 0, Table A4-3.2). All read from the pseudo-daily seasonal curve, as
-    GAEZ reads its temperature profile (Appendix 4-3). Not applied: the rest of GAEZ's
-    temperature profile.
+    GAEZ reads its temperature profile (Appendix 4-3). Thermal climates: "Winter wheat"
+    is grown in the subtropics and temperate zone only (Table A4-6.1; climates from
+    Table 3-1). Not applied: the rest of GAEZ's temperature profile.
   gaez_seasons: >-
     FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, with its
     tables in GAEZv4_Appendices.xlsx (FAO's GAEZ v4 data repository,
-    data/documentation/; read directly). "Wheat (subtropical cultivars)": cycles of
-    105, 120, 135 and 150 days with their heat units, and the thermal climates it is
-    grown in (not tropical lowland, boreal or arctic), Table A4-6.1. "Sub-tropical
-    wheat" temperature profile: L6 days at most 0.333/0.5/0.5 of the cycle; days at
-    5-20 °C at least 0.333/0.167/0.167; L2 days at most 0.333/0.4/0.4; no L1 day;
-    LGPT05 at least 365 days; temperature trend downward, Table A4-3.3. Classes
-    from Table A4-3.1 (5 °C bands, a rising, b falling); constraint factors by Type B
+    data/documentation/; read directly). Crop cycles with their heat units, and the
+    thermal climates each type is grown in, Table A4-6.1: "Wheat (subtropical
+    cultivars)" 105-150 days, not tropical lowland, boreal or arctic; "Spring wheat"
+    90-150 days, not tropical or arctic; "Wheat (tropical highland cultivars)"
+    100-145 days in the tropics and subtropics, 160-190 days in the tropical highland
+    only. Temperature profiles, Table A4-3.3: "Sub-tropical wheat" L6 days at most
+    0.333/0.5/0.5 of the cycle; days at 5-20 °C at least 0.333/0.167/0.167; L2 days
+    at most 0.333/0.4/0.4; no L1 day; LGPT05 at least 365 days; temperature trend
+    downward. "Spring wheat" L6a at most 0.375/0.5/0.5; no L6b day; L6a+L5a at least
+    0.167/0.0835/0.0835; L2 at most 0.333; days at 15-30 °C at least 0.667/0.5/0.333;
+    no L1 day; falling days at 5-30 °C at most 0.5; trend upward. "Tropical wheat"
+    (for the tropical highland cultivars) L6 at most 0.167/0.333/0.5; days at
+    5-20 °C at least 0.333/0/none ("n.a."); L2 at most 0.333/0.667/0.667; no L1 day;
+    NDN16 at least 120/10/10 days, the "Number of days with minimum daily
+    temperature < 16°C" (Appendix 4-3; ours: counted over the year, as LGPT05, on
+    the seasonal curve of monthly minimums); LGPT05 at least 365 days. Classes from
+    Table A4-3.1 (5 °C bands, a rising, b falling); constraint factors by Type B
     (Figure A4-3.1); heat units as the sum of mean daily temperatures above 0 °C
-    (Ch. 4); thermal climates from Table 3-1 (tropics: every month above 18 °C at
-    sea level, 0.55 °C per 100 m; lowland: annual mean above 20 °C; boreal: one to
-    three months above 10 °C; arctic: none, Ch. 3). Ours: a class holds its upper
-    bound; the trend is the slope of the seasonal curve and "downward" means a start
-    on a falling day. All read from the pseudo-daily seasonal curve (Appendix 4-3).
+    (Ch. 4); no day of a cycle at 5 °C or below, as GAEZ grows only hibernating
+    crops there (Ch. 4, Module II); thermal climates from Table 3-1 (tropics: every
+    month above 18 °C at sea level, 0.55 °C per 100 m; lowland: annual mean above
+    20 °C; boreal: one to three months above 10 °C; arctic: none, Ch. 3). Ours: a
+    class holds its upper bound; the trend is the slope of the seasonal curve and
+    "downward" means a start on a falling day. All read from the pseudo-daily
+    seasonal curve (Appendix 4-3).
+  agro_climatic_constraints: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, Ch. 5,
+    with the loss tables of Appendix 5-1 (GAEZv4_Appendices.xlsx, Tables A5-1.1 to
+    A5-1.5; CC BY-NC 4.0, downloaded by scripts/ingest/download_gaez_tables.py, not
+    shipped): yield lost to pests, diseases and weeds, to yield formation and to wet
+    fields as the moist growing period lengthens, and to frost, by crop type and
+    cycle: "Winter wheat" (35+105 to 50+150 days), "Spring wheat" (90 to 150),
+    "Wheat (subtropical cultivars)" (105 to 150) and "Wheat (tropical highland
+    cultivars)" (100 to 190). Low inputs, as GAEZ v5's layer that --gaez compares
+    with and as most smallholders farm; --inputs picks another level. Method as
+    core/envelope/agro_climatic.py describes it.
   annual_precipitation_mm: >-
     FAO Ecocrop, Triticum aestivum (id 2114): "Rainfall (annual)" optimal 750-900,
     absolute 300-1600 mm, scored against annual rainfall as the datasheet labels it.
@@ -166,7 +243,15 @@ threshold_sources:
     that scores Beauce, France (about 630 mm a year, 50 mm a month, among the
     highest wheat yields anywhere) at 0.06. Rain-fed: irrigated wheat (Punjab) is
     not modelled. Scored only with --rainfall annual: by default the crop water
-    balance judges wheat's water instead.
+    balance judges too little water and the agro-climatic constraints too much.
+  frost_index: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en (IIASA copy,
+    read directly), Ch. 3, "Permafrost evaluation", and Ch. 4, Module II: cells of
+    continuous (FI above 0.625) or discontinuous (0.570 to 0.625) permafrost "are
+    considered not suitable", for every crop; FI is the air frost index of Nelson and
+    Outcalt (1987), as GAEZ cites and computes it from monthly degree-days (Table
+    3-3). A cut-off: 1 at or below 0.570, 0 above. Without it GAEZ's spring wheat
+    scores in central Yakutia (0.19; GAEZ v5 0).
 
 not_scored:
   heat at grain filling: >-

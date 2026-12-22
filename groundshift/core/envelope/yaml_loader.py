@@ -5,7 +5,8 @@ import yaml
 
 # Threshold variable names end in their unit, so any data source and any
 # profile can be checked against each other.
-_UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months")
+# _index: a dimensionless ratio from 0 to 1 (frost_index).
+_UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months", "_index")
 
 # No crop threshold for air temperature is plausible above this (the hottest
 # air temperature ever recorded is about 57 °C). A larger value is almost
@@ -108,6 +109,7 @@ def _check_winter_season(profile: dict) -> None:
         )
     if not 1 <= int(season["dormancy_max_days"]) <= 365:
         raise ValueError("winter_season: dormancy_max_days must be 1 to 365.")
+    _check_thermal_climates(season, "winter_season")
     kill = season["cold_kill_c"]
     if float(kill["continental"]) > float(kill["oceanic"]):
         raise ValueError(
@@ -177,7 +179,7 @@ def _check_gaez_seasons(profile: dict) -> None:
 
 
 def _check_gaez_season(season: dict, key: str) -> None:
-    from groundshift.core.envelope.gaez_profile import CLASSES, THERMAL_CLIMATES
+    from groundshift.core.envelope.gaez_profile import CLASSES
 
     if season.get("method") != "gaez_profile":
         raise ValueError(
@@ -187,14 +189,12 @@ def _check_gaez_season(season: dict, key: str) -> None:
         raise ValueError(
             f"{key}: trend '{season.get('trend')}' is unknown; use upward or downward."
         )
-    unknown = [c for c in season.get("not_in") or [] if c not in THERMAL_CLIMATES]
-    if unknown:
-        raise ValueError(
-            f"{key}: thermal climates {unknown} are unknown; known: {', '.join(THERMAL_CLIMATES)}."
-        )
+    _check_thermal_climates(season, key)
     lgpt5 = season.get("lgpt5_min_days")
     if lgpt5 is not None and not 0 <= int(lgpt5) <= 365:
         raise ValueError(f"{key}: lgpt5_min_days must be 0 to 365.")
+    if season.get("min_temp_days") is not None:
+        _check_min_temp_days(season["min_temp_days"], f"{key}: min_temp_days")
     cycles = season.get("cycles") or []
     if not cycles:
         raise ValueError(f"{key}: give at least one crop cycle.")
@@ -232,6 +232,46 @@ def _check_gaez_season(season: dict, key: str) -> None:
             raise ValueError(
                 f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
             )
+
+
+def _check_thermal_climates(season: dict, key: str) -> None:
+    from groundshift.core.envelope.gaez_profile import THERMAL_CLIMATES
+
+    unknown = [c for c in season.get("not_in") or [] if c not in THERMAL_CLIMATES]
+    if unknown:
+        raise ValueError(
+            f"{key}: thermal climates {unknown} are unknown; known: {', '.join(THERMAL_CLIMATES)}."
+        )
+
+
+def _check_min_temp_days(block, key: str) -> None:
+    """Days a year with a minimum below a limit, at least (GAEZ's NDN16)."""
+    below = block.get("below_c") if isinstance(block, dict) else None
+    if isinstance(below, bool) or not isinstance(below, int | float):
+        raise ValueError(f"{key} needs below_c, the minimum temperature (°C) a day counts below.")
+    if "at_least" not in block:
+        raise ValueError(f"{key} counts days at_least: optimum, sub-optimum, not suitable.")
+    values = block["at_least"]
+    if not isinstance(values, list) or len(values) != 3:
+        raise ValueError(
+            f"{key}: at_least needs three day counts: optimum, sub-optimum, not suitable "
+            "(null for none)."
+        )
+    optimum, sub_optimum, not_suitable = values
+    counts = [optimum, sub_optimum] + ([] if not_suitable is None else [not_suitable])
+    if any(isinstance(v, bool) or not isinstance(v, int | float) for v in counts) or not all(
+        0 <= v <= 365 for v in counts
+    ):
+        raise ValueError(f"{key}: day counts must be 0 to 365.")
+    if sub_optimum > optimum:
+        raise ValueError(
+            f"{key}: the sub-optimum threshold must lie beyond the optimum "
+            "(optimum >= sub-optimum)."
+        )
+    if not_suitable is not None and not_suitable > sub_optimum:
+        raise ValueError(
+            f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
+        )
 
 
 def _numbers(values, count: int) -> list[float] | None:
@@ -424,3 +464,5 @@ def _check_units(profile: dict) -> None:
             )
         if variable.endswith("_mm") and any(v < 0 for v in finite):
             raise ValueError(f"'{variable}' has a negative threshold: rainfall cannot be < 0 mm.")
+        if variable.endswith("_index") and any(not 0 <= v <= 1 for v in finite):
+            raise ValueError(f"'{variable}' is a ratio: its thresholds run 0 to 1 (a percentage?).")

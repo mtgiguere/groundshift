@@ -11,7 +11,12 @@ from pathlib import Path
 
 import yaml
 
-from groundshift.core.envelope.monthly import BIOCLIM, Calculator, growing_season_temp
+from groundshift.core.envelope.monthly import (
+    BIOCLIM,
+    Calculator,
+    frost_index,
+    growing_season_temp,
+)
 from groundshift.core.envelope.water_balance import dry_months
 
 DEFAULT_SETTINGS_PATH = Path(__file__).parents[3] / "climate_variables.yaml"
@@ -22,6 +27,15 @@ FIXED: dict[str, Calculator] = {
         growing_season_temp,
         "mean (tmin + tmax) / 2 over April-October north of the equator, October-April "
         "south (Jones 2006, as applied to WorldClim in Jones 2010)",
+    ),
+    "frost_index": Calculator(
+        frost_index,
+        "air frost index DDF^0.5 / (DDF^0.5 + DDT^0.5), DDF and DDT the degree-days of the "
+        "months at or below and above 0 °C (Nelson and Outcalt 1987), with which GAEZ v4 "
+        "classes permafrost: continuous above 0.625, discontinuous above 0.570 (Ch. 3, "
+        "Table 3-3)",
+        "GAEZ also counts soils with a gelic connotation as permafrost wherever they lie; "
+        "soils are not read here",
     ),
 }
 

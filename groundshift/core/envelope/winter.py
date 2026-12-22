@@ -134,6 +134,9 @@ class WinterSeason:
     cycles: tuple[tuple[int, int, tuple[float, float, float, float]], ...]
     water: CropWater | None = None
     wetness: AgroClimatic | None = None
+    # GAEZ's thermal climates the crop is not grown in (Table A4-6.1), applied by
+    # climate_envelope.py, which reads altitude.
+    not_in: tuple[str, ...] = ()
 
     @classmethod
     def from_profile(
@@ -164,6 +167,7 @@ class WinterSeason:
             cycles=cycles,
             water=water,
             wetness=wetness,
+            not_in=tuple(block.get("not_in") or ()),
         )
 
     @staticmethod
@@ -289,6 +293,8 @@ class WinterSeason:
             f"{self.vd100:g} days); then the best crop cycle ({cycles} days) by heat units above "
             f"0 °C after the winter, with no day above {_HOT_DAY_C:g} °C"
         )
+        if self.not_in:
+            definition += "; " + ", ".join(f"not in the {climate}" for climate in self.not_in)
         if self.water is not None:
             definition += f"; water: GAEZ v4 crop water balance, {self.water.name}"
         if self.wetness is not None:

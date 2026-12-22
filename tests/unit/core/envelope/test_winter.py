@@ -257,6 +257,13 @@ class TestWinterSeason:
         assert "snow" in calc.definition and "Fischer" in calc.definition
         assert "monthly means" in calc.caveat and "cold snaps" in calc.caveat
 
+    def test_the_thermal_climates_it_is_kept_out_of_are_named(self):
+        # GAEZ v4 Table A4-6.1: winter wheat is grown in the subtropics and temperate zone.
+        season = WinterSeason.from_profile({**WINTER_WHEAT, "not_in": ["boreal", "arctic"]})
+        assert season.not_in == ("boreal", "arctic")
+        assert "not in the boreal, not in the arctic" in season.calculator().definition
+        assert WinterSeason.from_profile(WINTER_WHEAT).not_in == ()
+
 
 class TestSnow:
     def test_snow_falls_below_0_c_and_melts_5_5_mm_per_degree(self):

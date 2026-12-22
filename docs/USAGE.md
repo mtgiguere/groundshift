@@ -205,7 +205,7 @@ python scripts/ingest/download_worldclim_future.py
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
 
-# GAEZ v4 agro-climatic constraint tables (FAO & IIASA 2021, Appendix 5-1) — required for maize; CC BY-NC 4.0: non-commercial use only
+# GAEZ v4 agro-climatic constraint tables (FAO & IIASA 2021, Appendix 5-1) — required for wheat and maize; CC BY-NC 4.0: non-commercial use only
 python scripts/ingest/download_gaez_tables.py
 
 # Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
@@ -497,46 +497,46 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
 ```
 
 ```
-  water:   irrigated (rainfall not scored; water supply not assessed)
+  water:   irrigated (rainfall not scored; water supply not assessed); a long wet season judged by GAEZ v4's agro-climatic constraints for irrigated land at low inputs
   caveats:
     - water supply: not scored (irrigated run: rainfall is not scored (annual_precipitation_mm, the crop water balance); the score assumes irrigation water keeps coming. ...)
   plugins: none
-  cells:   6015 scored, 4570 viable (score > 0)
-  score:   min=0.000  mean=0.546  max=1.000
+  cells:   6015 scored, 2783 viable (score > 0)
+  score:   min=0.000  mean=0.409  max=1.000
 ```
 
-An irrigated run still scores heat and frost, which irrigation does not fix. For a crop with agro-climatic constraints (maize), it also still judges a long wet season, whose pests, diseases and wet fields irrigation does not remove: `water:   irrigated (rainfall not scored; water supply not assessed); a long wet season judged by GAEZ v4's agro-climatic constraints for irrigated land at low inputs`. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
+An irrigated run still scores heat and frost, which irrigation does not fix. For a crop with agro-climatic constraints (wheat, maize), it also still judges a long wet season, whose pests, diseases and wet fields irrigation does not remove, as the `water:` line above says. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
 
 ### How a rain-fed run judges rain
 
-Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Crops whose profile has a `water_balance` (wheat and maize, so far) are therefore judged by GAEZ v4's crop water balance: day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. For wheat, the upper side of the annual rainfall limits still judges too much rain, which brings disease and waterlogging:
+Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Crops whose profile has a `water_balance` (wheat and maize, so far) are therefore judged by GAEZ v4's crop water balance: day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. Too much rain, which brings pests, diseases and waterlogging, is judged by GAEZ v4's agro-climatic constraints (below):
 
 ```bash
 python -m groundshift run --crop wheat --region ethiopia --phase describe
 ```
 
 ```
-  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by GAEZ v4's crop water balance, too much of it by the upper limits of annual_precipitation_mm (default; --rainfall annual for the profile's rainfall limits)
+  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual for the profile's rainfall limits)
   ...
   water balance: GAEZ v4 crop water balance (FAO & IIASA 2021, Ch. 3-4; Table A4-2.1): each season's daily rain, snowmelt and soil water (100 mm held; depletion fraction 0.55, FAO-56 Table 22) against its crop type's need, Kc x ET0 (Hargreaves, FAO-56 Eq. 52), scored by GAEZ's water-stress factor fc2; rain-fed relative yield, 1 = no loss to drought
   caveats:
     ...
     - water balance: rain is the month's total spread evenly over its days: ...
-  cells:   6015 scored, 3932 viable (score > 0)
-  score:   min=0.000  mean=0.267  max=1.000
+  cells:   6015 scored, 2661 viable (score > 0)
+  score:   min=0.000  mean=0.286  max=1.000
 ```
 
 `--rainfall annual` judges by the profile's rainfall limits instead (for wheat, Ecocrop's annual rainfall), as every crop without a water balance is judged:
 
 ```
   water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by the profile's rainfall limits (--rainfall annual)
-  cells:   6015 scored, 3327 viable (score > 0)
-  score:   min=0.000  mean=0.262  max=1.000
+  cells:   6015 scored, 2214 viable (score > 0)
+  score:   min=0.000  mean=0.215  max=1.000
 ```
 
 The balance keeps the soil at a reference 100 mm, as GAEZ's reference balance does; a profile can set another value. What it measures, where it departs from GAEZ, and how its results compare with GAEZ v5 are in [ARCHITECTURE.md](ARCHITECTURE.md). The QGIS plugin offers the same choice ("Rainfall judged by").
 
-Maize judges too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a maize run without them stops and says so.
+Wheat and maize judge too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a wheat or maize run without them stops and says so.
 
 ```bash
 python -m groundshift run --crop maize --region ethiopia --phase describe

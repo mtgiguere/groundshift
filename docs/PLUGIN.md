@@ -398,10 +398,11 @@ The threshold variable names must match variables the active `ClimateDataSource`
 | `warmest_quarter_temp_c` | Mean temperature of the warmest quarter | bio 10 | — |
 | `annual_precipitation_mm` | Annual precipitation | bio 12 | ✓ |
 | `altitude_m` | Elevation (does not change with climate) | elev | ✓ |
+| `frost_index` | Air frost index (Nelson and Outcalt 1987), GAEZ v4's measure of permafrost: 0 with no month at or below 0 °C; above 0.570 discontinuous, above 0.625 continuous permafrost | computed from the monthly means | — |
 
 A source asked for a variable it does not provide raises `UnsupportedVariableError`, and the CLI says which source lacks which variable.
 
-**Units.** Every variable name ends in its unit: `_c` (degrees Celsius), `_mm` or `_m`. Write thresholds in those units. The loader refuses other names, temperatures above 60 (almost certainly Fahrenheit; convert with (°F − 32) × 5/9) and negative rainfall.
+**Units.** Every variable name ends in its unit: `_c` (degrees Celsius), `_mm`, `_m` or `_months`, or `_index` for a ratio from 0 to 1. Write thresholds in those units. The loader refuses other names, temperatures above 60 (almost certainly Fahrenheit; convert with (°F − 32) × 5/9), negative rainfall and an index outside 0–1 (57 written for 0.570).
 
 **One-sided thresholds.** A limit that applies on one side only, such as a heat limit, leaves the other side open with YAML's `-.inf` (or `.inf`):
 
@@ -419,7 +420,7 @@ The API reports an open side as `null`, and the transition recommender leaves on
 
 **Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize then scored `warmest_quarter_temp_c`, and now GAEZ's maize types (`gaez_seasons`, below).
 
-**Crops whose limits describe their own season** (FAO Ecocrop's temperatures and cycle lengths) can be scored by Ecocrop's planting-window method instead of a fixed variable. Groundshift follows Hijmans's Recocrop code (`core/envelope/ecocrop.py`): the season lasts the shortest crop cycle plus up to 30 days, rounded to 15; each half-month of it must sit within the limits; the cell scores its best planting date. The season score is combined with the profile's other thresholds by minimum.
+**Crops whose limits describe their own season** (FAO Ecocrop's temperatures and cycle lengths) can be scored by Ecocrop's planting-window method instead of a fixed variable. Groundshift follows Hijmans's Recocrop code (`core/envelope/ecocrop.py`): the season lasts the shortest crop cycle plus up to 30 days, rounded to 15; each half-month of it must sit within the limits; the cell scores its best planting date. The season score is combined with the profile's other thresholds by minimum. No shipped profile uses it now: wheat did until December 2026, when it took GAEZ's wheat types (below).
 
 ```yaml
 climate_envelope:
@@ -435,7 +436,7 @@ threshold_sources:
   growing_season: "..."                             # cited like any threshold
 ```
 
-**Crops that rest through winter** (winter wheat, winter barley) can add GAEZ v4's winter-crop test (`core/envelope/winter.py`; FAO & IIASA 2021, Model Documentation): a single winter of days below `dormancy_below_c`, at most `dormancy_max_days`, whose coldest day stays above the cold-kill limit for its continentality; enough vernalization over the winter plus `after_days`; then the best of the crop's cycles by heat units above 0 °C after the winter. A profile with both blocks scores, in each cell, the better of the two seasons, as GAEZ v4 scores wheat ("the better of" spring and winter wheat). The loader refuses limits that can't be true (vernalization temperatures out of order, a cycle longer than a year, heat units that do not rise).
+**Crops that rest through winter** (winter wheat, winter barley) can add GAEZ v4's winter-crop test (`core/envelope/winter.py`; FAO & IIASA 2021, Model Documentation): a single winter of days below `dormancy_below_c`, at most `dormancy_max_days`, whose coldest day stays above the cold-kill limit for its continentality; enough vernalization over the winter plus `after_days`; then the best of the crop's cycles by heat units above 0 °C after the winter. Like a GAEZ crop type (below), it may name the thermal climates GAEZ keeps it out of (`not_in`; winter wheat is grown in the subtropics and temperate zone only, Table A4-6.1). A profile with more than one season scores, in each cell, the best of them, as GAEZ v4 scores wheat by the best of its wheat types. The loader refuses limits that can't be true (vernalization temperatures out of order, a cycle longer than a year, heat units that do not rise).
 
 ```yaml
 climate_envelope:
@@ -445,13 +446,14 @@ climate_envelope:
     dormancy_max_days: 200
     cold_kill_c: {oceanic: -8.0, continental: -11.0} # Table A4-3.2 note
     vernalization: {tvn: -1.0, tvopt: 5.0, tvx: 15.0, vd0: 10.0, vd100: 45.0, after_days: 60}  # Table A4-4.1
+    not_in: [tropical lowland, tropical highland, boreal, arctic]   # optional; Table A4-6.1
     cycles:                                          # Table A4-1.3: pre + post dormancy days
       - {pre_days: 40, post_days: 120, heat_units: [1400, 1500, 2200, 2500]}  # range low, optimum low, optimum high, range high
 threshold_sources:
   winter_season: "..."
 ```
 
-**GAEZ crop types** (`core/envelope/gaez_profile.py`) are a list, `gaez_seasons`, each one of GAEZ v4's crop types with its numbers copied from GAEZ's tables: cycles and heat units (Table A4-6.1), the days allowed in each 5 °C class of the rising and falling year (Table A4-3.3), and the thermal climates it is kept out of (Table 3-1). Each cell scores the best of all its seasons, as GAEZ scores a crop by the best of its types. Each season's water is judged by the profile's `water_balance` (GAEZ v4's crop water balance, `core/envelope/crop_water.py`; stages, Kc and Ky per crop type from Table A4-2.1), and too much rain and frost by `agro_climatic_constraints` (`core/envelope/agro_climatic.py`), the losses of GAEZ's Appendix 5-1 for the crop type each season names. The constraints need a water balance, for its soil; a rain-fed run then drops both sides of the profile's rainfall totals, and a profile that would judge too much rain twice is refused.
+**GAEZ crop types** (`core/envelope/gaez_profile.py`) are a list, `gaez_seasons`, each one of GAEZ v4's crop types with its numbers copied from GAEZ's tables: cycles and heat units (Table A4-6.1), the days allowed in each 5 °C class of the rising and falling year (Table A4-3.3), and the thermal climates it is kept out of (Table 3-1). Every day of a calendar must be above 5 °C, since GAEZ grows only hibernating crops on colder days (Ch. 4). A type may also need a number of days a year whose minimum is below a limit (`min_temp_days`: GAEZ's NDN16 for tropical wheat, at least 120 days below 16 °C for the optimum), read from the seasonal curve of monthly minimums. Each cell scores the best of all its seasons, as GAEZ scores a crop by the best of its types. Each season's water is judged by the profile's `water_balance` (GAEZ v4's crop water balance, `core/envelope/crop_water.py`; stages, Kc and Ky per crop type from Table A4-2.1), and too much rain and frost by `agro_climatic_constraints` (`core/envelope/agro_climatic.py`), the losses of GAEZ's Appendix 5-1 for the crop type each season names. The constraints need a water balance, for its soil; a rain-fed run then drops both sides of the profile's rainfall totals, and a profile that would judge too much rain twice is refused.
 
 ```yaml
 climate_envelope:
@@ -469,6 +471,7 @@ climate_envelope:
         - {days: 105, heat_units: [2250, 2450, 3675, 4200]}    # range low, optimum low, optimum high, range high
       constraints:                                   # Table A4-3.3: fractions of the cycle (optimum, sub-optimum, not suitable)
         - {days_in: [L6a, L6b], at_most: [0, 0, 0]}
+      # min_temp_days: {below_c: 16, at_least: [120, 10, 10]}  # optional, days a year (tropical wheat's NDN16)
       water: tropical maize                          # a water_balance crop type
       agro_climatic: Maize (tropical lowland cultivars)   # GAEZ's crop type in Appendix 5-1
   agro_climatic_constraints:

@@ -76,27 +76,50 @@ def test_olive_rainfall_is_ecocrop_and_its_temperature_stays_uncited():
     assert "winter chilling" in profile["not_scored"]
 
 
-def test_wheat_scores_ecocrops_planting_window_and_annual_rainfall():
+def test_wheat_is_gaezs_four_wheat_types_with_ecocrops_annual_rainfall_kept():
     profile = load_profile_from_yaml(_PROFILES_DIR / "wheat.yaml")
     envelope = profile["climate_envelope"]
-    season = envelope["growing_season"]
-    assert season["method"] == "ecocrop"
-    assert season["crop_cycle_days"] == {"min": 90, "max": 250}
-    assert _bounds(season["mean_temp_c"]) == [5.0, 15.0, 23.0, 27.0]
-    assert season["killing_temp_c"] == -20.0
-    assert "season_rain_mm" not in season
-    assert set(envelope["thresholds"]) == {"annual_precipitation_mm"}
-    assert _bounds(envelope["thresholds"]["annual_precipitation_mm"]) == [
-        300.0,
-        750.0,
-        900.0,
-        1600.0,
+    # GAEZ's spring wheat replaced Ecocrop's season, which had no heat-unit limit.
+    assert "growing_season" not in envelope
+    assert envelope["winter_season"]["method"] == "gaez_winter"
+    types = {block["name"]: block for block in envelope["gaez_seasons"]}
+    assert list(types) == [
+        "sub-tropical wheat",
+        "spring wheat",
+        "tropical highland wheat, 100-145 days",
+        "tropical highland wheat, 160-190 days",
     ]
-    for key in ("growing_season", "annual_precipitation_mm"):
-        assert "Ecocrop" in profile["threshold_sources"][key]
-    assert "Recocrop" in profile["threshold_sources"]["annual_precipitation_mm"]
+    # GAEZ v4 Table A4-6.1: the thermal climates each type is kept out of.
+    assert types["spring wheat"]["not_in"] == ["tropical lowland", "tropical highland", "arctic"]
+    assert types["tropical highland wheat, 100-145 days"]["not_in"] == [
+        "temperate", "boreal", "arctic",
+    ]  # fmt: skip
+    assert "tropical lowland" in types["tropical highland wheat, 160-190 days"]["not_in"]
+    # Table A4-3.3: tropical wheat's NDN16.
+    for name in ("tropical highland wheat, 100-145 days", "tropical highland wheat, 160-190 days"):
+        assert types[name]["min_temp_days"] == {"below_c": 16, "at_least": [120, 10, 10]}
+    # Every type is judged on GAEZ's agro-climatic constraints by its own rows.
+    rows = [envelope["winter_season"]["agro_climatic"]]
+    rows += [block["agro_climatic"] for block in envelope["gaez_seasons"]]
+    assert rows == [
+        "Winter wheat",
+        "Wheat (subtropical cultivars)",
+        "Spring wheat",
+        "Wheat (tropical highland cultivars)",
+        "Wheat (tropical highland cultivars)",
+    ]
+    assert envelope["agro_climatic_constraints"]["input_level"] == "low"
+    assert set(envelope["thresholds"]) == {"annual_precipitation_mm", "frost_index"}
+    rain = envelope["thresholds"]["annual_precipitation_mm"]
+    assert _bounds(rain) == [300.0, 750.0, 900.0, 1600.0]
+    assert _bounds(envelope["thresholds"]["frost_index"]) == [0.0, 0.0, 0.570, 0.570]
+    sources = profile["threshold_sources"]
+    assert "Ecocrop" in sources["annual_precipitation_mm"]
+    assert "Recocrop" in sources["annual_precipitation_mm"]
+    for key in ("water_balance", "winter_season", "gaez_seasons", "agro_climatic_constraints"):
+        assert "doi:10.4060/cb4744en" in sources[key]
+    assert "Nelson and Outcalt" in sources["frost_index"]
     assert not profile.get("uncited")
-    assert "winter wheat" not in profile["not_scored"]
     assert "35" in profile["not_scored"]["heat at grain filling"]
 
 

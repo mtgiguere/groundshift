@@ -211,6 +211,22 @@ def test_with_both_seasons_the_better_one_counts():
     np.testing.assert_allclose(both.values, alone.values)
 
 
+def test_a_winter_season_is_kept_out_of_the_thermal_climates_it_names():
+    # GAEZ v4 Table A4-6.1 keeps winter wheat to the subtropics and temperate zone;
+    # the rule applied to Kansas, a temperate climate (seven months above 10 °C).
+    from groundshift.core.envelope.climate_envelope import scored_variables
+
+    def winter(**extra):
+        return {"climate_envelope": {"winter_season": {**_WINTER, **extra}, "thresholds": {}}}
+
+    source = _SeasonalSource({"altitude_m": 400.0}, _KANSAS, 50.0)
+    kept_out = winter(not_in=["temperate"])
+    assert float(compute_envelope(winter(), source, REGION, TIME_RANGE).mean()) > 0.99
+    assert float(compute_envelope(kept_out, source, REGION, TIME_RANGE).mean()) == 0.0
+    assert scored_variables(kept_out) == ["altitude_m"]
+    assert scored_variables(winter()) == []
+
+
 def test_the_better_season_is_still_held_to_the_thresholds():
     source = _SeasonalSource({"altitude_m": 3000.0}, _KANSAS, 50.0)
     profile = {

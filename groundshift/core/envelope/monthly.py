@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import numpy as np
 import xarray as xr
 
 from groundshift.models.bounding_box import BoundingBox
@@ -84,6 +85,21 @@ def growing_season_temp(climate: MonthlyClimate) -> xr.DataArray:
     north = tavg.sel(month=_NORTH_SEASON).mean("month", skipna=False)
     south = tavg.sel(month=_SOUTH_SEASON).mean("month", skipna=False)
     return xr.where(tavg["y"] >= 0, north, south).transpose(*north.dims)
+
+
+# Days in each month, January first (a 365-day year).
+_DAYS_IN_MONTH = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype="float64")
+
+
+def frost_index(climate: MonthlyClimate) -> xr.DataArray:
+    """Nelson and Outcalt's (1987) air frost index, as GAEZ v4 computes it to
+    class permafrost zones (Ch. 3): FI = DDF^0.5 / (DDF^0.5 + DDT^0.5), with DDF
+    and DDT the degree-days of the months at or below and above 0 °C."""
+    tavg = climate.tavg
+    days = xr.DataArray(_DAYS_IN_MONTH, dims="month")
+    thawing = (tavg.clip(min=0.0) * days).sum("month", skipna=False)
+    freezing = ((-tavg).clip(min=0.0) * days).sum("month", skipna=False)
+    return np.sqrt(freezing) / (np.sqrt(freezing) + np.sqrt(thawing))
 
 
 BIOCLIM: dict[str, Calculator] = {

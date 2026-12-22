@@ -775,20 +775,30 @@ class TestWaterRegime:
             "limits)"
         ) in out
 
-    def test_a_balance_without_the_constraints_keeps_the_upper_rainfall_limits(self, capsys):
-        # Wheat: its Ecocrop spring season has no heat-unit limit, so GAEZ's wetness
-        # constraints alone would let it into hot humid lowlands; it keeps Ecocrop's cap.
-        out, profile = self._describe("wheat", capsys)
-        envelope = profile["climate_envelope"]
-        assert "agro_climatic_constraints" not in envelope
-        assert envelope["thresholds"]["annual_precipitation_mm"]["viable_min"] == -math.inf
-        assert envelope["thresholds"]["annual_precipitation_mm"]["viable_max"] == 1600.0
-        assert (
-            "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
+    def test_a_balance_without_the_constraints_keeps_the_upper_rainfall_limits(self):
+        # A crop with GAEZ's water balance but not its wetness constraints (wheat, before
+        # it took GAEZ's wheat types): its rainfall totals' upper limits judge too much rain.
+        import copy
+
+        from groundshift.cli import _PROFILES_DIR, _water_line
+        from groundshift.core.envelope.water import for_water_regime
+        from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+
+        wheat = copy.deepcopy(load_profile_from_yaml(_PROFILES_DIR / "wheat.yaml"))
+        envelope = wheat["climate_envelope"]
+        del envelope["agro_climatic_constraints"]
+        for block in [envelope["winter_season"], *envelope["gaez_seasons"]]:
+            del block["agro_climatic"]
+        profile = for_water_regime(wheat, "rainfed")
+        rain = profile["climate_envelope"]["thresholds"]["annual_precipitation_mm"]
+        assert rain["viable_min"] == -math.inf and rain["viable_max"] == 1600.0
+        argv = ["run", "--crop", "wheat", "--region", "ethiopia", "--phase", "describe"]
+        assert _water_line(build_arg_parser().parse_args(argv), profile) == (
+            "rain-fed (default; --water irrigated for irrigated farms); rainfall "
             "judged by GAEZ v4's crop water balance, too much of it by the upper limits of "
             "annual_precipitation_mm (default; --rainfall annual for the profile's rainfall "
             "limits)"
-        ) in out
+        )
 
     def test_an_irrigated_run_still_judges_a_long_wet_season_and_says_so(self, capsys):
         out, profile = self._describe("maize", capsys, "--water", "irrigated")
@@ -1010,20 +1020,39 @@ class TestCaveats:
         out = self._describe("coffee", capsys)
         assert "    - dry_months: evaporation estimated from temperature only" in out
 
-    def test_describe_states_how_a_growing_season_is_scored(self, capsys):
-        out = self._describe("wheat", capsys)
-        assert "  growing season: FAO Ecocrop planting-window score (Recocrop, Hijmans)" in out
+    def test_describe_states_how_a_growing_season_is_scored(self):
+        # FAO Ecocrop's wheat season (Triticum aestivum, id 2114), as wheat.yaml had it
+        # before GAEZ's spring wheat replaced it.
+        from groundshift.cli import _season_lines
+
+        ecocrop = {
+            "method": "ecocrop",
+            "crop_cycle_days": {"min": 90, "max": 250},
+            "mean_temp_c": {
+                "viable_min": 5.0, "optimal_min": 15.0, "optimal_max": 23.0, "viable_max": 27.0,
+            },
+            "killing_temp_c": -20.0,
+        }  # fmt: skip
+        lines = _season_lines({"climate_envelope": {"growing_season": ecocrop}})
+        assert lines[0].startswith(
+            "growing season: FAO Ecocrop planting-window score (Recocrop, Hijmans)"
+        )
 
     def test_describe_states_how_a_winter_season_is_scored_and_that_the_best_counts(self, capsys):
         out = self._describe("wheat", capsys)
         assert "  winter season: GAEZ v4 winter-crop test (FAO & IIASA 2021)" in out
         assert "  sub-tropical wheat: GAEZ v4 sub-tropical wheat (FAO & IIASA 2021" in out
+        assert "  spring wheat: GAEZ v4 spring wheat (FAO & IIASA 2021" in out
         assert (
             "  seasons: each cell scores the best of its seasons, as GAEZ v4 scores a crop by "
             'the best of its types (Table 4-3, e.g. "Maize (best of lmze, hmze and tmze)")'
         ) in out
         assert "    - winter season: daily values are interpolated from monthly means" in out
-        assert "    - sub-tropical wheat: daily values are interpolated from monthly means" in out
+        assert (
+            "    - sub-tropical wheat / spring wheat / tropical highland wheat, 100-145 days / "
+            "tropical highland wheat, 160-190 days: daily values are interpolated from monthly "
+            "means"
+        ) in out
 
     def test_a_profile_without_a_growing_season_prints_no_season_line(self, capsys):
         assert "growing season:" not in self._describe("tea", capsys)
@@ -1035,7 +1064,7 @@ class TestCaveats:
 
         wheat = yaml.safe_load((_PROFILES_DIR / "wheat.yaml").read_text(encoding="utf-8"))
         seasons = wheat["climate_envelope"]
-        for kept in (("winter_season", "gaez_seasons"), ("growing_season",)):
+        for kept in (("winter_season", "gaez_seasons"), ("winter_season",)):
             profile = {"climate_envelope": {k: seasons[k] for k in kept}}
             best = [line for line in _season_lines(profile) if line.startswith("seasons:")]
             assert len(best) == (1 if len(kept) > 1 else 0)
@@ -1646,7 +1675,7 @@ class TestConsoleEncoding:
         console.flush()
         out = raw.getvalue().decode("cp1252")
         assert "Karacada? — Southern Anatolia" in out
-        assert "5/15/23/27 °C" in out  # what the code page has is kept
+        assert "days below 5 °C" in out  # what the code page has is kept
 
 
 class TestModuleEntryPoints:
