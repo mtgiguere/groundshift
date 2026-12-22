@@ -7,10 +7,13 @@ ignore cannot outlive its reason:
 - a listed advisory that now has a fixed release fails it too: upgrade, then
   remove the entry;
 - a listed advisory pip-audit no longer reports fails it: remove the entry,
-  or it would hide the same advisory if it came back.
+  or it would hide the same advisory if it came back;
+- code that uses what an entry rules out fails it: the reason no longer holds.
 
-Each entry says why the advisory cannot reach Groundshift. Add one only with
-that reason checked in the code, one advisory at a time.
+Each entry says why the advisory cannot reach Groundshift and names the code
+that reason rules out (`rules_out`: text that must not appear in the Python
+under CODE). Add one only with that reason checked, one advisory at a time;
+an advisory whose reason cannot be put that way is not one to ignore.
 
 Usage (CI): pip-audit --skip-editable --format json --output audit.json
             python -m scripts.check_audit audit.json
@@ -23,11 +26,15 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+CODE = ("groundshift", "scripts", "qgis_plugin")  # what ships or runs, not tests
+
 
 @dataclass(frozen=True)
 class Ignored:
     package: str
     reason: str
+    rules_out: tuple[str, ...]
 
 
 IGNORED: dict[str, Ignored] = {
@@ -37,6 +44,7 @@ IGNORED: dict[str, Ignored] = {
         'INT32_MIN / -1 in an "I"-mode image; every release through 13.0.0 is '
         "affected. Not reachable: Pillow only encodes our own RGBA arrays as PNG "
         "(scripts/export_mbtiles.py); nothing reads an outside image or uses ImageMath.",
+        ("ImageMath",),
     ),
 }
 
@@ -87,6 +95,25 @@ def judge(report: dict, ignored: dict[str, Ignored]) -> Verdict:
     return verdict
 
 
+def reasons_broken(ignored: dict[str, Ignored], roots: list[Path], exclude: Path) -> list[str]:
+    """Where the code now uses what an ignore's reason rules out."""
+    problems = []
+    for root in roots:
+        for path in sorted(root.rglob("*.py")):
+            if path.resolve() == exclude.resolve():
+                continue
+            source = path.read_text(encoding="utf-8")
+            for key, entry in ignored.items():
+                for text in entry.rules_out:
+                    if text in source:
+                        problems.append(
+                            f"{key} ({entry.package}) is ignored because nothing uses "
+                            f"{text}, but {path.relative_to(root.parent).as_posix()} does: "
+                            f"its reason no longer holds"
+                        )
+    return problems
+
+
 def main(argv: list[str]) -> int:
     path = Path(argv[0])
     try:
@@ -96,6 +123,7 @@ def main(argv: list[str]) -> int:
         print(f"No pip-audit report to judge at {path} ({error!r}): did pip-audit run?")
         return 1
     verdict = judge(report, IGNORED)
+    verdict.problems += reasons_broken(IGNORED, [ROOT / name for name in CODE], Path(__file__))
     for line in verdict.ignored:
         print(f"ignored: {line}")
     for line in verdict.problems:
