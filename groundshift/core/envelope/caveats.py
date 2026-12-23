@@ -8,7 +8,8 @@ known weaknesses of the methods behind the variables scored.
 
 import math
 
-from groundshift.core.envelope.climate_envelope import profile_seasons
+from groundshift.core.envelope.climate_envelope import profile_seasons, uses_et0
+from groundshift.core.envelope.et0 import Et0Setting
 from groundshift.core.envelope.monthly import Calculator
 
 # The range each variable takes on land, 60°S to 84°N, in WorldClim 2.1's
@@ -26,8 +27,11 @@ OBSERVED_RANGES: dict[str, tuple[float, float]] = {
 }
 
 
-def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[str]:
-    """Plain-language caveats for one profile scored with these calculators."""
+def profile_caveats(
+    profile: dict, calculators: dict[str, Calculator], et0: Et0Setting | None = None
+) -> list[str]:
+    """Plain-language caveats for one profile scored with these calculators and,
+    when it reads ET0, this ET0 method (said once, however many uses)."""
     thresholds = (profile.get("climate_envelope") or {}).get("thresholds") or {}
     by_reason: dict[str, list[str]] = {}
     for variable, reason in (profile.get("uncited") or {}).items():
@@ -62,6 +66,8 @@ def profile_caveats(profile: dict, calculators: dict[str, Calculator]) -> list[s
         wetness = next((season.wetness for _, season in seasons if season.wetness), None)
         if wetness is not None:
             caveats.append(f"agro-climatic constraints: {wetness.caveat()}")
+        if et0 is not None and uses_et0(profile):
+            caveats.append(f"ET0: {et0.caveat()}")
     return caveats
 
 

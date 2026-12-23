@@ -5,6 +5,7 @@ import rioxarray
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.et0 import REFERENCE_ET0, Et0Method
 from groundshift.core.envelope.humidity import HELD_VARIABLES, WorldClimHumiditySource
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
@@ -134,7 +135,9 @@ class WorldClimFutureSource(ClimateDataSource):
     (baseline_dir), since it does not change with climate. So does relative
     humidity, which the projections do not carry: the baseline normals' values
     are held for every period (core/envelope/humidity.py), and the provenance
-    says so.
+    says so. `et0` is the run's ET0 method, the baseline's: each model's months
+    carry their ET0 from their own temperatures (Penman-Monteith's other inputs
+    held at the baseline normals, core/envelope/et0.py).
     """
 
     def __init__(
@@ -144,6 +147,7 @@ class WorldClimFutureSource(ClimateDataSource):
         *,
         gcms: list[str],
         calculators: dict[str, Calculator] | None = None,
+        et0: Et0Method | None = None,
     ) -> None:
         if not gcms:
             raise ValueError("WorldClimFutureSource needs at least one climate model (gcms).")
@@ -151,8 +155,9 @@ class WorldClimFutureSource(ClimateDataSource):
         self._gcms = list(gcms)
         self._providers = {gcm: WorldClimCMIP6Provider(future_dir, gcm) for gcm in self._gcms}
         self._calculators = dict(BIOCLIM if calculators is None else calculators)
+        self._et0 = et0
         self._models = {
-            gcm: MonthlyClimateSource(p, calculators=self._calculators)
+            gcm: MonthlyClimateSource(p, calculators=self._calculators, et0=et0)
             for gcm, p in self._providers.items()
         }
         self._elevation = WorldClimElevationSource(baseline_dir)
@@ -170,6 +175,8 @@ class WorldClimFutureSource(ClimateDataSource):
             text += f"; altitude from {self._elevation.provenance()}"
         if only is None or set(only) & set(HELD_VARIABLES):
             text += f"; {self._humidity.provenance()}"
+        if self._et0 is not None and (only is None or REFERENCE_ET0 in only):
+            text += f"; {self._et0.provenance()}"
         return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:

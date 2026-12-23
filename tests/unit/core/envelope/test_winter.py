@@ -11,10 +11,13 @@ A4-1.3). Monthly means become pseudo-daily values, the seasonal curve GAEZ
 reads its temperature profile from (Fischer et al. 2002; GAEZ v4 Appendix 4-3).
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import xarray as xr
 
+from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.winter import (
     WinterSeason,
@@ -59,11 +62,13 @@ def _climate(tavg, y=40.0, prec=50.0, spread=5.0):
         dims=("month", "y", "x"),
         coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
     )
-    return MonthlyClimate(
+    climate = MonthlyClimate(
         tmin=grid(tavg - spread),
         tmax=grid(tavg + spread),
         prec=grid(np.full(12, float(prec))),
     )
+    # ET0 (the snow balance's sublimation) by Hargreaves, as the expected values were.
+    return climate.with_et0(hargreaves_monthly(climate))
 
 
 def _score(tavg, block=WINTER_WHEAT, **kwargs):
@@ -244,7 +249,7 @@ class TestWinterSeason:
 
     def test_missing_climate_stays_missing(self):
         climate = _climate(_KANSAS)
-        climate = MonthlyClimate(tmin=climate.tmin * np.nan, tmax=climate.tmax, prec=climate.prec)
+        climate = replace(climate, tmin=climate.tmin * np.nan)
         assert np.isnan(float(WinterSeason.from_profile(WINTER_WHEAT).score(climate).squeeze()))
 
     def test_the_method_must_be_named(self):

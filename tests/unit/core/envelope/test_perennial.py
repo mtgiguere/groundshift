@@ -11,6 +11,7 @@ import pytest
 import xarray as xr
 
 from groundshift.core.envelope.crop_water import SoilWater
+from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.humidity import RH_ANNUAL, RH_LOWEST_MONTH
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.perennial import GrowingPeriodWater, PerennialSeason
@@ -47,9 +48,11 @@ def _grid(values):
 
 def _climate(tavg, prec=WET, diurnal=8.0):
     tavg = np.broadcast_to(np.asarray(tavg, dtype="float64"), (12,))
-    return MonthlyClimate(
+    climate = MonthlyClimate(
         tmin=_grid(tavg - diurnal / 2), tmax=_grid(tavg + diurnal / 2), prec=_grid(prec)
     )
+    # ET0 by Hargreaves, as the expected values were worked out on it.
+    return climate.with_et0(hargreaves_monthly(climate))
 
 
 def _held(rhavg=0.78, rhmin=0.68):
@@ -175,7 +178,8 @@ class TestGrowingPeriod:
         assert "Table 4-1" in water.describe()
         assert "100 mm" in water.describe()
         assert "spread evenly" in water.caveat()
-        assert "Hargreaves" in water.caveat()
+        # ET0's method and weakness are the run's, said once (caveats.py).
+        assert "Hargreaves" not in water.describe() + water.caveat()
 
     def test_water_needs_the_soil_of_gaezs_reference_balance(self):
         with pytest.raises(ValueError, match="water_balance"):

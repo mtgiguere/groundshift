@@ -18,6 +18,7 @@ import xarray as xr
 
 from groundshift.core.envelope.crop_water import CropWater, SoilWater, cold_kc, reference_kc
 from groundshift.core.envelope.daily import DailyWeather, daily_weather
+from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.monthly import MonthlyClimate
 
 # GAEZ v4 Table A4-2.1, "Wheat (winter)" and "Wheat (spring)".
@@ -299,7 +300,7 @@ def test_daily_weather_spreads_each_months_rain_over_its_days():
     grid = lambda v: v.expand_dims(y=[10.0], x=[20.0]).transpose("y", "x", "month")  # noqa: E731
     rain = xr.DataArray(np.full(12, 310.0), dims="month")
     climate = MonthlyClimate(tmin=grid(months), tmax=grid(months + 10), prec=grid(rain))
-    weather, missing = daily_weather(climate)
+    weather, missing = daily_weather(climate.with_et0(hargreaves_monthly(climate)))
     assert weather.ta.shape == (1, 365)
     assert not missing.any()
     # 310 mm in a 31-day month is 10 mm a day; February, 310 / 28.
@@ -314,5 +315,8 @@ def test_the_balance_says_what_it_does_and_what_might_not_be_true():
     assert described.startswith("GAEZ v4 crop water balance (FAO & IIASA 2021")
     assert "100 mm" in described and "0.55" in described
     caveat = water.caveat()
-    for said in ("spread evenly", "reference 100 mm", "Hargreaves", "humidity and wind"):
+    for said in ("spread evenly", "reference 100 mm", "humidity and wind"):
         assert said in caveat
+    # ET0's method and weakness are the run's, said once (caveats.py).
+    assert "Kc x ET0," in described
+    assert "Hargreaves" not in described + caveat

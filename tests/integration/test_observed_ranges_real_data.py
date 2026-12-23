@@ -13,13 +13,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import OBSERVED_RANGES
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
+from scripts.check_et0 import input_filenames
 
 _DIR = Path(__file__).parents[2] / "data" / "worldclim" / "10m"
 _LAND = BoundingBox(min_lon=-180.0, min_lat=-60.0, max_lon=180.0, max_lat=84.0)
@@ -28,12 +29,16 @@ _TIME_RANGE = TimeRange(start=datetime(1970, 1, 1), end=datetime(2000, 12, 31))
 
 @pytest.fixture(scope="module")
 def source():
-    if not (_DIR / "wc2.1_10m_prec_01.tif").exists() or not (_DIR / "wc2.1_10m_elev.tif").exists():
-        pytest.skip("WorldClim monthly normals or elevation missing — run download_worldclim.py")
+    if not all((_DIR / name).exists() for name in input_filenames()):
+        pytest.skip(
+            "WorldClim normals missing (ET0 reads radiation, wind and vapour pressure too) — "
+            "run download_worldclim.py"
+        )
     return MonthlyClimateSource(
         WorldClimNormalsProvider(_DIR),
         static=WorldClimElevationSource(_DIR),
         calculators=load_calculators(),
+        et0=load_et0().worldclim(_DIR),
     )
 
 

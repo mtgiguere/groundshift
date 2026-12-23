@@ -87,10 +87,12 @@ class WorldClimHumiditySource(ClimateDataSource):
             raise UnsupportedVariableError(
                 f"'{variable}' — WorldClim humidity serves {', '.join(HELD_VARIABLES)}"
             )
-        return held_humidity(variable, self._monthly(region))
+        return held_humidity(variable, self.monthly(region))
 
-    def _monthly(self, region: BoundingBox) -> xr.DataArray:
-        # RHavg and RHmin come from the same 36 grids: read them once per region.
+    def monthly(self, region: BoundingBox) -> xr.DataArray:
+        """Each month's mean relative humidity, 0-1, over the region."""
+        # RHavg, RHmin and Penman-Monteith's humidity come from the same 36 grids:
+        # read them once per region.
         key = (region.min_lon, region.min_lat, region.max_lon, region.max_lat)
         if self._cached is None or self._cached[0] != key:
             vapr, tmin, tmax = (self._normals.read(v, region) for v in ("vapr", "tmin", "tmax"))

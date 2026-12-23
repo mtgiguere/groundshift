@@ -279,9 +279,8 @@ def test_a_seasons_frost_cycle_reaches_the_tables(tmp_path):
     assert season.losses("300").frost is None
 
 
-def test_the_caveat_says_hargreaves_can_underrate_wetness_losses(tmp_path):
-    # Hargreaves ET0 runs high where it is humid (FAO-56): annual rain over ET0, and
-    # with it the wetness indicator, come out low, and so do the losses read by it.
+def test_the_caveat_leaves_the_et0_method_to_the_runs_own_caveat(tmp_path):
+    # ET0's weakness is said once for the run (caveats.py, "ET0: ..."), whatever reads it.
     from groundshift.core.envelope.agro_climatic import AgroClimatic
     from groundshift.core.envelope.crop_water import SoilWater
 
@@ -289,9 +288,8 @@ def test_the_caveat_says_hargreaves_can_underrate_wetness_losses(tmp_path):
     agro = AgroClimatic(
         ConstraintTables.load(tmp_path), "Cocoa (comun)", "rainfed", "low", SoilWater(100.0, 0.5)
     )
-    caveat = agro.caveat()
-    assert "Hargreaves" in caveat
-    assert "wetness losses may be underrated where it is humid" in caveat
+    assert "Hargreaves" not in agro.caveat()
+    assert "spread evenly" in agro.caveat()
 
 
 def test_missing_tables_say_how_to_get_them(tmp_path):

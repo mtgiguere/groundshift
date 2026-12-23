@@ -89,8 +89,8 @@ class GrowingPeriodWater:
         return (
             "GAEZ v4 reference water balance (FAO & IIASA 2021, Ch. 3): daily rain, snowmelt "
             f"and soil water ({self.soil.capacity_mm:g} mm held; depletion fraction "
-            f"{self.soil.depletion:g}) against the reference crop's need, Kc x ET0 (Hargreaves, "
-            "FAO-56 Eq. 52); its growing period, days above 5 °C with ETa at least 0.4 of ETm, "
+            f"{self.soil.depletion:g}) against the reference crop's need, Kc x ET0; its "
+            "growing period, days above 5 °C with ETa at least 0.4 of ETm, "
             "sets a perennial's harvest index (Ch. 4, Table 4-1); rain-fed relative yield, "
             "1 = no loss to a short growing period"
         )
@@ -100,8 +100,7 @@ class GrowingPeriodWater:
             "rain is the month's total spread evenly over its days, which lengthens the "
             "growing period where rain falls in storms; the soil holds a reference "
             f"{self.soil.capacity_mm:g} mm, as GAEZ's reference balance does, whatever the real "
-            "soil holds; evaporation estimated from temperature only (Hargreaves), which "
-            "FAO-56 says tends to run high in humid climates and low in windy ones; GAEZ's "
+            "soil holds; GAEZ's "
             "matching leaf-area adjustment (Table 4-1) acts through its biomass model and is "
             "not applied"
         )

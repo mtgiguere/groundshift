@@ -6,6 +6,7 @@ import xarray as xr
 
 from groundshift.core.envelope.climate_envelope import compute_envelope
 from groundshift.core.envelope.climate_source import ClimateDataSource
+from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
@@ -100,11 +101,11 @@ class _MonthlySource(_ConstantSource):
         def grid(v):
             return xr.DataArray(np.full((12, 4, 4), float(v)), dims=("month", "y", "x"))
 
-        return calculator.compute(
-            MonthlyClimate(
-                tmin=grid(self._tavg - 5), tmax=grid(self._tavg + 5), prec=grid(self._prec)
-            )
-        ).drop_vars(["month"], errors="ignore")
+        climate = MonthlyClimate(
+            tmin=grid(self._tavg - 5), tmax=grid(self._tavg + 5), prec=grid(self._prec)
+        )
+        climate = climate.with_et0(hargreaves_monthly(climate))
+        return calculator.compute(climate).drop_vars(["month"], errors="ignore")
 
     def fetch(self, variable, region, time_range):
         return xr.DataArray(np.full((4, 4), self._values[variable]), dims=("y", "x"))
@@ -166,6 +167,7 @@ class _SeasonalSource(_MonthlySource):
             tmax=grid(self._cycle + 5),
             prec=grid(np.full(12, self._prec)),
         )
+        climate = climate.with_et0(hargreaves_monthly(climate))
         return calculator.compute(climate).drop_vars(["month"], errors="ignore")
 
 
@@ -223,8 +225,9 @@ def test_a_winter_season_is_kept_out_of_the_thermal_climates_it_names():
     kept_out = winter(not_in=["temperate"])
     assert float(compute_envelope(winter(), source, REGION, TIME_RANGE).mean()) > 0.99
     assert float(compute_envelope(kept_out, source, REGION, TIME_RANGE).mean()) == 0.0
-    assert scored_variables(kept_out) == ["altitude_m"]
-    assert scored_variables(winter()) == []
+    # The winter test's snow balance reads ET0 (GAEZ v4 Ch. 3), so its source is named.
+    assert scored_variables(kept_out) == ["altitude_m", "reference_et0"]
+    assert scored_variables(winter()) == ["reference_et0"]
 
 
 def test_the_better_season_is_still_held_to_the_thresholds():
@@ -566,6 +569,16 @@ def test_a_perennials_humidity_is_named_among_the_scored_variables():
         "relative_humidity_fraction",
         "relative_humidity_lowest_month_fraction",
     ]
+
+
+def test_et0_is_named_among_the_scored_variables_when_anything_reads_it():
+    from groundshift.core.envelope.climate_envelope import scored_variables, uses_et0
+
+    dry = {"climate_envelope": {"thresholds": {"dry_months": {}}}}
+    assert uses_et0(dry) and scored_variables(dry) == ["dry_months", "reference_et0"]
+    temperature = {"climate_envelope": {"thresholds": {"mean_annual_temp_c": {}}}}
+    assert not uses_et0(temperature)
+    assert not uses_et0({"crop_id": "no envelope"})
 
 
 def test_a_source_without_humidity_stops_a_perennial_that_needs_it():

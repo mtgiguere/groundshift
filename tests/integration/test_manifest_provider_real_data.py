@@ -15,12 +15,13 @@ import pytest
 import rioxarray
 from affine import Affine
 
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.manifest_provider import ManifestProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.models.bounding_box import BoundingBox
+from scripts.check_et0 import input_filenames
 
 _DIR = Path(__file__).parents[2] / "data" / "worldclim" / "10m"
 # Ethiopian highlands and rift: steep terrain, where misalignment would show.
@@ -57,8 +58,11 @@ def _split(source: Path, target: Path) -> None:
 
 @pytest.fixture(scope="module")
 def sources(tmp_path_factory):
-    if not (_DIR / "wc2.1_10m_prec_01.tif").exists() or not (_DIR / "wc2.1_10m_elev.tif").exists():
-        pytest.skip("WorldClim monthly normals or elevation missing — run download_worldclim.py")
+    if not all((_DIR / name).exists() for name in input_filenames()):
+        pytest.skip(
+            "WorldClim normals missing (ET0 reads radiation, wind and vapour pressure too) — "
+            "run download_worldclim.py"
+        )
     org = tmp_path_factory.mktemp("org")
     for variable in ("tmin", "tmax", "prec"):
         for month in range(1, 13):
@@ -68,13 +72,15 @@ def sources(tmp_path_factory):
     (org / "manifest.yaml").write_text(_MANIFEST, encoding="utf-8")
     elevation = WorldClimElevationSource(_DIR)
     calculators = load_calculators()
+    et0 = load_et0().worldclim(_DIR)
     worldclim = MonthlyClimateSource(
-        WorldClimNormalsProvider(_DIR), static=elevation, calculators=calculators
+        WorldClimNormalsProvider(_DIR), static=elevation, calculators=calculators, et0=et0
     )
     own = MonthlyClimateSource(
         ManifestProvider(org / "manifest.yaml", grid=elevation),
         static=elevation,
         calculators=calculators,
+        et0=et0,
     )
     return worldclim, own
 

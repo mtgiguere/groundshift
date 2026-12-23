@@ -568,6 +568,44 @@ class TestBaselineProvenance:
         assert held in source.provenance_for(["relative_humidity_fraction"])
         assert held not in source.provenance_for(["altitude_m"])
 
+    @pytest.mark.parametrize("period", ["1970-2000", "1981-2000"])
+    def test_every_worldclim_baseline_computes_the_runs_et0_and_says_how(self, period):
+        # Penman-Monteith by default (climate_variables.yaml), its radiation, wind and
+        # humidity held at the 1970-2000 normals for every period (core/envelope/et0.py).
+        from groundshift.cli import baseline_source
+
+        source, _ = baseline_source(period)
+        named = source.provenance_for(["reference_et0"])
+        assert "; ET0 by Penman-Monteith (FAO-56 Eq. 6; " in named
+        assert named.count("Penman-Monteith") == 1
+        assert "read as measured at 10 m" in named
+        assert "held for every period" in named
+        assert "Penman-Monteith" not in source.provenance_for(["altitude_m"])
+
+    def test_projections_compute_the_same_et0_as_the_baseline(self):
+        from groundshift.cli import baseline_source, future_source
+
+        baseline, _ = baseline_source()
+        future = future_source(["MIROC6"])
+        named = baseline.provenance_for(["reference_et0"])
+        et0 = named[named.index("ET0 by ") :]
+        assert et0.startswith("ET0 by Penman-Monteith")
+        assert future.provenance_for(["reference_et0"]).endswith(et0)
+
+    def test_describe_names_the_et0_a_crop_reads(self, capsys):
+        args = TestRunDescribe()._args()
+        args.crop = "coffee"
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(args)
+        baseline = next(
+            line for line in capsys.readouterr().out.splitlines() if line.startswith("  baseline:")
+        )
+        assert "; ET0 by Penman-Monteith (FAO-56 Eq. 6; " in baseline
+        assert baseline.count("ET0 by") == 1
+
     def test_describe_names_the_humidity_a_crop_scores(self, capsys):
         args = TestRunDescribe()._args()
         args.crop = "cacao"
@@ -908,7 +946,8 @@ class TestInputLevel:
         out, _ = self._describe("wheat", capsys)
         assert out.count("  water balance: GAEZ v4 crop water balance (FAO & IIASA 2021") == 1
         assert out.count("    - water balance: rain is the month's total spread evenly") == 1
-        assert "evaporation estimated from temperature only (Hargreaves)" in out
+        # The run's ET0 caveat, once, for the balance, the growing period and the snow.
+        assert out.count("    - ET0: solar radiation, wind and relative humidity are held") == 1
         assert (
             "  winter season: " in out and "water: GAEZ v4 crop water balance, winter wheat" in out
         )
@@ -1050,7 +1089,8 @@ class TestCaveats:
 
     def test_describe_lists_the_method_caveat_of_a_scored_variable(self, capsys):
         out = self._describe("coffee", capsys)
-        assert "    - dry_months: evaporation estimated from temperature only" in out
+        # Dry months read the run's ET0 (Penman-Monteith by default): its caveat, once.
+        assert "    - ET0: solar radiation, wind and relative humidity are held" in out
 
     def test_describe_states_how_a_growing_season_is_scored(self):
         # FAO Ecocrop's wheat season (Triticum aestivum, id 2114), as wheat.yaml had it

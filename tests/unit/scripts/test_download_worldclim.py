@@ -48,15 +48,33 @@ def test_monthly_url_points_to_the_variables_zip():
     )
 
 
-def test_monthly_filenames_are_twelve_months_of_tmin_tmax_prec_and_vapr():
-    # What WorldClimNormalsProvider reads, and the vapour pressure that
-    # WorldClimHumiditySource reads for relative humidity.
+def test_monthly_filenames_are_twelve_months_of_every_variable_a_run_reads():
+    # What WorldClimNormalsProvider reads; the vapour pressure that
+    # WorldClimHumiditySource reads for relative humidity; and the solar
+    # radiation and wind Penman-Monteith ET0 reads (core/envelope/et0.py).
     names = _monthly_filenames("10m")
-    assert len(names) == 48
+    assert len(names) == 72
     assert "wc2.1_10m_tmin_01.tif" in names
     assert "wc2.1_10m_tmax_07.tif" in names
     assert "wc2.1_10m_prec_12.tif" in names
     assert "wc2.1_10m_vapr_03.tif" in names
+    assert "wc2.1_10m_srad_05.tif" in names
+    assert "wc2.1_10m_wind_11.tif" in names
+
+
+def test_a_setup_missing_only_radiation_and_wind_downloads_only_them(tmp_path: Path, monkeypatch):
+    # A setup made before Penman-Monteith became the default.
+    from scripts.ingest import download_worldclim as dw
+
+    for name in _expected_filenames("10m") + _monthly_filenames("10m"):
+        if "_srad_" not in name and "_wind_" not in name:
+            (tmp_path / name).touch()
+    fetched = []
+    monkeypatch.setattr(
+        dw, "_download_and_extract", lambda url, members, dest_dir: fetched.append(url)
+    )
+    dw.download_worldclim(tmp_path)
+    assert fetched == [_monthly_url("srad", "10m"), _monthly_url("wind", "10m")]
 
 
 def test_a_setup_missing_only_vapour_pressure_downloads_only_it(tmp_path: Path, monkeypatch):

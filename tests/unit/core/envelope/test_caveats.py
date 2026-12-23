@@ -74,10 +74,24 @@ def test_a_method_caveat_for_a_variable_the_profile_does_not_score_is_left_out()
     assert profile_caveats(_profile({"mean_annual_temp_c": _TEMP}), calculators) == []
 
 
-def test_the_shipped_dry_months_calculator_carries_the_hargreaves_caveat():
+def test_the_runs_et0_caveat_is_said_once_when_the_profile_reads_et0():
     from groundshift.core.envelope.calculators import load_calculators
+    from groundshift.core.envelope.et0 import Et0Setting
 
-    assert "humid" in load_calculators()["dry_months"].caveat
+    calculators = load_calculators()
+    hargreaves = Et0Setting("hargreaves", None)
+    months = {"viable_min": 0.0, "optimal_min": 0.0, "optimal_max": 3.0, "viable_max": 6.0}
+    dry = _profile({"dry_months": months})
+    caveats = profile_caveats(dry, calculators, hargreaves)
+    assert caveats.count(f"ET0: {hargreaves.caveat()}") == 1
+    assert not any(c.startswith("dry_months:") for c in caveats)
+
+
+def test_no_et0_caveat_for_a_profile_that_does_not_read_et0():
+    from groundshift.core.envelope.et0 import Et0Setting
+
+    profile = _profile({"mean_annual_temp_c": _TEMP})
+    assert profile_caveats(profile, BIOCLIM, Et0Setting("hargreaves", None)) == []
 
 
 def test_uncited_thresholds_with_the_same_reason_share_one_line():

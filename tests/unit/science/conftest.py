@@ -3,6 +3,13 @@ with altitude on the same grid from ETOPO1 (tests/fixtures/etopo/) and relative
 humidity from the clips' vapour pressure, by the FAO-56 equations the WorldClim
 baseline uses (core/envelope/humidity.py).
 
+ET0 is CRU TS's own potential evapotranspiration, which "is calculated using
+the Penman-Monteith formula" of FAO-56 from CRU's temperature, vapour pressure
+and cloud cover and a static 1961-90 wind field (Harris et al. 2020, Methods).
+CRU TS has no radiation or wind for Groundshift's own Penman-Monteith, so the
+runs' default method is matched by the dataset's, not recomputed; the equations
+are tested against FAO-56's worked examples (tests/unit/core/envelope/test_et0.py).
+
 These tests run the real engine (profiles, calculators, Ecocrop seasons, water
 regimes) on real climate in CI, with no data server. CRU's 0.5° grid is
 coarser than WorldClim's 10′, so they check what must hold at any resolution
@@ -20,6 +27,7 @@ import xarray as xr
 from groundshift.core.envelope.calculators import load_calculators
 from groundshift.core.envelope.climate_envelope import compute_envelope
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.et0 import DAYS_IN_MONTH, Et0Method
 from groundshift.core.envelope.humidity import held_humidity, monthly_relative_humidity
 from groundshift.core.envelope.monthly import MonthlyClimate, MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
@@ -82,12 +90,30 @@ class CruHumidityFixture(ClimateDataSource):
         return held_humidity(variable, monthly_relative_humidity(vapr, tmin, tmax))
 
 
-def fixture_source(place: str) -> MonthlyClimateSource:
+class CruPetFixture(Et0Method):
+    """One place's ET0: its CRU TS clip's Penman-Monteith PET, mm/day, times the
+    days of each month."""
+
+    def __init__(self, place: str) -> None:
+        self._path = FIXTURES / f"{place}.nc"
+
+    def provenance(self) -> str:
+        return f"ET0 from CRU TS 4.10 fixture PET, Penman-Monteith ({self._path.stem})"
+
+    def monthly(self, climate: MonthlyClimate, region: BoundingBox) -> xr.DataArray:
+        with xr.open_dataset(self._path) as ds:
+            pet = ds["pet"].astype("float64").load()
+        days = xr.DataArray(list(DAYS_IN_MONTH), dims="month", coords={"month": pet["month"]})
+        return pet * days
+
+
+def fixture_source(place: str, et0: Et0Method | None = None) -> MonthlyClimateSource:
     return MonthlyClimateSource(
         CruFixtureProvider(place),
         static=EtopoFixtureSource(place),
         calculators=load_calculators(),
         held=CruHumidityFixture(place),
+        et0=et0 or CruPetFixture(place),
     )
 
 
