@@ -19,7 +19,7 @@ from groundshift.core.calibration.crop_area import (
 )
 from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureContext
 from groundshift.core.envelope.agro_climatic import INPUT_LEVELS, with_input_level
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import profile_seasons, scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
@@ -273,12 +273,15 @@ def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeR
             provider = WorldClimHistoricalProvider(_WORLDCLIM_DIR, period)
     time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
     # Relative humidity from WorldClim's 1970-2000 vapour pressure, for every period:
-    # WorldClim's historical weather carries none (core/envelope/humidity.py).
+    # WorldClim's historical weather carries none (core/envelope/humidity.py). ET0
+    # by the run's method; Penman-Monteith's radiation, wind and humidity are held
+    # the same way (core/envelope/et0.py).
     source = MonthlyClimateSource(
         provider,
         static=elevation,
         calculators=load_calculators(),
         held=WorldClimHumiditySource(_WORLDCLIM_DIR),
+        et0=load_et0().worldclim(_WORLDCLIM_DIR),
     )
     return source, time_range
 
@@ -467,9 +470,13 @@ def _crop_area(profile: dict, grid) -> tuple[CropArea | None, str]:
 
 
 def future_source(gcms: list[str]) -> WorldClimFutureSource:
-    """WorldClim CMIP6 projections, with the same calculator settings as the baseline."""
+    """WorldClim CMIP6 projections, with the same calculator and ET0 settings as the baseline."""
     return WorldClimFutureSource(
-        _WORLDCLIM_FUTURE_DIR, _WORLDCLIM_DIR, gcms=gcms, calculators=load_calculators()
+        _WORLDCLIM_FUTURE_DIR,
+        _WORLDCLIM_DIR,
+        gcms=gcms,
+        calculators=load_calculators(),
+        et0=load_et0().worldclim(_WORLDCLIM_DIR),
     )
 
 
@@ -585,7 +592,7 @@ def _season_lines(profile: dict) -> list[str]:
 
 def _caveat_lines(profile: dict) -> list[str]:
     # What might not be true, said with every result (core/envelope/caveats.py).
-    return profile_caveats(profile, load_calculators())
+    return profile_caveats(profile, load_calculators(), load_et0())
 
 
 def _print_caveats(profile: dict) -> None:

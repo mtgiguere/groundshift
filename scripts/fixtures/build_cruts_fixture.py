@@ -8,16 +8,20 @@ with attribution, and a derived database (these clips) stays under the ODbL.
 WorldClim's historical monthly weather is itself downscaled from CRU TS.
 
 For each place below, this writes the 1981-2000 mean of each calendar month of
-minimum and maximum temperature (°C), precipitation (mm/month) and vapour
-pressure (kPa, from CRU's hPa, as WorldClim's vapr is given) on CRU's 0.5° grid,
-clipped to the place's box.
+minimum and maximum temperature (°C), precipitation (mm/month), vapour
+pressure (kPa, from CRU's hPa, as WorldClim's vapr is given) and potential
+evapotranspiration (mm/day, as CRU gives it) on CRU's 0.5° grid, clipped to the
+place's box. CRU's PET "is calculated using the Penman-Monteith formula" of
+FAO-56 (Harris et al. 2020, Methods) from its temperature, vapour pressure and
+cloud cover, with "static ... 1961-90 average wind field values": the offline
+tests use it as their reference ET0, since CRU TS has no radiation or wind.
 
 Usage (CRU's per-decade files, downloaded from
 https://crudata.uea.ac.uk/cru/data/hrg/cru_ts_4.10/cruts.2604091129.v4.10/):
 
     python scripts/fixtures/build_cruts_fixture.py CRU_DIR tests/fixtures/cruts
 
-CRU_DIR holds cru_ts4.10.{1981.1990,1991.2000}.{tmn,tmx,pre,vap}.dat.nc.gz.
+CRU_DIR holds cru_ts4.10.{1981.1990,1991.2000}.{tmn,tmx,pre,vap,pet}.dat.nc.gz.
 """
 
 import gzip
@@ -32,7 +36,7 @@ import xarray as xr
 VERSION = "4.10"
 DECADES = ("1981.1990", "1991.2000")
 PERIOD = ("1981-01-01", "2000-12-31")
-VARIABLES = {"tmin": "tmn", "tmax": "tmx", "prec": "pre", "vapr": "vap"}
+VARIABLES = {"tmin": "tmn", "tmax": "tmx", "prec": "pre", "vapr": "vap", "pet": "pet"}
 # CRU's vapour pressure is in hPa; WorldClim's, and FAO-56's, in kPa.
 SCALE = {"vapr": 0.1}
 
@@ -64,8 +68,9 @@ NOTICE = """\
 
 Small clips of CRU TS {version} (Climatic Research Unit, University of East
 Anglia): the 1981-2000 mean of each calendar month of minimum and maximum
-temperature (°C), precipitation (mm/month) and vapour pressure (kPa; CRU's hPa
-divided by 10), 0.5° grid, around the places
+temperature (°C), precipitation (mm/month), vapour pressure (kPa; CRU's hPa
+divided by 10) and potential evapotranspiration (mm/day; CRU's Penman-Monteith,
+Harris et al. 2020), 0.5° grid, around the places
 listed in `scripts/fixtures/build_cruts_fixture.py`. Used by offline tests that
 run the engine on real climate (`tests/unit/science/`).
 

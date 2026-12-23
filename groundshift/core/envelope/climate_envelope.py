@@ -7,6 +7,7 @@ from groundshift.core.envelope.agro_climatic import AgroClimatic, ConstraintTabl
 from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.core.envelope.crop_water import CropWater, SoilWater
 from groundshift.core.envelope.ecocrop import EcocropSeason
+from groundshift.core.envelope.et0 import REFERENCE_ET0
 from groundshift.core.envelope.gaez_profile import (
     ANNUAL_MEAN,
     COLDEST_MONTH,
@@ -29,7 +30,9 @@ from groundshift.models.time_range import TimeRange
 def scored_variables(profile: dict) -> list[str]:
     """The named climate variables a profile scores (its seasons, if any,
     state their own definitions); altitude too when a season needs it to tell
-    its thermal climate, and the humidity a perennial's limits read."""
+    its thermal climate, the humidity a perennial's limits read, and
+    REFERENCE_ET0 when anything scored reads ET0 (uses_et0), so the provenance
+    names its method and data."""
     envelope = profile["climate_envelope"]
     variables = list((envelope.get("thresholds") or {}).keys())
     blocks = [envelope.get("winter_season") or {}, *(envelope.get("gaez_seasons") or [])]
@@ -40,7 +43,23 @@ def scored_variables(profile: dict) -> list[str]:
         for limit in block.get("humidity") or []:
             if limit["variable"] not in variables:
                 variables.append(limit["variable"])
+    if uses_et0(profile):
+        variables.append(REFERENCE_ET0)
     return variables
+
+
+def uses_et0(profile: dict) -> bool:
+    """Whether scoring the profile reads ET0: its dry months, a water balance or
+    the agro-climatic wetness indicator, or the winter test's snow balance."""
+    envelope = profile.get("climate_envelope") or {}
+    if not envelope:
+        return False
+    if "dry_months" in (envelope.get("thresholds") or {}):
+        return True
+    return any(
+        isinstance(season, WinterSeason) or season.water is not None or season.wetness is not None
+        for _, season in profile_seasons(profile)
+    )
 
 
 def compute_envelope(

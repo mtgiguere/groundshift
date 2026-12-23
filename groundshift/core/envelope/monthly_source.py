@@ -1,6 +1,7 @@
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.et0 import REFERENCE_ET0, Et0Method
 from groundshift.core.envelope.humidity import HELD_VARIABLES
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
@@ -41,7 +42,9 @@ class MonthlyClimateSource(ClimateDataSource):
 
     `calculators` are the run's definitions (calculators.load_calculators);
     without them only the bioclim variables are known, so a derived variable
-    is never computed with a definition nobody chose.
+    is never computed with a definition nobody chose. `et0` is the run's ET0
+    method (core/envelope/et0.py): every climate read carries its ET0, and
+    without it whatever needs ET0 is refused rather than given a method nobody chose.
     """
 
     def __init__(
@@ -50,10 +53,12 @@ class MonthlyClimateSource(ClimateDataSource):
         static: ClimateDataSource | None = None,
         calculators: dict[str, Calculator] | None = None,
         held: ClimateDataSource | None = None,
+        et0: Et0Method | None = None,
     ) -> None:
         self._provider = provider
         self._static = static
         self._held = held
+        self._et0 = et0
         self._calculators = dict(BIOCLIM if calculators is None else calculators)
         self._cached: tuple[tuple, MonthlyClimate] | None = None
 
@@ -71,6 +76,8 @@ class MonthlyClimateSource(ClimateDataSource):
             text += f"; altitude from {self._static.provenance()}"
         if self._held is not None and (only is None or set(only) & set(HELD_VARIABLES)):
             text += f"; {self._held.provenance()}"
+        if self._et0 is not None and (only is None or REFERENCE_ET0 in only):
+            text += f"; {self._et0.provenance()}"
         return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
@@ -98,5 +105,8 @@ class MonthlyClimateSource(ClimateDataSource):
             time_range.horizon_year if time_range else None,
         )
         if self._cached is None or self._cached[0] != key:
-            self._cached = (key, self._provider.monthly(region, time_range))
+            climate = self._provider.monthly(region, time_range)
+            if self._et0 is not None:
+                climate = climate.with_et0(self._et0.monthly(climate, region))
+            self._cached = (key, climate)
         return self._cached[1]

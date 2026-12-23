@@ -19,8 +19,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from groundshift.core.envelope.et0 import reference_et0
 from groundshift.core.envelope.monthly import MonthlyClimate
-from groundshift.core.envelope.water_balance import monthly_et0
 
 DAYS = 365
 _DAYS_IN_MONTH = np.array((31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), dtype="float64")
@@ -73,14 +73,16 @@ class DailyWeather:
 
 def daily_weather(climate: MonthlyClimate) -> tuple[DailyWeather, np.ndarray]:
     """The pseudo-daily year of every cell (y and x flattened, in that order),
-    and which cells have a month missing. Missing cells hold zeros."""
+    and which cells have a month missing. Missing cells hold zeros. ET0 is the
+    climate's own, by the run's method (core/envelope/et0.py)."""
 
     def months(da):
         return da.transpose(..., "month").values.reshape(-1, 12)
 
     ta, tx, pr = months(climate.tavg), months(climate.tmax), months(climate.prec)
-    et0 = months(monthly_et0(climate))
+    et0 = months(reference_et0(climate).transpose(*climate.tavg.dims))
     missing = np.isnan(ta).any(axis=1) | np.isnan(tx).any(axis=1) | np.isnan(pr).any(axis=1)
+    missing |= np.isnan(et0).any(axis=1)
 
     def curve(values):
         return pseudo_daily(np.where(missing[:, None], 0.0, values))

@@ -25,7 +25,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
@@ -40,6 +40,7 @@ from groundshift.models.divergence_result import DivergenceResult
 from groundshift.models.time_range import TimeRange
 from groundshift.models.trend_result import TrendResult
 from groundshift.plugins.registry import PluginRegistry
+from scripts.check_et0 import input_filenames
 
 _DATA_DIR = Path(__file__).parents[2] / "data" / "worldclim" / "10m"
 _ERA5_DIR = Path(__file__).parents[2] / "data" / "era5"
@@ -58,19 +59,20 @@ _ETHIOPIA_REGION = BoundingBox(min_lon=37.0, min_lat=5.0, max_lon=40.0, max_lat=
 
 
 def _worldclim_normals() -> MonthlyClimateSource:
-    # As the CLI builds it: monthly normals, elevation, the run's calculators, and
-    # relative humidity held from the normals.
+    # As the CLI builds it: monthly normals, elevation, the run's calculators,
+    # relative humidity held from the normals, and the run's ET0.
     return MonthlyClimateSource(
         WorldClimNormalsProvider(_DATA_DIR),
         static=WorldClimElevationSource(_DATA_DIR),
         calculators=load_calculators(),
         held=WorldClimHumiditySource(_DATA_DIR),
+        et0=load_et0().worldclim(_DATA_DIR),
     )
 
 
 @pytest.fixture(scope="module")
 def _skip_if_no_data():
-    if not _DATA_DIR.exists() or not any(_DATA_DIR.glob("*.tif")):
+    if not all((_DATA_DIR / name).exists() for name in input_filenames()):
         pytest.skip(
             f"WorldClim data not found at {_DATA_DIR} — "
             "run: python scripts/ingest/download_worldclim.py"

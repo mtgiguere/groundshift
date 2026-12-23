@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.water import for_water_regime
@@ -42,6 +42,7 @@ from groundshift.core.phases.prescribe import PrescribePhaseRunner
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.registry import PluginRegistry
+from scripts.check_et0 import input_filenames
 
 _ROOT = Path(__file__).parents[2]
 _BASELINE_DIR = _ROOT / "data" / "worldclim" / "10m"
@@ -63,7 +64,8 @@ _REGION = BoundingBox(min_lon=35.0, min_lat=5.0, max_lon=40.0, max_lat=10.0)
 def _skip_if_no_data() -> None:
     source = WorldClimFutureSource(_FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM])
     future_files = [_FUTURE_DIR / n for n in source.filenames(_GCM, _SCENARIO, _HORIZON)]
-    if not any(_BASELINE_DIR.glob("*.tif")) or not all(f.exists() for f in future_files):
+    baseline_files = [_BASELINE_DIR / name for name in input_filenames()]
+    if not all(f.exists() for f in baseline_files + future_files):
         pytest.skip(
             "WorldClim baseline or CMIP6 projection not on disk — see this module's docstring"
         )
@@ -76,12 +78,14 @@ def _baseline(kind: str):
         if not (_BASELINE_DIR / _HISTORICAL_PERIOD / "wc2.1_10m_prec_12.tif").exists():
             pytest.skip(f"{_HISTORICAL_PERIOD} baseline not built — see this module's docstring")
         provider = WorldClimHistoricalProvider(_BASELINE_DIR, _HISTORICAL_PERIOD)
-    # As the CLI's baseline: relative humidity from WorldClim's normals for every period.
+    # As the CLI's baseline: relative humidity, and Penman-Monteith's radiation and
+    # wind, from WorldClim's normals for every period.
     return MonthlyClimateSource(
         provider,
         static=WorldClimElevationSource(_BASELINE_DIR),
         calculators=load_calculators(),
         held=WorldClimHumiditySource(_BASELINE_DIR),
+        et0=load_et0().worldclim(_BASELINE_DIR),
     )
 
 
@@ -97,7 +101,11 @@ def phases(request):
     profile = for_water_regime(load_profile_from_yaml(profile_path), "rainfed")
     baseline = _baseline(baseline_kind)
     future = WorldClimFutureSource(
-        _FUTURE_DIR, _BASELINE_DIR, gcms=[_GCM], calculators=load_calculators()
+        _FUTURE_DIR,
+        _BASELINE_DIR,
+        gcms=[_GCM],
+        calculators=load_calculators(),
+        et0=load_et0().worldclim(_BASELINE_DIR),
     )
     registry = PluginRegistry()
     described = DescribePhaseRunner(baseline, registry).run(profile, _REGION, _BASELINE_RANGE)

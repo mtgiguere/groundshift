@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from groundshift.cli import baseline_source, future_source
-from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
 from groundshift.core.envelope.water import for_water_regime
@@ -110,7 +110,7 @@ def export_emerging(
         opportunity,
         gcms=gcms,
         baseline=baseline.provenance_for(scored_variables(profile)),
-        caveats=profile_caveats(profile, load_calculators()),
+        caveats=profile_caveats(profile, load_calculators(), load_et0()),
     )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)

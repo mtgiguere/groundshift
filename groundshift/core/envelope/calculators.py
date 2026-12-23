@@ -4,6 +4,10 @@ One file serves every crop in a run (climate_variables.yaml at the repository
 root), so crops are scored on the same definitions. Every setting must be
 stated: a missing one is an error, not a silent default. The bioclim variables
 are fixed, since they reproduce WorldClim's published layers.
+
+The file also states the run's reference evapotranspiration (et0: its method,
+and for Penman-Monteith the wind's measurement height), which dry months, the
+crop water balances and the snow balance all use (core/envelope/et0.py).
 """
 
 from functools import partial
@@ -11,6 +15,7 @@ from pathlib import Path
 
 import yaml
 
+from groundshift.core.envelope.et0 import Et0Setting
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
     Calculator,
@@ -39,27 +44,24 @@ FIXED: dict[str, Calculator] = {
     ),
 }
 
-_ET0_METHODS = {
-    "hargreaves": "ET0 by Hargreaves (FAO-56 Eq. 52)",
-}
-_ET0_CAVEATS = {
-    # The figures are measured by scripts/check_et0.py and rerun by
-    # tests/integration/test_et0_check_real_data.py, which fails if they drift.
-    "hargreaves": (
-        "evaporation estimated from temperature only (Hargreaves), which FAO-56 says "
-        "tends to run high in humid climates and low in windy ones. Checked against "
-        "FAO-56 Penman-Monteith on WorldClim 1970-2000 (python -m scripts.check_et0), "
-        "it ran 35-37% high in Colombia, 2-9% low in Ethiopia and 3-5% high in Central "
-        "America, and the dry-month count differed in 15-24% of cells, by under 0.3 "
-        "months on average"
-    ),
-}
+_ET0_KEY = "et0"
+
+
+def _settings(path: Path) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_et0(path: Path = DEFAULT_SETTINGS_PATH) -> Et0Setting:
+    """The run's ET0 method, as the settings file states it."""
+    return Et0Setting.from_options(_settings(path).get(_ET0_KEY), path)
 
 
 def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator]:
     """The bioclim calculators plus the derived ones the settings file defines."""
-    with open(path, encoding="utf-8") as f:
-        settings = yaml.safe_load(f) or {}
+    settings = _settings(path)
+    # Stated and valid, or nothing runs: dry months and every water balance read it.
+    Et0Setting.from_options(settings.pop(_ET0_KEY, None), path)
     calculators = {**BIOCLIM, **FIXED}
     for name, options in settings.items():
         if name in calculators:
@@ -73,22 +75,23 @@ def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator
 
 
 def _dry_months(options: dict, path: Path) -> Calculator:
-    et0 = options.get("et0")
-    if et0 not in _ET0_METHODS:
-        known = sorted(_ET0_METHODS)
-        raise ValueError(f"{path}: dry_months.et0 must be one of {known}, got {et0!r}")
+    if "et0" in options:
+        raise ValueError(
+            f"{path}: dry_months no longer chooses its own ET0: the run's et0 block does, "
+            "for everything that uses ET0 (et0: method: penman_monteith or hargreaves)"
+        )
+    unknown = sorted(set(options) - {"fraction"})
+    if unknown:
+        raise ValueError(f"{path}: dry_months does not take {', '.join(unknown)}")
     fraction = options.get("fraction")
     if isinstance(fraction, bool) or not isinstance(fraction, int | float) or fraction <= 0:
         raise ValueError(f"{path}: dry_months.fraction must be a positive number, got {fraction!r}")
     threshold = f"rainfall below {fraction} × ET0"
     if fraction == 0.5:
         threshold += " (FAO agro-ecological zoning growing period, FAO 1996 Soils Bulletin 73)"
-    return Calculator(
-        partial(dry_months, fraction=fraction),
-        f"months with {threshold}; {_ET0_METHODS[et0]}, "
-        "extraterrestrial radiation on the 15th of each month (FAO-56 Eqs. 21-25)",
-        _ET0_CAVEATS[et0],
-    )
+    # The run's ET0 is named once with the climate (its source's provenance), and its
+    # caveat said once for every profile that reads it (caveats.py).
+    return Calculator(partial(dry_months, fraction=fraction), f"months with {threshold}")
 
 
 _BUILDERS = {"dry_months": _dry_months}

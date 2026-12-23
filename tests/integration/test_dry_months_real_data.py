@@ -1,10 +1,11 @@
 """Dry months on real WorldClim normals: defined everywhere, and the right seasons.
 
-A month is dry when rainfall is below half of Hargreaves ET0 (climate_variables.yaml).
+A month is dry when rainfall is below half of the run's ET0 (climate_variables.yaml).
 The places below have well-known rainfall regimes; a sign or latitude error in
 the radiation, or a month misaligned with its rainfall, breaks them.
 
-Requires the WorldClim 10′ monthly normals (python scripts/ingest/download_worldclim.py);
+Requires the WorldClim 10′ monthly normals, with radiation and wind for
+Penman-Monteith (python scripts/ingest/download_worldclim.py);
 skipped when they are missing.
 """
 
@@ -13,10 +14,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from groundshift.core.envelope.calculators import load_calculators
-from groundshift.core.envelope.water_balance import monthly_et0
+from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
 from groundshift.models.bounding_box import BoundingBox
+from scripts.check_et0 import input_filenames
 
 _DIR = Path(__file__).parents[2] / "data" / "worldclim" / "10m"
 _EAST_AFRICA = BoundingBox(min_lon=29.0, min_lat=-12.0, max_lon=48.0, max_lat=15.0)
@@ -24,13 +25,17 @@ _EAST_AFRICA = BoundingBox(min_lon=29.0, min_lat=-12.0, max_lon=48.0, max_lat=15
 
 @pytest.fixture(scope="module")
 def climate():
-    if not (_DIR / "wc2.1_10m_prec_01.tif").exists():
-        pytest.skip("WorldClim monthly normals missing — run download_worldclim.py")
-    return WorldClimNormalsProvider(_DIR).monthly(_EAST_AFRICA, None)
+    if not all((_DIR / name).exists() for name in input_filenames()):
+        pytest.skip(
+            "WorldClim normals missing (ET0 reads radiation, wind and vapour pressure too) — "
+            "run download_worldclim.py"
+        )
+    climate = WorldClimNormalsProvider(_DIR).monthly(_EAST_AFRICA, None)
+    return climate.with_et0(load_et0().worldclim(_DIR).monthly(climate, _EAST_AFRICA))
 
 
 def _moist_months(climate, lat, lon) -> list[int]:
-    et0 = monthly_et0(climate).sel(y=lat, x=lon, method="nearest").values
+    et0 = climate.et0.sel(y=lat, x=lon, method="nearest").values
     prec = climate.prec.sel(y=lat, x=lon, method="nearest").values
     return [m for m in range(1, 13) if prec[m - 1] >= 0.5 * et0[m - 1]]
 

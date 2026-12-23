@@ -283,10 +283,7 @@ class AgroClimatic:
         return (
             "GAEZ's loss ratings are expert judgements, not measured here; the growing period "
             "is counted on rain spread evenly over each month, which lengthens it where rain "
-            "falls in storms; evaporation is estimated from temperature only (Hargreaves), "
-            "which FAO-56 says tends to run high in humid climates, lowering annual rain over "
-            "evaporation and the wetness indicator read from it, so wetness losses may be "
-            "underrated where it is humid; yield lost to rainfall varying from year to year "
+            "falls in storms; yield lost to rainfall varying from year to year "
             "(GAEZ's constraint 'a') is not scored, as GAEZ v4 and PyAEZ do not score it"
         )
 

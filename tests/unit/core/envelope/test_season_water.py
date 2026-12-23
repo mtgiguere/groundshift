@@ -8,12 +8,15 @@ Ym x fc2, GAEZ v4 Ch. 4), and Ecocrop's season takes the smaller of the two,
 as Recocrop takes the worst of its factors.
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import xarray as xr
 
 from groundshift.core.envelope.crop_water import CropWater
 from groundshift.core.envelope.ecocrop import EcocropSeason
+from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.gaez_profile import ProfileSeason, every_day
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.winter import WinterSeason, pseudo_daily
@@ -44,7 +47,9 @@ def _climate(tavg, prec, y=37.0, spread=6.0):
         dims=("month", "y", "x"),
         coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
     )
-    return MonthlyClimate(tmin=grid(tavg - spread), tmax=grid(tavg + spread), prec=grid(prec))
+    # ET0 by Hargreaves, as the expected values were worked out on it.
+    climate = MonthlyClimate(tmin=grid(tavg - spread), tmax=grid(tavg + spread), prec=grid(prec))
+    return climate.with_et0(hargreaves_monthly(climate))
 
 
 def _value(season, climate) -> float:
@@ -105,7 +110,7 @@ class TestEcocropSeason:
 
     def test_a_missing_cell_stays_missing(self):
         climate = _climate(18.0, 100.0)
-        climate = MonthlyClimate(climate.tmin, climate.tmax, climate.prec.where(False))
+        climate = replace(climate, prec=climate.prec.where(False))
         assert np.isnan(_value(EcocropSeason.from_profile(ECOCROP_WHEAT, water=SPRING), climate))
 
     def test_the_definition_names_the_water_balance(self):
@@ -173,7 +178,7 @@ class TestSubtropicalSeason:
 
     def test_a_cell_without_rainfall_is_missing(self):
         climate = _climate(_SANLIURFA, 50.0)
-        climate = MonthlyClimate(climate.tmin, climate.tmax, climate.prec.where(False))
+        climate = replace(climate, prec=climate.prec.where(False))
         season = ProfileSeason.from_profile(SUBTROPICAL_WHEAT, water=SPRING)
         assert np.isnan(_value(season, climate))
 

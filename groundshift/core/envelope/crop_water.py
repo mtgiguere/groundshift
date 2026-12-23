@@ -271,7 +271,7 @@ class CropWater:
             "GAEZ v4 crop water balance (FAO & IIASA 2021, Ch. 3-4; Table A4-2.1): each "
             f"season's daily rain, snowmelt and soil water ({self.soil.capacity_mm:g} mm held; "
             f"depletion fraction {self.soil.depletion:g}, FAO-56 Table 22) against its crop "
-            "type's need, Kc x ET0 (Hargreaves, FAO-56 Eq. 52), scored by GAEZ's water-stress "
+            "type's need, Kc x ET0, scored by GAEZ's water-stress "
             "factor fc2; rain-fed relative yield, 1 = no loss to drought"
         )
 
@@ -284,7 +284,5 @@ class CropWater:
             "holds a reference "
             f"{self.soil.capacity_mm:g} mm, as GAEZ's reference water balance does, whatever "
             "the real soil holds; crop coefficients "
-            "are FAO-56's for a sub-humid climate, not adjusted for local humidity and wind; "
-            "evaporation estimated from temperature only (Hargreaves), which FAO-56 says "
-            "tends to run high in humid climates and low in windy ones"
+            "are FAO-56's for a sub-humid climate, not adjusted for local humidity and wind"
         )

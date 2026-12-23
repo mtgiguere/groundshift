@@ -6,12 +6,31 @@
 # coldest_month_min_temp_c, warmest_quarter_temp_c, annual_precipitation_mm)
 # are not settings: they reproduce WorldClim's published layers exactly.
 
+# Reference evapotranspiration (ET0), for everything that uses it: dry months,
+# the crop water balances, the growing period and the snow balance.
+#
+# method: penman_monteith is FAO-56 Eq. 6 (Allen et al. 1998), the method FAO-56
+# recommends and GAEZ v4 uses (FAO & IIASA 2021, Ch. 3, Appendix 3-1). Its solar
+# radiation, wind and relative humidity are WorldClim 2.1's 1970-2000 normals,
+# held for every period with each period's own temperatures: WorldClim publishes
+# them for no other period, and its projections carry none of them.
+# method: hargreaves is FAO-56 Eq. 52, from temperature alone; FAO-56 warns it
+# runs high in humid climates and low in windy ones (scripts/check_et0.py).
+#
+# wind_height_m: the height WorldClim's wind speed was measured at, converted to
+# FAO-56's 2 m by Eq. 47. WorldClim (Fick and Hijmans 2017) does not state it.
+# 10 m is meteorology's standard height (FAO-56 Ch. 3: "anemometers are placed
+# at a chosen standard height, i.e., 10 m in meteorology and 2 or 3 m in
+# agrometeorology"), and WorldClim's 1970-2000 land mean, 2.8 m/s (60°S-60°N,
+# by area), is closer to FAO-56's 2 m/s at 2 m ("the average over 2000 weather
+# stations around the globe") raised to 10 m, 2.7 m/s, than to 2 m/s itself.
+et0:
+  method: penman_monteith
+  wind_height_m: 10
+
 # Months whose rainfall is below `fraction` of reference evapotranspiration.
 # fraction 0.5 is the threshold of FAO's agro-ecological zoning growing period
 # (FAO 1996, Agro-ecological zoning guidelines, Soils Bulletin 73: rains become
 # effective "once P is equal to, or exceeds, half ET").
-# et0: hargreaves is FAO-56 Eq. 52 (Allen et al. 1998), temperature only, so
-# the same method serves baselines and projections.
 dry_months:
-  et0: hargreaves
   fraction: 0.5

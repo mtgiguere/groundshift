@@ -10,7 +10,7 @@ quarter is any three consecutive months, wrapping from December to January.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import xarray as xr
@@ -23,17 +23,25 @@ from groundshift.models.time_range import TimeRange
 class MonthlyClimate:
     """Monthly minimum and maximum temperature (°C) and precipitation (mm).
 
-    Each is a DataArray with a 12-step "month" dimension plus y/x.
+    Each is a DataArray with a 12-step "month" dimension plus y/x. et0, the
+    monthly reference evapotranspiration totals (mm), is attached by the source
+    with the run's method (core/envelope/et0.py); a climate built by hand has none.
     """
 
     tmin: xr.DataArray
     tmax: xr.DataArray
     prec: xr.DataArray
+    et0: xr.DataArray | None = None
 
     def __post_init__(self) -> None:
-        for name in ("tmin", "tmax", "prec"):
-            if getattr(self, name).sizes.get("month") != 12:
+        for name in ("tmin", "tmax", "prec", "et0"):
+            value = getattr(self, name)
+            if value is not None and value.sizes.get("month") != 12:
                 raise ValueError(f"MonthlyClimate.{name} must have 12 months.")
+
+    def with_et0(self, et0: xr.DataArray) -> "MonthlyClimate":
+        """The same climate carrying these monthly ET0 totals."""
+        return replace(self, et0=et0)
 
     @property
     def tavg(self) -> xr.DataArray:

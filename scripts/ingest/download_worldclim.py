@@ -7,7 +7,11 @@ From the UC Davis geodata server (https):
   wc2.1_10m_{tmin,tmax,prec}_MM.tif — monthly normals (WorldClimNormalsProvider)
   wc2.1_10m_vapr_MM.tif            — monthly vapour pressure (kPa), for the
                                       relative humidity GAEZ limits cocoa by
-                                      (core/envelope/humidity.py)
+                                      (core/envelope/humidity.py) and
+                                      Penman-Monteith ET0 reads
+  wc2.1_10m_{srad,wind}_MM.tif      — monthly solar radiation (kJ m-2 day-1)
+                                      and wind speed (m/s), for Penman-Monteith
+                                      ET0 (core/envelope/et0.py)
 
 Files land in data/worldclim/10m/ relative to the project root.
 Re-running is safe: only missing files are downloaded, one archive at a time.
@@ -54,7 +58,7 @@ def _expected_filenames(resolution: str) -> list[str]:
     ]
 
 
-_MONTHLY_VARIABLES = ("tmin", "tmax", "prec", "vapr")
+_MONTHLY_VARIABLES = ("tmin", "tmax", "prec", "vapr", "srad", "wind")
 
 
 def _monthly_url(variable: str, resolution: str) -> str:
@@ -63,8 +67,9 @@ def _monthly_url(variable: str, resolution: str) -> str:
 
 def _monthly_filenames(resolution: str) -> list[str]:
     # Monthly normals WorldClimNormalsProvider reads: minimum and maximum
-    # temperature and precipitation for each month of 1970-2000, and vapour
-    # pressure for WorldClimHumiditySource.
+    # temperature and precipitation for each month of 1970-2000; vapour
+    # pressure for WorldClimHumiditySource; and vapour pressure, solar radiation
+    # and wind for Penman-Monteith ET0 (WorldClimPenmanMonteithData).
     return [
         f"wc2.1_{resolution}_{variable}_{month:02d}.tif"
         for variable in _MONTHLY_VARIABLES
