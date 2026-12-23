@@ -518,3 +518,96 @@ def test_too_much_rain_judged_twice_is_refused(tmp_path, monkeypatch):
     source = _MonthlySource({}, tavg=18.0, prec=150.0)
     with pytest.raises(ValueError, match="too much rain twice"):
         compute_envelope(profile, source, REGION, TIME_RANGE)
+
+
+# --- GAEZ perennials: scored over the year, with the humidity the source holds
+
+_COCOA = {
+    "method": "gaez_perennial",
+    "name": "cocoa (comun)",
+    "cycle_days": 300,
+    "heat_units": [7750, 8500, 9750, 10950],
+    "not_in": ["tropical highland", "temperate", "boreal", "arctic"],
+    "constraints": [{"days_in": ["L1a", "L1b"], "at_most": [0.167, 0.5, 0.667]}],
+    "humidity": [
+        {"variable": "relative_humidity_fraction", "at_least": [0.70, 0.60, 0.60]},
+        {"variable": "relative_humidity_lowest_month_fraction", "at_least": [0.50, 0.45, 0.40]},
+    ],
+}
+_HUMID = {
+    "altitude_m": 100.0,
+    "relative_humidity_fraction": 0.65,
+    "relative_humidity_lowest_month_fraction": 0.68,
+}
+
+
+def _perennial(**block):
+    return {"climate_envelope": {"gaez_seasons": [{**_COCOA, **block}]}}
+
+
+def test_a_perennial_is_scored_with_the_humidity_its_source_holds():
+    source = _SeasonalSource(_HUMID, [25.0] * 12, 200.0)
+    result = compute_envelope(_perennial(), source, REGION, TIME_RANGE)
+    # RHavg 0.65: between the sub-optimum 0.6 and the optimum 0.7, Type A.
+    assert float(result.mean()) == pytest.approx(0.875)
+
+
+def test_a_perennial_is_kept_out_of_the_thermal_climates_it_names():
+    source = _SeasonalSource(_HUMID, [25.0] * 12, 200.0)
+    kept_out = _perennial(not_in=["tropical lowland"])
+    assert float(compute_envelope(kept_out, source, REGION, TIME_RANGE).max()) == 0.0
+
+
+def test_a_perennials_humidity_is_named_among_the_scored_variables():
+    from groundshift.core.envelope.climate_envelope import scored_variables
+
+    assert scored_variables(_perennial()) == [
+        "altitude_m",
+        "relative_humidity_fraction",
+        "relative_humidity_lowest_month_fraction",
+    ]
+
+
+def test_a_source_without_humidity_stops_a_perennial_that_needs_it():
+    from groundshift.core.envelope.climate_source import UnsupportedVariableError
+
+    class _NoHumidity(_SeasonalSource):
+        def fetch(self, variable, region, time_range):
+            if "humidity" in variable:
+                raise UnsupportedVariableError(variable)
+            return super().fetch(variable, region, time_range)
+
+    source = _NoHumidity(_HUMID, [25.0] * 12, 200.0)
+    with pytest.raises(UnsupportedVariableError, match="relative_humidity_fraction"):
+        compute_envelope(_perennial(), source, REGION, TIME_RANGE)
+
+
+def test_a_perennial_carries_the_reference_soil_and_its_frost_row(tmp_path, monkeypatch):
+    from groundshift.core.envelope import agro_climatic
+    from groundshift.core.envelope.climate_envelope import profile_seasons
+    from groundshift.core.envelope.crop_water import SoilWater
+    from tests.unit.gaez_tables import write_tables
+
+    pairs = {("Cocoa (comun)", "300"), ("Cocoa (comun)", "365")}
+    monkeypatch.setattr(agro_climatic, "DATA_DIR", write_tables(tmp_path, pairs))
+    block = {
+        **_COCOA,
+        "water": {"harvest_index": [90, 180]},
+        "agro_climatic": "Cocoa (comun)",
+        "frost_cycle_days": 365,
+    }
+    profile = {
+        "climate_envelope": {
+            "water_balance": {"method": "gaez", "soil_water_mm": 100.0, "depletion_fraction": 0.5},
+            "agro_climatic_constraints": dict(_AGC),
+            "gaez_seasons": [block],
+        }
+    }
+    ((_, season),) = profile_seasons(profile)
+    assert season.water.soil == SoilWater(100.0, 0.5)
+    assert (season.water.alpha, season.water.beta) == (90.0, 180.0)
+    assert season.wetness.frost_cycle == "365"
+    source = _SeasonalSource(_HUMID, [25.0] * 12, 200.0)
+    assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) == pytest.approx(
+        0.875
+    )

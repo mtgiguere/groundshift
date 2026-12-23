@@ -1,14 +1,16 @@
-"""Download WorldClim v2.1 base data required by WorldClimSource.
+"""Download the WorldClim v2.1 1970-2000 normals every baseline run reads.
 
-Downloads two zip archives from the UC Davis geodata server and extracts
-exactly the three files WorldClimSource needs:
+From the UC Davis geodata server (https):
 
-  wc2.1_10m_bio_1.tif   — mean annual temperature (°C × 10)
-  wc2.1_10m_bio_12.tif  — annual precipitation (mm)
-  wc2.1_10m_elev.tif    — elevation (m)
+  wc2.1_10m_bio_{1,5,6,10,12}.tif  — bioclim layers WorldClimSource reads
+  wc2.1_10m_elev.tif               — elevation (m)
+  wc2.1_10m_{tmin,tmax,prec}_MM.tif — monthly normals (WorldClimNormalsProvider)
+  wc2.1_10m_vapr_MM.tif            — monthly vapour pressure (kPa), for the
+                                      relative humidity GAEZ limits cocoa by
+                                      (core/envelope/humidity.py)
 
 Files land in data/worldclim/10m/ relative to the project root.
-Re-running is safe — existing files are not re-downloaded.
+Re-running is safe: only missing files are downloaded, one archive at a time.
 
 Usage:
     python scripts/ingest/download_worldclim.py
@@ -52,7 +54,7 @@ def _expected_filenames(resolution: str) -> list[str]:
     ]
 
 
-_MONTHLY_VARIABLES = ("tmin", "tmax", "prec")
+_MONTHLY_VARIABLES = ("tmin", "tmax", "prec", "vapr")
 
 
 def _monthly_url(variable: str, resolution: str) -> str:
@@ -61,7 +63,8 @@ def _monthly_url(variable: str, resolution: str) -> str:
 
 def _monthly_filenames(resolution: str) -> list[str]:
     # Monthly normals WorldClimNormalsProvider reads: minimum and maximum
-    # temperature and precipitation for each month of 1970-2000.
+    # temperature and precipitation for each month of 1970-2000, and vapour
+    # pressure for WorldClimHumiditySource.
     return [
         f"wc2.1_{resolution}_{variable}_{month:02d}.tif"
         for variable in _MONTHLY_VARIABLES
@@ -93,29 +96,28 @@ def download_worldclim(dest_dir: Path = DATA_DIR, resolution: str = "10m") -> No
     dest_dir.mkdir(parents=True, exist_ok=True)
     print(f"Downloading WorldClim v2.1 ({resolution}) -> {dest_dir}")
 
+    def missing(members: list[str]) -> bool:
+        return not all((dest_dir / name).exists() for name in members)
+
     # Bio variables: the full zip contains all 19 bioclimatic variables; we
     # extract only the ones WorldClimSource reads (taken from the same list the
     # presence check uses, so the two cannot drift).
-    _download_and_extract(
-        url=_bio_url(resolution),
-        members=[name for name in _expected_filenames(resolution) if "_bio_" in name],
-        dest_dir=dest_dir,
-    )
+    bio = [name for name in _expected_filenames(resolution) if "_bio_" in name]
+    if missing(bio):
+        _download_and_extract(url=_bio_url(resolution), members=bio, dest_dir=dest_dir)
 
     # Elevation: single-file zip.
-    _download_and_extract(
-        url=_elev_url(resolution),
-        members=[f"wc2.1_{resolution}_elev.tif"],
-        dest_dir=dest_dir,
-    )
+    elev = [f"wc2.1_{resolution}_elev.tif"]
+    if missing(elev):
+        _download_and_extract(url=_elev_url(resolution), members=elev, dest_dir=dest_dir)
 
     # Monthly normals: one zip per variable, 12 files each.
     for variable in _MONTHLY_VARIABLES:
-        _download_and_extract(
-            url=_monthly_url(variable, resolution),
-            members=[n for n in _monthly_filenames(resolution) if f"_{variable}_" in n],
-            dest_dir=dest_dir,
-        )
+        months = [n for n in _monthly_filenames(resolution) if f"_{variable}_" in n]
+        if missing(months):
+            _download_and_extract(
+                url=_monthly_url(variable, resolution), members=months, dest_dir=dest_dir
+            )
 
     print("Done.")
 

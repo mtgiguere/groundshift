@@ -164,6 +164,27 @@ def type_b(
     return factor
 
 
+def type_a(
+    value: np.ndarray, optimum: float, sub_optimum: float, not_suitable: float, at_most: bool
+) -> np.ndarray:
+    """GAEZ's Type A constraint factor (Figure A4-3.1): 1 at the optimum threshold,
+    0.75 at the sub-optimum, 0 at the not-suitable threshold, straight lines between
+    (Ch. 4's sugarcane example). Missing stays missing."""
+    value = np.asarray(value, dtype="float64")
+    if at_most:
+        value, optimum, sub_optimum, not_suitable = -value, -optimum, -sub_optimum, -not_suitable
+    factor = np.ones_like(value)
+    with np.errstate(invalid="ignore"):
+        if optimum > sub_optimum:
+            upper = 0.75 + 0.25 * (value - sub_optimum) / (optimum - sub_optimum)
+            factor = np.where(value < optimum, upper, factor)
+        if sub_optimum > not_suitable:
+            lower = 0.75 * (value - not_suitable) / (sub_optimum - not_suitable)
+            factor = np.where(value < sub_optimum, lower, factor)
+        factor = np.where(value < not_suitable, 0.0, factor)
+    return np.where(np.isnan(value), np.nan, np.clip(factor, 0.0, 1.0))
+
+
 def in_thermal_climate(name: str, months: MonthStats, altitude_m: np.ndarray) -> np.ndarray:
     """Whether each cell is in one of GAEZ's thermal climates (Table 3-1)."""
     if name not in THERMAL_CLIMATES:

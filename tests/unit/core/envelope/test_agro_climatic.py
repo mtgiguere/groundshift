@@ -242,6 +242,58 @@ def test_a_crop_or_cycle_the_tables_lack_is_refused_by_name(tables):
         tables.losses("Maize (tropical lowland cultivars)", "90", "rainfed", "medium")
 
 
+def test_a_perennials_frost_row_can_have_its_own_cycle(tmp_path):
+    # Table A5-1.5 lists cocoa's frost row under 365 days; Tables A5-1.1 to A5-1.4
+    # list its wetness rows under its cycle (300 days).
+    rows = [
+        _wet(regime, climate, "Cocoa (comun)", "300", "low", ct, 25)
+        for regime in ("rainfed", "irrigated")
+        for climate in ("above_20c", "below_10c")
+        for ct in "abcd"
+    ]
+    frost = [["Cocoa (comun)", "365", "all", "e", *(["50"] + [""] * 12)]]
+    _write_tables(tmp_path, rows, frost)
+    tables = ConstraintTables.load(tmp_path)
+    with pytest.raises(ValueError, match="frost row for Cocoa .comun., 300 days"):
+        tables.losses("Cocoa (comun)", "300", "rainfed", "low")
+    losses = tables.losses("Cocoa (comun)", "300", "rainfed", "low", frost_cycle="365")
+    assert losses.warm[:, 0].tolist() == [25, 25, 25]
+    assert losses.frost[0] == 50
+
+
+def test_a_seasons_frost_cycle_reaches_the_tables(tmp_path):
+    from groundshift.core.envelope.agro_climatic import AgroClimatic
+    from groundshift.core.envelope.crop_water import SoilWater
+
+    rows = [
+        _wet(regime, climate, "Cocoa (comun)", "300", "low", ct, 0)
+        for regime in ("rainfed", "irrigated")
+        for climate in ("above_20c", "below_10c")
+        for ct in "abcd"
+    ]
+    _write_tables(tmp_path, rows, [["Cocoa (comun)", "365", "all", "e", *([""] * 13)]])
+    season = AgroClimatic(
+        ConstraintTables.load(tmp_path), "Cocoa (comun)", "rainfed", "low",
+        SoilWater(100.0, 0.5), frost_cycle="365",
+    )  # fmt: skip
+    assert season.losses("300").frost is None
+
+
+def test_the_caveat_says_hargreaves_can_underrate_wetness_losses(tmp_path):
+    # Hargreaves ET0 runs high where it is humid (FAO-56): annual rain over ET0, and
+    # with it the wetness indicator, come out low, and so do the losses read by it.
+    from groundshift.core.envelope.agro_climatic import AgroClimatic
+    from groundshift.core.envelope.crop_water import SoilWater
+
+    _write_tables(tmp_path, [], [])
+    agro = AgroClimatic(
+        ConstraintTables.load(tmp_path), "Cocoa (comun)", "rainfed", "low", SoilWater(100.0, 0.5)
+    )
+    caveat = agro.caveat()
+    assert "Hargreaves" in caveat
+    assert "wetness losses may be underrated where it is humid" in caveat
+
+
 def test_missing_tables_say_how_to_get_them(tmp_path):
     with pytest.raises(ValueError, match="python scripts/ingest/download_gaez_tables.py"):
         ConstraintTables.load(tmp_path / "nowhere")

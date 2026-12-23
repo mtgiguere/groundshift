@@ -8,15 +8,16 @@ with attribution, and a derived database (these clips) stays under the ODbL.
 WorldClim's historical monthly weather is itself downscaled from CRU TS.
 
 For each place below, this writes the 1981-2000 mean of each calendar month of
-minimum and maximum temperature (°C) and precipitation (mm/month) on CRU's
-0.5° grid, clipped to the place's box.
+minimum and maximum temperature (°C), precipitation (mm/month) and vapour
+pressure (kPa, from CRU's hPa, as WorldClim's vapr is given) on CRU's 0.5° grid,
+clipped to the place's box.
 
 Usage (CRU's per-decade files, downloaded from
 https://crudata.uea.ac.uk/cru/data/hrg/cru_ts_4.10/cruts.2604091129.v4.10/):
 
     python scripts/fixtures/build_cruts_fixture.py CRU_DIR tests/fixtures/cruts
 
-CRU_DIR holds cru_ts4.10.{1981.1990,1991.2000}.{tmn,tmx,pre}.dat.nc.gz.
+CRU_DIR holds cru_ts4.10.{1981.1990,1991.2000}.{tmn,tmx,pre,vap}.dat.nc.gz.
 """
 
 import gzip
@@ -31,7 +32,9 @@ import xarray as xr
 VERSION = "4.10"
 DECADES = ("1981.1990", "1991.2000")
 PERIOD = ("1981-01-01", "2000-12-31")
-VARIABLES = {"tmin": "tmn", "tmax": "tmx", "prec": "pre"}
+VARIABLES = {"tmin": "tmn", "tmax": "tmx", "prec": "pre", "vapr": "vap"}
+# CRU's vapour pressure is in hPa; WorldClim's, and FAO-56's, in kPa.
+SCALE = {"vapr": 0.1}
 
 # [min_lon, min_lat, max_lon, max_lat]. Crop regions, calibration anchors,
 # and places a crop cannot grow; wide enough for several 0.5° cells.
@@ -47,6 +50,9 @@ PLACES: dict[str, tuple[float, float, float, float]] = {
     "kansas": (-100.0, 37.5, -98.0, 39.0),  # winter wheat
     "bordeaux": (-1.5, 44.0, 0.0, 45.5),  # wine grape origin anchor (widened)
     "mosel": (6.5, 49.5, 7.5, 50.5),  # wine grape
+    "cote_divoire_southwest": (-7.5, 5.0, -5.0, 7.0),  # cacao origin anchor
+    "ghana_ashanti": (-3.0, 5.5, -1.0, 7.5),  # cacao production anchor
+    "sulawesi_palu": (120.0, -2.5, 122.5, 0.0),  # cacao stress anchor
     "amazon": (-65.0, -5.0, -60.0, 0.0),
     "sahara": (5.0, 22.0, 10.0, 26.0),
     "congo": (20.0, -2.0, 24.0, 2.0),
@@ -58,7 +64,8 @@ NOTICE = """\
 
 Small clips of CRU TS {version} (Climatic Research Unit, University of East
 Anglia): the 1981-2000 mean of each calendar month of minimum and maximum
-temperature (°C) and precipitation (mm/month), 0.5° grid, around the places
+temperature (°C), precipitation (mm/month) and vapour pressure (kPa; CRU's hPa
+divided by 10), 0.5° grid, around the places
 listed in `scripts/fixtures/build_cruts_fixture.py`. Used by offline tests that
 run the engine on real climate (`tests/unit/science/`).
 
@@ -93,10 +100,17 @@ def _open(cru_dir: Path, var: str, scratch: Path) -> xr.DataArray:
     return series.groupby("time.month").mean("time")
 
 
+def _normals(cru_dir: Path, scratch: Path) -> dict[str, xr.DataArray]:
+    return {
+        ours: _open(cru_dir, theirs, scratch) * SCALE.get(ours, 1.0)
+        for ours, theirs in VARIABLES.items()
+    }
+
+
 def build(cru_dir: Path, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        normals = {ours: _open(cru_dir, theirs, Path(tmp)) for ours, theirs in VARIABLES.items()}
+        normals = _normals(cru_dir, Path(tmp))
     for place, (min_lon, min_lat, max_lon, max_lat) in PLACES.items():
         clip = xr.Dataset(
             {

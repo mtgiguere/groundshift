@@ -26,6 +26,7 @@ import numpy as np
 import pytest
 
 from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
@@ -75,8 +76,12 @@ def _baseline(kind: str):
         if not (_BASELINE_DIR / _HISTORICAL_PERIOD / "wc2.1_10m_prec_12.tif").exists():
             pytest.skip(f"{_HISTORICAL_PERIOD} baseline not built — see this module's docstring")
         provider = WorldClimHistoricalProvider(_BASELINE_DIR, _HISTORICAL_PERIOD)
+    # As the CLI's baseline: relative humidity from WorldClim's normals for every period.
     return MonthlyClimateSource(
-        provider, static=WorldClimElevationSource(_BASELINE_DIR), calculators=load_calculators()
+        provider,
+        static=WorldClimElevationSource(_BASELINE_DIR),
+        calculators=load_calculators(),
+        held=WorldClimHumiditySource(_BASELINE_DIR),
     )
 
 

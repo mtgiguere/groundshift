@@ -44,12 +44,14 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
 
     def monthly(self, region: BoundingBox, time_range: TimeRange | None = None) -> MonthlyClimate:
         return MonthlyClimate(
-            tmin=self._read("tmin", region),
-            tmax=self._read("tmax", region),
-            prec=self._read("prec", region),
+            tmin=self.read("tmin", region),
+            tmax=self.read("tmax", region),
+            prec=self.read("prec", region),
         )
 
-    def _read(self, variable: str, region: BoundingBox) -> xr.DataArray:
+    def read(self, variable: str, region: BoundingBox) -> xr.DataArray:
+        """One monthly variable's 12 grids over the region (tmin, tmax, prec, or
+        another WorldClim publishes as monthly files, such as vapr)."""
         months = []
         for month in range(1, 13):
             path = self._dir / f"wc2.1_{self._resolution}_{variable}_{month:02d}.tif"

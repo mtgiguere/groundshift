@@ -418,7 +418,7 @@ The API reports an open side as `null`, and the transition recommender leaves on
 
 **Match the variable to what the source measured.** A threshold for air temperature during growth (e.g. "above 30 °C reduces shoot growth") belongs on a variable that captures the hot season, such as `warmest_month_max_temp_c`, not on an annual mean that averages the heat away.
 
-**Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea, cacao). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize then scored `warmest_quarter_temp_c`, and now GAEZ's maize types (`gaez_seasons`, below).
+**Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (coffee, tea). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize then scored `warmest_quarter_temp_c`, and now GAEZ's maize types (`gaez_seasons`, below).
 
 **Crops whose limits describe their own season** (FAO Ecocrop's temperatures and cycle lengths) can be scored by Ecocrop's planting-window method instead of a fixed variable. Groundshift follows Hijmans's Recocrop code (`core/envelope/ecocrop.py`): the season lasts the shortest crop cycle plus up to 30 days, rounded to 15; each half-month of it must sit within the limits; the cell scores its best planting date. The season score is combined with the profile's other thresholds by minimum. No shipped profile uses it now: wheat did until December 2026, when it took GAEZ's wheat types (below).
 
@@ -483,6 +483,26 @@ threshold_sources:
   agro_climatic_constraints: "..."
 ```
 
+**Perennials** (`core/envelope/perennial.py`) are `gaez_seasons` entries with `method: gaez_perennial`, scored over the year as GAEZ scores its perennials (Appendix 4-3): heat units over the year, the year's days in each 5 °C class as fractions of 365, and relative humidity limits (`humidity`), scored by GAEZ's Type A function. Humidity comes from the climate source's held humidity (`core/envelope/humidity.py`: WorldClim's 1970–2000 vapour pressure, the same for every period). Rain-fed, `water: {harvest_index: [alpha, beta]}` is GAEZ's rule for a short growing period (Ch. 4, Table 4-1), read on the reference balance of the profile's `water_balance`, which then needs no `crop_types`. A perennial whose frost row in Appendix 5-1 sits under another cycle names it (`frost_cycle_days`). Cacao is the example:
+
+```yaml
+climate_envelope:
+  water_balance: {method: gaez, soil_water_mm: 100.0, depletion_fraction: 0.5}   # GAEZ's reference balance
+  gaez_seasons:
+    - method: gaez_perennial
+      name: cocoa (comun)
+      cycle_days: 300                                # Table A4-6.1
+      heat_units: [7750, 8500, 9750, 10950]          # over the year
+      not_in: [tropical highland, temperate, boreal, arctic]
+      constraints:                                   # Table A4-3.10: fractions of 365 days
+        - {days_in: [L4a, L4b], at_most: [0, 0.167, 0.167]}
+      humidity:                                      # Table A4-3.10; fractions, Type A
+        - {variable: relative_humidity_lowest_month_fraction, at_least: [0.50, 0.45, 0.40]}
+      water: {harvest_index: [90, 180]}              # Table 4-1: (min(LGP, cycle) - 90) / 180, at most 1
+      agro_climatic: Cocoa (comun)
+      frost_cycle_days: 365                          # Appendix 5-1's frost row
+```
+
 Appendix 5-1 is CC BY-NC 4.0, so it is not shipped: `python scripts/ingest/download_gaez_tables.py` downloads it, and the run refuses, with that instruction, until it has. A season whose crop type or cycle the tables do not have is refused by name before anything is scored.
 
 ### Cite every threshold
@@ -504,8 +524,8 @@ Revised profiles are checked against their calibration anchors and the FAO GAEZ 
 uncited:
   altitude_m: "unrevised profile: written in the first version with no recorded source"
 not_scored:
-  dry season: >-
-    no published viable maximum found that fits where cacao grows ...
+  frost: >-
+    trees are killed near -10 °C ..., but monthly mean minimums cannot show single cold nights.
 ```
 
 The loader refuses a profile it cannot trust: a threshold with neither a citation nor an `uncited` reason (or both), an empty reason, thresholds out of order (viable_min <= optimal_min <= optimal_max <= viable_max), an optimum count of months outside 0–12, Fahrenheit, or negative rainfall. Values that are possible but unusual run with a caveat: an optimum outside the range the variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N). The rule is: refuse what can't be true, flag what might not be. Requiring every number would push people to invent plausible ones, which is worse than an honest blank.

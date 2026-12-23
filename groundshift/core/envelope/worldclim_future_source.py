@@ -5,6 +5,7 @@ import rioxarray
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.humidity import HELD_VARIABLES, WorldClimHumiditySource
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
     Calculator,
@@ -130,7 +131,10 @@ class WorldClimFutureSource(ClimateDataSource):
     time_range.scenario (e.g. "ssp245") and time_range.horizon_year (the end
     year of a 20-year period: 2040, 2060, 2080 or 2100) are required. A cell
     missing in any model is NaN. Elevation comes from the baseline
-    (baseline_dir), since it does not change with climate.
+    (baseline_dir), since it does not change with climate. So does relative
+    humidity, which the projections do not carry: the baseline normals' values
+    are held for every period (core/envelope/humidity.py), and the provenance
+    says so.
     """
 
     def __init__(
@@ -152,6 +156,7 @@ class WorldClimFutureSource(ClimateDataSource):
             for gcm, p in self._providers.items()
         }
         self._elevation = WorldClimElevationSource(baseline_dir)
+        self._humidity = WorldClimHumiditySource(baseline_dir)
 
     def provenance(self) -> str:
         return self._provenance(None)
@@ -163,13 +168,17 @@ class WorldClimFutureSource(ClimateDataSource):
         text = describe_models(self._gcms) + derived_definitions(self._calculators, only)
         if only is None or "altitude_m" in only:
             text += f"; altitude from {self._elevation.provenance()}"
+        if only is None or set(only) & set(HELD_VARIABLES):
+            text += f"; {self._humidity.provenance()}"
         return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES:
             return self._elevation.fetch(variable, region, time_range)
+        if variable in HELD_VARIABLES:
+            return self._humidity.fetch(variable, region, time_range)
         if variable not in self._calculators:
-            known = sorted(self._calculators.keys() | STATIC_VARIABLES)
+            known = sorted(self._calculators.keys() | STATIC_VARIABLES | set(HELD_VARIABLES))
             raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
         per_model = [model.fetch(variable, region, time_range) for model in self._models.values()]
         # skipna=False: a cell missing in any model stays NaN rather than

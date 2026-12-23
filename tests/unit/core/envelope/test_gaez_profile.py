@@ -21,6 +21,7 @@ from groundshift.core.envelope.gaez_profile import (
     ProfileSeason,
     class_days,
     in_thermal_climate,
+    type_a,
     type_b,
 )
 from groundshift.core.envelope.monthly import MonthlyClimate
@@ -106,6 +107,29 @@ class TestTypeB:
         # "n.a.": the line runs on, to no lower than 0.
         np.testing.assert_allclose(type_b(np.array([0.0, 160.0]), 20, 40, None, at_most=True),
                                    [1, 0])  # fmt: skip
+
+
+class TestTypeA:
+    """GAEZ v4 Figure A4-3.1, Type A: 1 at the optimum threshold, 0.75 at the
+    sub-optimum, 0 at the not-suitable threshold, straight lines between."""
+
+    def test_gaezs_sugarcane_example(self):
+        # Ch. 4, "Combining temperature related constraints": a temperature sum of
+        # at least 6750 (optimum), 6000 (sub-optimum), 5700 (not suitable); 6250
+        # scores 0.833, 5800 scores 0.250.
+        v = np.array([7000.0, 6750.0, 6250.0, 6000.0, 5800.0, 5700.0, 5000.0])
+        np.testing.assert_allclose(
+            type_a(v, 6750, 6000, 5700, at_most=False),
+            [1, 1, 0.75 + 0.25 * 250 / 750, 0.75, 0.25, 0, 0],
+        )
+
+    def test_at_most(self):
+        # Cocoa's RHavg at most 0.85 / 0.9 / 0.9 (Table A4-3.10).
+        v = np.array([0.80, 0.85, 0.875, 0.90, 0.91])
+        np.testing.assert_allclose(type_a(v, 0.85, 0.9, 0.9, at_most=True), [1, 1, 0.875, 0.75, 0])
+
+    def test_missing_stays_missing(self):
+        assert np.isnan(type_a(np.array([np.nan]), 0.7, 0.6, 0.6, at_most=False)[0])
 
 
 class TestSubtropicalWheat:

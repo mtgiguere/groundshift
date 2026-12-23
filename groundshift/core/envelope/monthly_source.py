@@ -1,6 +1,7 @@
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
+from groundshift.core.envelope.humidity import HELD_VARIABLES
 from groundshift.core.envelope.monthly import (
     BIOCLIM,
     Calculator,
@@ -35,6 +36,8 @@ class MonthlyClimateSource(ClimateDataSource):
 
     time_range goes to the provider: baselines ignore it, projections take
     their scenario and period from it. Static variables (altitude) come from `static`, when given.
+    Held variables (relative humidity, core/envelope/humidity.py) come from `held`, when
+    given: one period's values serve every period, and the provenance says so.
 
     `calculators` are the run's definitions (calculators.load_calculators);
     without them only the bioclim variables are known, so a derived variable
@@ -46,9 +49,11 @@ class MonthlyClimateSource(ClimateDataSource):
         provider: MonthlyClimateProvider,
         static: ClimateDataSource | None = None,
         calculators: dict[str, Calculator] | None = None,
+        held: ClimateDataSource | None = None,
     ) -> None:
         self._provider = provider
         self._static = static
+        self._held = held
         self._calculators = dict(BIOCLIM if calculators is None else calculators)
         self._cached: tuple[tuple, MonthlyClimate] | None = None
 
@@ -64,11 +69,15 @@ class MonthlyClimateSource(ClimateDataSource):
         text += derived_definitions(self._calculators, only)
         if self._static is not None and (only is None or "altitude_m" in only):
             text += f"; altitude from {self._static.provenance()}"
+        if self._held is not None and (only is None or set(only) & set(HELD_VARIABLES)):
+            text += f"; {self._held.provenance()}"
         return text
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
         if variable in STATIC_VARIABLES and self._static is not None:
             return self._static.fetch(variable, region, time_range)
+        if variable in HELD_VARIABLES and self._held is not None:
+            return self._held.fetch(variable, region, time_range)
         if variable not in self._calculators:
             known = sorted(self._calculators)
             raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
