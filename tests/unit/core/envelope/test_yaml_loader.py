@@ -586,3 +586,99 @@ def test_the_constraints_need_the_water_balance_for_their_growing_period(tmp_pat
     cited = "threshold_sources:\n  growing_season: Ecocrop\n  agro_climatic_constraints: GAEZ\n"
     with pytest.raises(ValueError, match="water_balance"):
         load_profile_from_yaml(_water_file(tmp_path, text, cited))
+
+
+# --- GAEZ perennials (core/envelope/perennial.py), scored over the year
+
+_PERENNIAL_YAML = """
+crop_id: test
+climate_envelope:
+  water_balance:
+    method: gaez
+    soil_water_mm: 100
+    depletion_fraction: 0.5
+  gaez_seasons:
+    - method: gaez_perennial
+      name: cocoa (comun)
+      cycle_days: 300
+      heat_units: [7750, 8500, 9750, 10950]
+      not_in: [tropical highland]
+      constraints:
+        - {days_in: [L4a, L4b], at_most: [0, 0.167, 0.167]}
+      humidity:
+        - {variable: relative_humidity_fraction, at_least: [0.7, 0.6, 0.6]}
+        - {variable: relative_humidity_lowest_month_fraction, at_most: [0.8, 0.85, 0.85]}
+      water: {harvest_index: [90, 180]}
+      frost_cycle_days: 365
+  thresholds: {}
+"""
+_PERENNIAL_CITED = "threshold_sources:\n  gaez_seasons: GAEZ v4\n  water_balance: GAEZ v4\n"
+
+
+def _perennial_file(tmp_path, text=_PERENNIAL_YAML, extra=_PERENNIAL_CITED):
+    path = tmp_path / "test.yaml"
+    path.write_text(text + extra, encoding="utf-8")
+    return path
+
+
+def test_a_cited_perennial_loads_with_a_balance_that_needs_no_crop_types(tmp_path):
+    envelope = load_profile_from_yaml(_perennial_file(tmp_path))["climate_envelope"]
+    season = envelope["gaez_seasons"][0]
+    assert season["water"] == {"harvest_index": [90, 180]}
+    assert "crop_types" not in envelope["water_balance"]
+
+
+@pytest.mark.parametrize(
+    "good, bad, match",
+    [
+        ("method: gaez_perennial", "method: perennial", "gaez_perennial"),
+        ("cycle_days: 300", "cycle_days: 0", "cycle_days"),
+        ("      cycle_days: 300\n", "", "cycle_days"),
+        ("[7750, 8500, 9750, 10950]", "[8500, 7750, 9750, 10950]", "heat_units"),
+        ("days_in: [L4a, L4b]", "days_in: [N4]", "N4"),
+        ("at_most: [0, 0.167, 0.167]", "at_most: [0, 0.167, 1.5]", "0 to 1"),
+        ("at_most: [0, 0.167, 0.167]", "at_most: [0.167, 0, 0]", "optimum"),
+        ("variable: relative_humidity_fraction", "variable: dew_point_c", "dew_point_c"),
+        ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.6, 0.7, 0.7]", "optimum"),
+        ("at_least: [0.7, 0.6, 0.6]", "at_least: [70, 60, 60]", "0 to 1"),
+        ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.7, 0.6, null]", "not suitable"),
+        ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.7, 0.6, 0.65]", "not suitable"),
+        ("at_most: [0.8, 0.85, 0.85]", "at_most: [0.8, 0.85]", "three"),
+        ("harvest_index: [90, 180]", "harvest_index: [90, 0]", "harvest_index"),
+        ("harvest_index: [90, 180]", "harvest_index: [90]", "harvest_index"),
+        ("frost_cycle_days: 365", "frost_cycle_days: 400", "frost_cycle_days"),
+        ("not_in: [tropical highland]", "not_in: [highlands]", "highlands"),
+    ],
+)
+def test_an_impossible_perennial_is_refused(tmp_path, good, bad, match):
+    assert _PERENNIAL_YAML.count(good) == 1
+    with pytest.raises(ValueError, match=match):
+        load_profile_from_yaml(_perennial_file(tmp_path, _PERENNIAL_YAML.replace(good, bad)))
+
+
+def test_a_perennials_water_needs_the_balance_for_its_soil(tmp_path):
+    start = _PERENNIAL_YAML.index("  water_balance:")
+    end = _PERENNIAL_YAML.index("  gaez_seasons:")
+    text = _PERENNIAL_YAML[:start] + _PERENNIAL_YAML[end:]
+    with pytest.raises(ValueError, match="no water_balance"):
+        load_profile_from_yaml(
+            _perennial_file(tmp_path, text, "threshold_sources:\n  gaez_seasons: G\n")
+        )
+
+
+def test_a_balance_for_annual_seasons_still_needs_their_crop_types(tmp_path):
+    text = (
+        _WATER_YAML.split("    crop_types:")[0]
+        + "  growing_season:"
+        + _WATER_YAML.split("  growing_season:")[1]
+    )
+    with pytest.raises(ValueError, match="crop type"):
+        load_profile_from_yaml(_water_file(tmp_path, text))
+
+
+def test_a_humidity_threshold_is_a_fraction(tmp_path):
+    path = _profile_file(tmp_path, "relative_humidity_fraction", ("0.5", "0.7", "0.85", "0.9"))
+    assert load_profile_from_yaml(path)["climate_envelope"]["thresholds"]
+    path = _profile_file(tmp_path, "relative_humidity_fraction", ("50", "70", "85", "90"))
+    with pytest.raises(ValueError, match="0 to 1"):
+        load_profile_from_yaml(path)

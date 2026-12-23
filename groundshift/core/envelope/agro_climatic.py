@@ -25,7 +25,9 @@ documentation leaves open, as noted.
    by the coldest month's mean; the tables' titles say mean annual temperature,
    which is used here.
 3. Frost ('e'): the frost-free period, days with a mean above 10 °C (LGPt10),
-   against the cycle (Table A5-1.5), interpolated the same way. GAEZ's frost
+   against the cycle (Table A5-1.5), interpolated the same way. Some perennials
+   have their frost row under the year (360 or 365 days: cocoa, coffee, olive,
+   rubber) and their wetness rows under their cycle; a season names that row. GAEZ's frost
    rows run past 100% and below 0 so that the line between class middles meets
    its intended values; the loss is limited to 0-100% (PyAEZ does not limit
    it). "n.a." in the tables is no loss.
@@ -218,7 +220,11 @@ class ConstraintTables:
                 frost[(row["crop"], row["cycle"])] = values
         return cls(wetness, frost)
 
-    def losses(self, crop: str, cycle: str, regime: str, input_level: str) -> Losses:
+    def losses(
+        self, crop: str, cycle: str, regime: str, input_level: str, frost_cycle: str | None = None
+    ) -> Losses:
+        """The crop's wetness losses for its cycle, and its frost row: under frost_cycle
+        when the table lists it apart (perennials), else under the cycle."""
         if input_level not in INPUT_LEVELS:
             raise ValueError(
                 f"GAEZ agro-climatic constraints: input level '{input_level}' is unknown; "
@@ -235,9 +241,10 @@ class ConstraintTables:
                     f"{input_level} inputs ({climate.replace('_', ' ')})."
                 )
             rows.append(np.stack([found[c] for c in _CONSTRAINTS]))
-        if (crop, cycle) not in self._frost:
-            raise ValueError(f"GAEZ v4 Table A5-1.5 has no frost row for {crop}, {cycle} days.")
-        return Losses(warm=rows[0], cold=rows[1], frost=self._frost[(crop, cycle)])
+        frost = (crop, frost_cycle or cycle)
+        if frost not in self._frost:
+            raise ValueError(f"GAEZ v4 Table A5-1.5 has no frost row for {crop}, {frost[1]} days.")
+        return Losses(warm=rows[0], cold=rows[1], frost=self._frost[frost])
 
 
 @dataclass(frozen=True)
@@ -250,9 +257,13 @@ class AgroClimatic:
     regime: str
     input_level: str
     soil: SoilWater
+    # The cycle Table A5-1.5 lists the crop's frost row under, when not its own.
+    frost_cycle: str | None = None
 
     def losses(self, cycle: str) -> Losses:
-        return self.tables.losses(self.crop, cycle, self.regime, self.input_level)
+        return self.tables.losses(
+            self.crop, cycle, self.regime, self.input_level, frost_cycle=self.frost_cycle
+        )
 
     def factor(self, wetness: Wetness, cycle: str) -> np.ndarray:
         return fc3(self.losses(cycle), wetness)
@@ -272,8 +283,11 @@ class AgroClimatic:
         return (
             "GAEZ's loss ratings are expert judgements, not measured here; the growing period "
             "is counted on rain spread evenly over each month, which lengthens it where rain "
-            "falls in storms; yield lost to rainfall varying from year to year (GAEZ's "
-            "constraint 'a') is not scored, as GAEZ v4 and PyAEZ do not score it"
+            "falls in storms; evaporation is estimated from temperature only (Hargreaves), "
+            "which FAO-56 says tends to run high in humid climates, lowering annual rain over "
+            "evaporation and the wetness indicator read from it, so wetness losses may be "
+            "underrated where it is humid; yield lost to rainfall varying from year to year "
+            "(GAEZ's constraint 'a') is not scored, as GAEZ v4 and PyAEZ do not score it"
         )
 
 

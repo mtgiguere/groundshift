@@ -26,6 +26,7 @@ import pytest
 import xarray as xr
 
 from groundshift.core.envelope.calculators import load_calculators
+from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
@@ -57,11 +58,13 @@ _ETHIOPIA_REGION = BoundingBox(min_lon=37.0, min_lat=5.0, max_lon=40.0, max_lat=
 
 
 def _worldclim_normals() -> MonthlyClimateSource:
-    # As the CLI builds it: monthly normals, elevation, the run's calculators.
+    # As the CLI builds it: monthly normals, elevation, the run's calculators, and
+    # relative humidity held from the normals.
     return MonthlyClimateSource(
         WorldClimNormalsProvider(_DATA_DIR),
         static=WorldClimElevationSource(_DATA_DIR),
         calculators=load_calculators(),
+        held=WorldClimHumiditySource(_DATA_DIR),
     )
 
 

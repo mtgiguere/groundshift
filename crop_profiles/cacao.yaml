@@ -2,43 +2,135 @@ crop_id: cacao
 name: Cacao
 scientific_name: Theobroma cacao
 gaez_crop_code: COC  # FAO GAEZ v5 reference layer
-gaez_climate_code: COCO  # GAEZ v5 climate-only layer
+gaez_climate_code: COCO  # GAEZ v5 climate-only layer: the better of common and hybrid cocoa
 monfreda_crop: cocoa  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
+# Revised December 2026: cacao the FAO way. GAEZ v4 grows cocoa as two perennial
+# types, common (comun) and hybrid, and takes the better (GAEZ v5's COCO). A
+# perennial is scored over the year (core/envelope/perennial.py): heat units,
+# days in each 5 °C class, and relative humidity, which GAEZ limits for cocoa
+# (core/envelope/humidity.py). Rain-fed water is judged by GAEZ's adjustment of a
+# perennial's harvest index for a short growing period, and too much rain by its
+# agro-climatic constraints; FAO Ecocrop's annual rainfall stays available
+# (--rainfall annual). Before: an unrevised profile with no recorded source
+# (mean temperature 18-34 °C, rainfall 1250-3000 mm, altitude below 900 m).
 climate_envelope:
+  water_balance:
+    method: gaez
+    soil_water_mm: 100.0  # GAEZ's reference soil; real soils hold more or less
+    depletion_fraction: 0.5  # GAEZ's reference crop (PyAEZ: crop group 0)
+
+  gaez_seasons:
+    - method: gaez_perennial
+      name: cocoa (comun)
+      cycle_days: 300
+      heat_units: [7750, 8500, 9750, 10950]  # over the year
+      not_in: [tropical highland, temperate, boreal, arctic]
+      constraints:  # days a year in each class, as fractions of 365: optimum, sub-optimum, not suitable
+        - {days_in: [L5a, L5b, L6a, L6b, L7a, L7b, L8a, L8b, L9a, L9b], at_most: [0, 0, 0]}
+        - {days_in: [L4a, L4b], at_most: [0, 0.167, 0.167]}
+        - {days_in: [L1a, L1b], at_most: [0.167, 0.5, 0.667]}
+      humidity:  # RHavg and RHmin, fractions: optimum, sub-optimum, not suitable
+        - {variable: relative_humidity_fraction, at_least: [0.70, 0.60, 0.60]}
+        - {variable: relative_humidity_fraction, at_most: [0.85, 0.90, 0.90]}
+        - {variable: relative_humidity_lowest_month_fraction, at_least: [0.50, 0.45, 0.40]}
+        - {variable: relative_humidity_lowest_month_fraction, at_most: [0.80, 0.85, 0.85]}
+      water: {harvest_index: [90, 180]}  # alpha, beta, in days
+      agro_climatic: Cocoa (comun)
+      frost_cycle_days: 365
+
+    - method: gaez_perennial
+      name: cocoa (hybrid)
+      cycle_days: 330
+      heat_units: [7750, 8500, 9750, 10950]
+      not_in: [tropical highland, temperate, boreal, arctic]
+      constraints:
+        - {days_in: [L5a, L5b, L6a, L6b, L7a, L7b, L8a, L8b, L9a, L9b], at_most: [0, 0, 0]}
+        - {days_in: [L4a, L4b], at_most: [0, 0.167, 0.167]}
+        - {days_in: [L1a, L1b], at_most: [0.167, 0.5, 0.667]}
+      humidity:
+        - {variable: relative_humidity_fraction, at_least: [0.70, 0.60, 0.60]}
+        - {variable: relative_humidity_fraction, at_most: [0.85, 0.90, 0.90]}
+        - {variable: relative_humidity_lowest_month_fraction, at_least: [0.50, 0.45, 0.40]}
+        - {variable: relative_humidity_lowest_month_fraction, at_most: [0.80, 0.85, 0.85]}
+      water: {harvest_index: [90, 180]}
+      agro_climatic: Cocoa (hybrid)
+      frost_cycle_days: 365
+
+  agro_climatic_constraints:
+    method: gaez
+    input_level: low  # --inputs intermediate|high
+
   thresholds:
-    mean_annual_temp_c:
-      viable_min: 18.0
-      optimal_min: 20.0
-      optimal_max: 28.0
-      viable_max: 34.0
-
     annual_precipitation_mm:
-      viable_min: 1250.0
-      optimal_min: 1500.0
-      optimal_max: 2500.0
-      viable_max: 3000.0
+      viable_min: 900.0
+      optimal_min: 1200.0
+      optimal_max: 3000.0
+      viable_max: 7600.0
 
-    altitude_m:
-      viable_min: 0.0
-      optimal_min: 0.0
-      optimal_max: 600.0
-      viable_max: 900.0
-
-# No source was recorded for these thresholds. They are scored, and every
-# output says they are uncited (see USAGE.md, "Caveats").
-uncited:
-  mean_annual_temp_c: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  annual_precipitation_mm: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
-  altitude_m: "unrevised profile: written in the first version with no recorded source; to be replaced by cited values"
+threshold_sources:
+  water_balance: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en (IIASA copy,
+    read directly), Ch. 3, "Reference length of growing period (LGP)": "an effective
+    soil depth D of 1m and a soil water holding capacity Smax of 100 mm", run
+    year-round. Here the balance gives only that growing period (for the harvest-index
+    adjustment and fc3): GAEZ publishes no crop water need (Kc, Ky) for its perennials
+    (Table A4-2.1 lists annual crops), so no cocoa water balance is run. Depletion
+    fraction p 0.5, adjusted "p = pTable 22 + 0.04 (5 - ETc)", 0.1 to 0.8: GAEZ's text
+    gives p for its reference crop only as "0.3 ... to 0.7"; FAO's own implementation
+    computes the reference LGP with crop group 0, p 0.5 (PyAEZ, FAO & GIC-AIT, MIT
+    licence; github.com/gicait/PyAEZ, pyaez/LGPCalc.py psh and ClimateRegime.py getLGP,
+    v2.2).
+  gaez_seasons: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, with its
+    tables in GAEZv4_Appendices.xlsx (FAO's GAEZ v4 data repository,
+    data/documentation/; read directly). Temperature profile and humidity, Table
+    A4-3.10, "Cococa" (GAEZ's spelling), one set for both types: N5-N9 days at most 0;
+    N4 at most 0/0.167/0.167 of 365 days; N1 at most 0.167/0.5/0.667; RHavg at least
+    0.7/0.6/0.6 and at most 0.85/0.9/0.9; RHmin at least 0.5/0.45/0.4 and at most
+    0.8/0.85/0.85; LGPT00 at least 365 (every day above 0 °C, which no day at or below
+    15 °C already gives). "Temperature profile requirements of perennial crops refer to
+    year-round 5⁰C temperature intervals" (Appendix 4-3); N1-N9 are the classes of
+    Table A4-3.1. Type A for humidity, Type B for class days (Figure A4-3.1). Heat units
+    and thermal climates, Table A4-6.1: "Cocoa (comun)" and "Cocoa (hybrid)", heat
+    units 7750/8500/9750/10950 for both, in the tropical lowland and the subtropics,
+    not the tropical highland, temperate, boreal or arctic zones. Ours: heat units are
+    counted over the year, not the 300-day cycle (over 365 days the range is a mean of
+    21.2-30.0 °C, best 23.3-26.7; over 300 days it would be 25.8-36.5 °C). Cycles:
+    300 days for both types in Table A4-6.1; Appendix 5-1 lists hybrid cocoa at 330,
+    the row read for its fc3; either is above the 270 days of the harvest-index
+    adjustment, so it changes nothing else. Water, Ch. 4, "Adjustment of LAI and HI for
+    perennial crops", Table 4-1, cocoa: harvest index alpha 90, beta 180 days, fpHI =
+    (CYCeff - alpha) / beta with CYCeff = min(LGP, CYCmax) rain-fed, applied when CYCeff
+    "falls below a crop-specific critical threshold" (ours: at most 1). The table's
+    leaf-area factor (alpha 0, beta 270) acts through GAEZ's biomass model, not run
+    here. Not scored: diurnal temperature range (GAEZ gives none for cocoa).
+  agro_climatic_constraints: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, Ch. 5,
+    with the loss tables of Appendix 5-1 (GAEZv4_Appendices.xlsx, Tables A5-1.1 to
+    A5-1.5; CC BY-NC 4.0, downloaded by scripts/ingest/download_gaez_tables.py, not
+    shipped): "Cocoa (comun)", 300 days, and "Cocoa (hybrid)", 330 days, for wetness;
+    both under 365 days in the frost table (A5-1.5), where cocoa's losses are "n.a.".
+    Low inputs, as GAEZ v5's layer that --gaez compares with and as most smallholders
+    farm; --inputs picks another level. Method as core/envelope/agro_climatic.py
+    describes it.
+  annual_precipitation_mm: >-
+    FAO Ecocrop, Theobroma cacao L.: RMIN 900, ROPMN 1200, ROPMX 3000, RMAX 7600 mm
+    (annual rainfall), via Recocrop 0.4-2 (Hijmans, CRAN 2025). Scored only with
+    --rainfall annual: by default GAEZ's growing period judges too little water and
+    its agro-climatic constraints too much.
 
 # Limits the crop has that are not scored, and why.
 not_scored:
   dry season: >-
-    no published viable maximum found that fits where cacao grows. ICCO and
-    FAO Ecocrop (as tabled in Schroth et al. 2016, Sci. Total Environ.
-    556:231-241, Table 1) give at most 3 consecutive months under 100 mm, but
-    the Côte d'Ivoire and Ghana belt averages 3.7 (Schroth et al. 2016).
+    judged only through GAEZ v4's published rules: the growing period's harvest-index
+    adjustment (Table 4-1) and the driest month's relative humidity. GAEZ v5's cocoa
+    layers cut further as the dry season lengthens: their climate factor FC1 falls in
+    steps, 1, 0.75, 0.5, then 0, from a growing period of about 325 days to below about
+    250 (measured in West Africa against GAEZ v5's own growing-period layer), by a rule
+    its published documentation does not give; it is not copied here. ICCO and FAO Ecocrop (as tabled in Schroth et al. 2016, Sci.
+    Total Environ. 556:231-241, Table 1) give at most 3 consecutive months under 100 mm,
+    but the Côte d'Ivoire and Ghana belt averages 3.7 (Schroth et al. 2016).
 
 
 calibration_anchors:

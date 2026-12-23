@@ -30,7 +30,11 @@ _SEASONS = {"ecocrop": EcocropSeason, "gaez_winter": WinterSeason, "gaez_profile
 
 
 def cycle_names(block: dict) -> tuple[str, ...]:
-    """The cycles a season block asks the tables for."""
+    """The cycles a season block asks the tables for: a perennial's own, and the
+    one its frost row is listed under when that differs."""
+    if block["method"] == "gaez_perennial":
+        frost = block.get("frost_cycle_days")
+        return (str(block["cycle_days"]),) + (() if frost is None else (str(frost),))
     return _SEASONS[block["method"]].from_profile(block).cycle_names
 
 

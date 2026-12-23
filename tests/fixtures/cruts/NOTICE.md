@@ -2,7 +2,8 @@
 
 Small clips of CRU TS 4.10 (Climatic Research Unit, University of East
 Anglia): the 1981-2000 mean of each calendar month of minimum and maximum
-temperature (°C) and precipitation (mm/month), 0.5° grid, around the places
+temperature (°C), precipitation (mm/month) and vapour pressure (kPa; CRU's hPa
+divided by 10), 0.5° grid, around the places
 listed in `scripts/fixtures/build_cruts_fixture.py`. Used by offline tests that
 run the engine on real climate (`tests/unit/science/`).
 

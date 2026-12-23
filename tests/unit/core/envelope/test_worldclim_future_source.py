@@ -230,6 +230,38 @@ def test_altitude_comes_from_the_baseline_and_ignores_scenario(dirs):
     assert result == pytest.approx(1650.0)
 
 
+def _write_baseline_month(baseline_dir: Path, variable: str, month: int, value: float) -> None:
+    height, width = 25, 20
+    with rasterio.open(
+        baseline_dir / f"wc2.1_10m_{variable}_{month:02d}.tif", "w", driver="GTiff",
+        height=height, width=width, count=1, dtype="float32", crs=CRS.from_epsg(4326),
+        transform=from_bounds(30.0, -5.0, 50.0, 20.0, width, height),
+    ) as dst:  # fmt: skip
+        dst.write(np.full((1, height, width), value, "float32"))
+
+
+def test_relative_humidity_is_held_at_the_baseline_normals(dirs):
+    # Projections carry no humidity: the 1970-2000 normals' relative humidity
+    # serves every scenario and period (core/envelope/humidity.py).
+    for month in range(1, 13):
+        _write_baseline_month(dirs[1], "vapr", month, 1.779)
+        _write_baseline_month(dirs[1], "tmin", month, 18.0)
+        _write_baseline_month(dirs[1], "tmax", month, 25.0)
+    for scenario, horizon in (("ssp245", 2060), ("ssp585", 2100)):
+        rh = _fetch(
+            dirs, ["MRI-ESM2-0"], "relative_humidity_fraction", _time_range(scenario, horizon)
+        )
+        assert rh == pytest.approx(0.68, abs=1e-3)
+
+
+def test_provenance_names_held_humidity_only_when_scored(dirs):
+    source = _make_source(*dirs, gcms=["MRI-ESM2-0"])
+    assert "held for every period" in source.provenance_for(
+        ["relative_humidity_lowest_month_fraction"]
+    )
+    assert "humidity" not in source.provenance_for(["mean_annual_temp_c"])
+
+
 def test_fetch_clips_to_region_with_y_x_dims(dirs):
     _write_model(dirs[0], "MRI-ESM2-0")
     result = _make_source(*dirs, gcms=["MRI-ESM2-0"]).fetch(
@@ -280,11 +312,17 @@ def test_unknown_variable_raises_unsupported_variable_error(dirs):
 
 
 _ALTITUDE = "; altitude from WorldClim 2.1 elevation (10m)"
+_HUMIDITY = (
+    "; relative humidity from WorldClim 2.1 vapour pressure and minimum and maximum "
+    "temperature, 1970-2000 normals (10m), by FAO-56 Eqs. 11, 12 and 19 (Allen et al. "
+    "1998), held for every period: WorldClim's historical weather and projections carry "
+    "no humidity"
+)
 
 
 def test_provenance_names_one_model(dirs):
     assert _make_source(*dirs, gcms=["MRI-ESM2-0"]).provenance() == (
-        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0" + _ALTITUDE
+        "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0" + _ALTITUDE + _HUMIDITY
     )
 
 
@@ -292,6 +330,7 @@ def test_provenance_names_every_model_averaged(dirs):
     assert _make_source(*dirs, gcms=["MRI-ESM2-0", "MIROC6"]).provenance() == (
         "WorldClim 2.1 CMIP6 downscaled projections, mean of 2 models: MRI-ESM2-0, MIROC6"
         + _ALTITUDE
+        + _HUMIDITY
     )
 
 
@@ -334,7 +373,7 @@ def test_without_calculator_settings_a_derived_variable_is_unsupported(dirs):
 def test_provenance_states_each_derived_variables_definition(dirs):
     assert _source_with_calculators(dirs, ["MRI-ESM2-0"]).provenance() == (
         "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0; "
-        "dry_months: months without rain" + _ALTITUDE
+        "dry_months: months without rain" + _ALTITUDE + _HUMIDITY
     )
 
 
@@ -356,7 +395,8 @@ def test_provenance_for_leaves_out_definitions_of_variables_not_scored(dirs):
     assert source.provenance_for(["mean_annual_temp_c"]) == (
         "WorldClim 2.1 CMIP6 downscaled projections, 1 model: MRI-ESM2-0"
     )
-    assert source.provenance_for(["dry_months", "altitude_m"]) == source.provenance()
+    scored = ["dry_months", "altitude_m", "relative_humidity_fraction"]
+    assert source.provenance_for(scored) == source.provenance()
 
 
 def test_provenance_names_the_altitude_when_it_is_scored(dirs):

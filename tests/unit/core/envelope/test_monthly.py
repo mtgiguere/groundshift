@@ -221,6 +221,53 @@ def test_provenance_names_the_static_source_when_there_is_one():
     )
 
 
+# --- Held variables (humidity) come from one period, named as held
+
+
+class _FakeHeld:
+    def __init__(self) -> None:
+        self.requested: list[str] = []
+
+    def fetch(self, variable, region, time_range):
+        self.requested.append(variable)
+        return xr.DataArray(np.full((1, 1), 0.75), dims=("y", "x"))
+
+    def provenance(self) -> str:
+        return "relative humidity from 1970-2000 normals, held for every period"
+
+
+def test_relative_humidity_comes_from_the_held_source():
+    from groundshift.core.envelope.humidity import HELD_VARIABLES
+
+    held = _FakeHeld()
+    source = MonthlyClimateSource(_FakeProvider(SOUTHERN), held=held)
+    for variable in HELD_VARIABLES:
+        assert float(source.fetch(variable, _region(), _time_range()).squeeze()) == 0.75
+    assert held.requested == list(HELD_VARIABLES)
+
+
+def test_without_a_held_source_humidity_is_refused_by_name():
+    with pytest.raises(UnsupportedVariableError, match="relative_humidity_fraction"):
+        _source(_FakeProvider(SOUTHERN)).fetch(
+            "relative_humidity_fraction", _region(), _time_range()
+        )
+
+
+def test_climate_variables_never_come_from_the_held_source():
+    held = _FakeHeld()
+    source = MonthlyClimateSource(_FakeProvider(SOUTHERN), held=held)
+    source.fetch("mean_annual_temp_c", _region(), _time_range())
+    assert held.requested == []
+
+
+def test_provenance_for_names_held_humidity_only_when_scored():
+    source = MonthlyClimateSource(_FakeProvider(SOUTHERN), held=_FakeHeld())
+    held_line = "; relative humidity from 1970-2000 normals, held for every period"
+    assert source.provenance_for(["relative_humidity_fraction"]).endswith(held_line)
+    assert "humidity" not in source.provenance_for(["mean_annual_temp_c"])
+    assert source.provenance().endswith(held_line)
+
+
 # --- Derived variables come from the run's calculator settings
 
 

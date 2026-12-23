@@ -6,7 +6,8 @@ import yaml
 # Threshold variable names end in their unit, so any data source and any
 # profile can be checked against each other.
 # _index: a dimensionless ratio from 0 to 1 (frost_index).
-_UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months", "_index")
+# _fraction: a share from 0 to 1 (relative humidity).
+_UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months", "_index", "_fraction")
 
 # No crop threshold for air temperature is plausible above this (the hottest
 # air temperature ever recorded is about 57 °C). A larger value is almost
@@ -179,11 +180,13 @@ def _check_gaez_seasons(profile: dict) -> None:
 
 
 def _check_gaez_season(season: dict, key: str) -> None:
-    from groundshift.core.envelope.gaez_profile import CLASSES
-
+    if season.get("method") == "gaez_perennial":
+        _check_perennial_season(season, key)
+        return
     if season.get("method") != "gaez_profile":
         raise ValueError(
-            f"{key}: method '{season.get('method')}' is unknown; the method is 'gaez_profile'."
+            f"{key}: method '{season.get('method')}' is unknown; use 'gaez_profile' (an annual "
+            "crop type, sown) or 'gaez_perennial' (a perennial, scored over the year)."
         )
     if season.get("trend") not in (None, "upward", "downward"):
         raise ValueError(
@@ -201,13 +204,55 @@ def _check_gaez_season(season: dict, key: str) -> None:
     for cycle in cycles:
         if not 1 <= int(cycle["days"]) <= 365:
             raise ValueError(f"{key}: each cycle's days must be 1 to 365.")
-        heat = [float(v) for v in cycle["heat_units"]]
-        if len(heat) != 4 or heat != sorted(heat) or heat[0] == heat[1] or heat[2] == heat[3]:
+        _check_heat_units(cycle["heat_units"], key)
+    _check_class_constraints(season.get("constraints") or [], key)
+
+
+def _check_perennial_season(season: dict, key: str) -> None:
+    """A GAEZ perennial (core/envelope/perennial.py) that can be true."""
+    _check_thermal_climates(season, key)
+    days = season.get("cycle_days")
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 365:
+        raise ValueError(
+            f"{key}: cycle_days must be the crop's cycle, 1 to 365 days (GAEZ v4 Table A4-6.1)."
+        )
+    _check_heat_units(season.get("heat_units"), key)
+    _check_class_constraints(season.get("constraints") or [], key)
+    for limit in season.get("humidity") or []:
+        _check_humidity_limit(limit, key)
+    water = season.get("water")
+    if water is not None:
+        days = _numbers(water.get("harvest_index") if isinstance(water, dict) else None, 2)
+        if days is None or days[0] < 0 or days[1] <= 0:
             raise ValueError(
-                f"{key}: heat_units must be four rising numbers: range low, optimum low, "
-                "optimum high, range high (the range wider than the optimum)."
+                f"{key}: water needs harvest_index, GAEZ v4's alpha and beta in days (Table "
+                "4-1): alpha at least 0, beta above 0."
             )
-    for constraint in season.get("constraints") or []:
+    frost = season.get("frost_cycle_days")
+    if frost is not None and (
+        isinstance(frost, bool) or not isinstance(frost, int) or not 1 <= frost <= 365
+    ):
+        raise ValueError(
+            f"{key}: frost_cycle_days must be 1 to 365: the cycle GAEZ v4 Table A5-1.5 lists "
+            "the crop's frost row under."
+        )
+
+
+def _check_heat_units(values, key: str) -> None:
+    heat = _numbers(values, 4)
+    if heat is None or heat != sorted(heat) or heat[0] == heat[1] or heat[2] == heat[3]:
+        raise ValueError(
+            f"{key}: heat_units must be four rising numbers: range low, optimum low, "
+            "optimum high, range high (the range wider than the optimum)."
+        )
+
+
+def _check_class_constraints(constraints: list, key: str) -> None:
+    """Days in GAEZ's temperature classes, as fractions of the cycle (of the year,
+    for a perennial), each with its three thresholds in order."""
+    from groundshift.core.envelope.gaez_profile import CLASSES
+
+    for constraint in constraints:
         unknown = [c for c in constraint.get("days_in") or [] if c not in CLASSES]
         if unknown or not constraint.get("days_in"):
             raise ValueError(
@@ -221,17 +266,52 @@ def _check_gaez_season(season: dict, key: str) -> None:
                 f"{key}: each constraint needs three thresholds: optimum, sub-optimum, "
                 "not suitable (null for none)."
             )
-        optimum, sub_optimum, not_suitable = values
-        sign = 1 if at_most else -1
-        if sign * (float(sub_optimum) - float(optimum)) < 0:
-            order = "optimum <= sub-optimum" if at_most else "optimum >= sub-optimum"
+        if any(v is not None and not 0 <= float(v) <= 1 for v in values):
             raise ValueError(
-                f"{key}: the sub-optimum threshold must lie beyond the optimum ({order})."
+                f"{key}: constraint thresholds are fractions of the cycle (the year, for a "
+                "perennial), 0 to 1."
             )
-        if not_suitable is not None and sign * (float(not_suitable) - float(sub_optimum)) < 0:
-            raise ValueError(
-                f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
-            )
+        _check_three(values, at_most, key)
+
+
+def _check_three(values: list, at_most: bool, key: str) -> None:
+    """Optimum, sub-optimum and not suitable, each at or beyond the last."""
+    optimum, sub_optimum, not_suitable = values
+    sign = 1 if at_most else -1
+    if sign * (float(sub_optimum) - float(optimum)) < 0:
+        order = "optimum <= sub-optimum" if at_most else "optimum >= sub-optimum"
+        raise ValueError(f"{key}: the sub-optimum threshold must lie beyond the optimum ({order}).")
+    if not_suitable is not None and sign * (float(not_suitable) - float(sub_optimum)) < 0:
+        raise ValueError(
+            f"{key}: the not suitable threshold must lie at or beyond the sub-optimum."
+        )
+
+
+def _check_humidity_limit(limit: dict, key: str) -> None:
+    """GAEZ's RHavg or RHmin (core/envelope/humidity.py) with three thresholds, 0 to 1."""
+    from groundshift.core.envelope.humidity import HELD_VARIABLES
+
+    variable = limit.get("variable")
+    if variable not in HELD_VARIABLES:
+        raise ValueError(
+            f"{key}: humidity variable '{variable}' is unknown; use {', '.join(HELD_VARIABLES)} "
+            "(GAEZ v4's RHavg and RHmin)."
+        )
+    at_most = "at_most" in limit
+    values = limit.get("at_most" if at_most else "at_least")
+    if not isinstance(values, list) or len(values) != 3:
+        raise ValueError(
+            f"{key}: each humidity limit needs three thresholds: optimum, sub-optimum, "
+            "not suitable."
+        )
+    if values[2] is None:
+        raise ValueError(
+            f"{key}: a humidity limit needs its not suitable threshold: GAEZ's Type A "
+            "function falls to 0 there."
+        )
+    if _numbers(values, 3) is None or any(not 0 <= float(v) <= 1 for v in values):
+        raise ValueError(f"{key}: relative humidity runs 0 to 1 (a percentage?).")
+    _check_three(values, at_most, key)
 
 
 def _check_thermal_climates(season: dict, key: str) -> None:
@@ -293,6 +373,11 @@ def _check_water_balance(profile: dict) -> None:
     seasons = dict(season_blocks(envelope))
     if not balance:
         for name, season in seasons.items():
+            if isinstance(season.get("water"), dict):
+                raise ValueError(
+                    f"{name} counts its growing period on GAEZ's reference water balance, but "
+                    f"the profile has no {key}: add one for its soil, or remove the water."
+                )
             if season.get("water"):
                 raise ValueError(
                     f"{name} names water type '{season['water']}' but the profile has no "
@@ -310,7 +395,10 @@ def _check_water_balance(profile: dict) -> None:
     if isinstance(p, bool) or not isinstance(p, int | float) or not 0 < p < 1:
         raise ValueError(f"{key}: depletion_fraction must be between 0 and 1, got {p!r}.")
     types = balance.get("crop_types") or {}
-    if not types:
+    # A perennial judges water by its growing period (Table 4-1), on the balance's
+    # soil: only annual seasons need crop types.
+    perennials = {n for n, s in seasons.items() if s.get("method") == "gaez_perennial"}
+    if not types and set(seasons) - perennials:
         raise ValueError(f"{key}: give at least one crop type.")
     for name, t in types.items():
         where = f"{key}: crop type '{name}'"
@@ -338,6 +426,13 @@ def _check_water_balance(profile: dict) -> None:
         raise ValueError(f"{key}: the profile has no season for it to judge.")
     for name, season in seasons.items():
         water = season.get("water")
+        if name in perennials:
+            if not water:
+                raise ValueError(
+                    f"{name} gives no water (harvest_index, GAEZ v4 Table 4-1), so it would "
+                    "not be judged on water."
+                )
+            continue
         if not water:
             raise ValueError(
                 f"{name} names no water type, so it would not be judged on water: "
@@ -464,5 +559,5 @@ def _check_units(profile: dict) -> None:
             )
         if variable.endswith("_mm") and any(v < 0 for v in finite):
             raise ValueError(f"'{variable}' has a negative threshold: rainfall cannot be < 0 mm.")
-        if variable.endswith("_index") and any(not 0 <= v <= 1 for v in finite):
+        if variable.endswith(("_index", "_fraction")) and any(not 0 <= v <= 1 for v in finite):
             raise ValueError(f"'{variable}' is a ratio: its thresholds run 0 to 1 (a percentage?).")

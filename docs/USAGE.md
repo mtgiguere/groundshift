@@ -176,7 +176,8 @@ pip install -e ".[dev]"
 You need at least **WorldClim** data to run the Describe phase. Everything else is optional and adds additional outputs.
 
 ```bash
-# WorldClim v2.1 — 1970–2000 climate normals and elevation (~300 MB, free, no account required)
+# WorldClim v2.1 — 1970–2000 climate normals, elevation and vapour pressure (for the
+# relative humidity cacao is limited by) (~300 MB, free, no account required)
 python scripts/ingest/download_worldclim.py
 
 # The default baseline period, 1981–2000 (FAO GAEZ v5's historical period),
@@ -235,10 +236,10 @@ To keep a report, redirect it to a file: `groundshift run ... > report.txt`. On 
 groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 ```
 
-Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim. ERA5 carries annual temperature, rainfall and altitude only, so it serves profiles that score just those (such as cacao); coffee (dry season), maize and tea need a WorldClim or manifest baseline:
+Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim. ERA5 carries annual temperature, rainfall and altitude only, so it serves profiles that score just those (such as olive); every other crop needs a WorldClim or manifest baseline:
 
 ```bash
-groundshift run --crop cacao --region ethiopia --phase describe --source era5
+groundshift run --crop olive --region ethiopia --phase describe --source era5
 ```
 
 Add `--imagery sentinel2` to compare the climate suitability score against actual satellite-observed NDVI:
@@ -536,7 +537,7 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe
 
 The balance keeps the soil at a reference 100 mm, as GAEZ's reference balance does; a profile can set another value. What it measures, where it departs from GAEZ, and how its results compare with GAEZ v5 are in [ARCHITECTURE.md](ARCHITECTURE.md). The QGIS plugin offers the same choice ("Rainfall judged by").
 
-Wheat and maize judge too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a wheat or maize run without them stops and says so.
+Wheat, maize and cacao judge too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a wheat, maize or cacao run without them stops and says so.
 
 ```bash
 python -m groundshift run --crop maize --region ethiopia --phase describe
@@ -555,14 +556,33 @@ python -m groundshift run --crop maize --region ethiopia --phase describe
 
 The losses depend on how the crop is farmed. GAEZ rates three input levels: low (traditional varieties, no fertilizer or pesticides, hand labour), intermediate and high (improved varieties, fertilizer, pest control, machinery). Runs use low by default, as most smallholders farm and as the GAEZ v5 layer `--gaez` compares with; `--inputs intermediate` or `--inputs high` picks another, and the `water:` line names it. In Ethiopia, high inputs raise maize's mean from 0.388 to 0.429. The input level changes only these losses, so it is refused for crops without them and with `--rainfall annual`. The QGIS plugin has the same choice ("Input level").
 
+Cacao is a tree crop, scored over the whole year as GAEZ scores its perennials: warmth, no cold days, and relative humidity, which GAEZ limits for cocoa (the air must be neither too dry in the driest month nor too damp all year). Humidity is read from WorldClim's vapour pressure, which WorldClim publishes for 1970–2000 only, so every period, today's and the projections', is scored on that humidity, and the output says so. Rain-fed, a growing period shorter than 270 days lowers the yield, by GAEZ's rule for perennials.
+
+```bash
+python -m groundshift run --crop cacao --region colombia --phase describe --gaez
+```
+
+```
+  baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); ...; relative humidity from WorldClim 2.1 vapour pressure and minimum and maximum temperature, 1970-2000 normals (10m), by FAO-56 Eqs. 11, 12 and 19 (Allen et al. 1998), held for every period: WorldClim's historical weather and projections carry no humidity
+  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by the growing period of GAEZ v4's reference water balance, too much of it by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual for the profile's rainfall limits)
+  ...
+  cells:   6094 scored, 5269 viable (score > 0)
+  score:   min=0.000  mean=0.643  max=1.000
+  GAEZ v5 (1981–2000, low input, rain-fed; diff = Groundshift - GAEZ):
+    ...
+    climate only, agro-climatic constraints (fc0):  r=0.716  mean diff=+0.245  mean |diff|=0.257  (6094 cells)
+```
+
+Groundshift rates cocoa higher than GAEZ v5 does, for reasons measured and written down in [ARCHITECTURE.md](ARCHITECTURE.md): GAEZ v5 cuts cocoa for a long dry season by a rule it has not published, and evaporation estimated from temperature alone makes the wet season's losses smaller.
+
 ### Caveats
 
 Every result lists what might not be true about it, under `caveats:`:
 
 ```
   caveats:
-    - mean_annual_temp_c, annual_precipitation_mm, altitude_m: no cited source for these limits (unrevised profile: ...)
-    - dry season: not scored (no published viable maximum found that fits where cacao grows ...)
+    - altitude_m: no cited source for these limits (unrevised profile: ...)
+    - frost: not scored (trees are killed near -10 °C ..., but monthly mean minimums cannot show single cold nights.)
 ```
 
 - **no cited source** — nobody has recorded where these limits came from. They are still scored; treat the result as a rough guide until the profile is revised.

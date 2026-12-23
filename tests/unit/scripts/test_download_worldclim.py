@@ -48,13 +48,29 @@ def test_monthly_url_points_to_the_variables_zip():
     )
 
 
-def test_monthly_filenames_are_twelve_months_of_tmin_tmax_and_prec():
-    # What WorldClimNormalsProvider reads.
+def test_monthly_filenames_are_twelve_months_of_tmin_tmax_prec_and_vapr():
+    # What WorldClimNormalsProvider reads, and the vapour pressure that
+    # WorldClimHumiditySource reads for relative humidity.
     names = _monthly_filenames("10m")
-    assert len(names) == 36
+    assert len(names) == 48
     assert "wc2.1_10m_tmin_01.tif" in names
     assert "wc2.1_10m_tmax_07.tif" in names
     assert "wc2.1_10m_prec_12.tif" in names
+    assert "wc2.1_10m_vapr_03.tif" in names
+
+
+def test_a_setup_missing_only_vapour_pressure_downloads_only_it(tmp_path: Path, monkeypatch):
+    from scripts.ingest import download_worldclim as dw
+
+    for name in _expected_filenames("10m") + _monthly_filenames("10m"):
+        if "_vapr_" not in name:
+            (tmp_path / name).touch()
+    fetched = []
+    monkeypatch.setattr(
+        dw, "_download_and_extract", lambda url, members, dest_dir: fetched.append(url)
+    )
+    dw.download_worldclim(tmp_path)
+    assert fetched == [_monthly_url("vapr", "10m")]
 
 
 def test_all_files_present_is_false_when_a_monthly_file_is_missing(tmp_path: Path):

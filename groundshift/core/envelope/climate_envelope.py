@@ -17,6 +17,7 @@ from groundshift.core.envelope.gaez_profile import (
     ProfileSeason,
     in_thermal_climate,
 )
+from groundshift.core.envelope.perennial import PerennialSeason
 from groundshift.core.envelope.profile_loader import envelope_scorer_from_profile
 from groundshift.core.envelope.water import season_blocks
 from groundshift.core.envelope.winter import WinterSeason
@@ -28,13 +29,17 @@ from groundshift.models.time_range import TimeRange
 def scored_variables(profile: dict) -> list[str]:
     """The named climate variables a profile scores (its seasons, if any,
     state their own definitions); altitude too when a season needs it to tell
-    its thermal climate."""
+    its thermal climate, and the humidity a perennial's limits read."""
     envelope = profile["climate_envelope"]
     variables = list((envelope.get("thresholds") or {}).keys())
     blocks = [envelope.get("winter_season") or {}, *(envelope.get("gaez_seasons") or [])]
     placed = any(block.get("not_in") for block in blocks)
     if placed and "altitude_m" not in variables:
         variables.append("altitude_m")
+    for block in blocks:
+        for limit in block.get("humidity") or []:
+            if limit["variable"] not in variables:
+                variables.append(limit["variable"])
     return variables
 
 
@@ -48,7 +53,8 @@ def compute_envelope(
 
     The season is the Ecocrop planting window (core/envelope/ecocrop.py), the
     GAEZ winter-crop test (core/envelope/winter.py), a GAEZ crop type scored on
-    its temperature profile (core/envelope/gaez_profile.py), or, when the
+    its temperature profile (core/envelope/gaez_profile.py) or a GAEZ perennial
+    scored over the year (core/envelope/perennial.py), or, when the
     profile has more than one, the best in each cell, as GAEZ v4 scores wheat
     ("the better of" spring wheat and its "winter, sub-tropical and tropical
     highland wheat"; Table 4-3). With a water_balance, each season is also
@@ -126,9 +132,10 @@ def _refuse_excess_judged_twice(envelope: dict) -> None:
 
 def profile_seasons(
     profile: dict,
-) -> list[tuple[str, EcocropSeason | WinterSeason | ProfileSeason]]:
+) -> list[tuple[str, EcocropSeason | WinterSeason | ProfileSeason | PerennialSeason]]:
     """The profile's seasons with their labels, each with the water type it
-    names when the profile has a water_balance, and the GAEZ crop type it names
+    names when the profile has a water_balance (a perennial: the balance's soil,
+    on which its growing period is counted), and the GAEZ crop type it names
     when it has agro_climatic_constraints."""
     envelope = profile["climate_envelope"]
     balance = envelope.get("water_balance")
@@ -147,7 +154,11 @@ def profile_seasons(
         season = WinterSeason.from_profile(block, water=water(block), wetness=wetness(block))
         seasons.append(("winter season", season))
     for block in envelope.get("gaez_seasons") or []:
-        season = ProfileSeason.from_profile(block, water=water(block), wetness=wetness(block))
+        if block.get("method") == "gaez_perennial":
+            soil = _soil(balance) if balance else None
+            season = PerennialSeason.from_profile(block, soil=soil, wetness=wetness(block))
+        else:
+            season = ProfileSeason.from_profile(block, water=water(block), wetness=wetness(block))
         seasons.append((season.name, season))
     for _, season in seasons:
         if season.wetness is not None:
@@ -173,15 +184,21 @@ def _constraints(envelope: dict):
             )
         if not tables:
             tables.append(ConstraintTables.load())
+        frost = block.get("frost_cycle_days")
         return AgroClimatic(
             tables[0],
             block["agro_climatic"],
             constraints.get("regime", "rainfed"),
             constraints["input_level"],
-            SoilWater(float(balance["soil_water_mm"]), float(balance["depletion_fraction"])),
+            _soil(balance),
+            frost_cycle=None if frost is None else str(frost),
         )
 
     return wetness
+
+
+def _soil(balance: dict) -> SoilWater:
+    return SoilWater(float(balance["soil_water_mm"]), float(balance["depletion_fraction"]))
 
 
 def profile_season_score(
@@ -198,12 +215,18 @@ def profile_season_score(
 
 
 def _kept_to_its_climates(
-    season: EcocropSeason | WinterSeason | ProfileSeason,
+    season: EcocropSeason | WinterSeason | ProfileSeason | PerennialSeason,
     source: ClimateDataSource,
     region: BoundingBox,
     time_range: TimeRange,
 ) -> xr.DataArray:
-    score = source.compute(season.calculator(), region, time_range)
+    if isinstance(season, PerennialSeason):
+        # Its humidity limits read the source's held humidity (core/envelope/humidity.py).
+        held = {v: source.fetch(v, region, time_range) for v in season.held_variables}
+        calculator = season.calculator(held)
+    else:
+        calculator = season.calculator()
+    score = source.compute(calculator, region, time_range)
     if not getattr(season, "not_in", ()):
         return score
     stats = (COLDEST_MONTH, EIGHTH_WARMEST, FOURTH_WARMEST, WARMEST_MONTH, ANNUAL_MEAN)

@@ -16,6 +16,8 @@ _CROP_REGIONS = [
     ("wine_grape", "bordeaux"),
     ("maize", "iowa"),
     ("coffee", "huila"),
+    ("cacao", "cote_divoire_southwest"),
+    ("cacao", "ghana_ashanti"),
 ]
 
 # Maize grows in the humid lowlands: GAEZ v5 rates the Congo box 0.61 (climate only,
@@ -30,6 +32,7 @@ _CANNOT_GROW = (
     ]
     + [("maize", place) for place in ("sahara", "siberia")]
     + [(crop, place) for crop in ("coffee", "tea") for place in ("sahara", "siberia")]
+    + [("cacao", place) for place in ("sahara", "siberia", "iowa")]
 )
 
 
@@ -41,6 +44,25 @@ def test_crop_regions_are_suitable(score, crop, place):
 @pytest.mark.parametrize(("crop", "place"), _CANNOT_GROW)
 def test_places_a_crop_cannot_grow_are_not(score, crop, place):
     assert score(crop, place) < 0.05
+
+
+def test_cocoa_is_kept_out_of_the_tropical_highlands(score):
+    # GAEZ v4 Table A4-6.1 grows neither cocoa type in the tropical highland; the
+    # Sidama box lies 1100-2800 m up.
+    assert score("cacao", "sidama") == 0.0
+
+
+def test_the_fixtures_vapour_pressure_is_in_kpa_as_worldclims_is():
+    # CRU gives hPa; a factor of ten would saturate every cell (relative humidity
+    # clipped to 1, above cocoa's 0.9 limit). West Africa's cocoa belt is humid,
+    # within GAEZ's optimum for cocoa (0.70-0.85 annual mean).
+    import numpy as np
+
+    from tests.unit.science.conftest import CruHumidityFixture
+
+    for place in ("cote_divoire_southwest", "ghana_ashanti"):
+        rh = CruHumidityFixture(place).fetch("relative_humidity_fraction", None, None)
+        assert 0.70 <= float(np.nanmean(rh)) <= 0.85
 
 
 def test_irrigated_punjab_wheat_is_suitable_once_water_is_set_aside(score):

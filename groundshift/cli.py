@@ -24,6 +24,7 @@ from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import profile_seasons, scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
+from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.manifest_provider import ManifestError, ManifestProvider
 from groundshift.core.envelope.monthly import MonthlyClimateProvider
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
@@ -271,7 +272,14 @@ def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeR
         else:
             provider = WorldClimHistoricalProvider(_WORLDCLIM_DIR, period)
     time_range = TimeRange(start=datetime(start, 1, 1), end=datetime(end, 12, 31))
-    source = MonthlyClimateSource(provider, static=elevation, calculators=load_calculators())
+    # Relative humidity from WorldClim's 1970-2000 vapour pressure, for every period:
+    # WorldClim's historical weather carries none (core/envelope/humidity.py).
+    source = MonthlyClimateSource(
+        provider,
+        static=elevation,
+        calculators=load_calculators(),
+        held=WorldClimHumiditySource(_WORLDCLIM_DIR),
+    )
     return source, time_range
 
 
@@ -525,7 +533,14 @@ def _water_line(args: argparse.Namespace, profile: dict) -> str:
         too_much = f", too much of it by the upper limits of {', '.join(upper)}" if upper else ""
         if wetness:
             too_much = f", too much of it by {wetness}"
-        return f"{line}; rainfall judged by GAEZ v4's crop water balance{too_much} ({how})"
+        # A perennial's growing period is counted on GAEZ's reference balance; GAEZ
+        # publishes no crop water need for perennials (core/envelope/perennial.py).
+        balance = (
+            "GAEZ v4's crop water balance"
+            if envelope["water_balance"].get("crop_types")
+            else "the growing period of GAEZ v4's reference water balance"
+        )
+        return f"{line}; rainfall judged by {balance}{too_much} ({how})"
     if args.rainfall == "annual":
         return f"{line}; rainfall judged by the profile's rainfall limits (--rainfall annual)"
     return line

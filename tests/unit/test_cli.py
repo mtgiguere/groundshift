@@ -557,6 +557,30 @@ class TestBaselineProvenance:
             "1981-2000 average (10m)"
         ) in capsys.readouterr().out
 
+    @pytest.mark.parametrize("period", ["1970-2000", "1981-2000"])
+    def test_every_worldclim_baseline_holds_worldclims_humidity_and_says_so(self, period):
+        # WorldClim's historical weather has no vapour pressure: every baseline reads
+        # relative humidity from the 1970-2000 normals (core/envelope/humidity.py).
+        from groundshift.cli import baseline_source
+
+        source, _ = baseline_source(period)
+        held = "relative humidity from WorldClim 2.1 vapour pressure"
+        assert held in source.provenance_for(["relative_humidity_fraction"])
+        assert held not in source.provenance_for(["altitude_m"])
+
+    def test_describe_names_the_humidity_a_crop_scores(self, capsys):
+        args = TestRunDescribe()._args()
+        args.crop = "cacao"
+        with (
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.load_anchors_from_profile", return_value=[]),
+        ):
+            run_describe(args)
+        baseline = next(
+            line for line in capsys.readouterr().out.splitlines() if line.startswith("  baseline:")
+        )
+        assert "relative humidity from WorldClim 2.1 vapour pressure" in baseline
+
     def test_prescribe_names_the_baseline_it_measures_change_from(self, capsys):
         with (
             patch("groundshift.cli.WorldClimFutureSource"),
@@ -773,6 +797,17 @@ class TestWaterRegime:
             "judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic "
             "constraints at low inputs (default; --rainfall annual for the profile's rainfall "
             "limits)"
+        ) in out
+
+    def test_a_perennial_says_its_growing_period_is_counted_on_the_reference_balance(self, capsys):
+        # GAEZ publishes no crop water need for its perennials: cocoa's rain is judged by
+        # the reference balance's growing period (Table 4-1), not a crop water balance.
+        out, _ = self._describe("cacao", capsys)
+        assert (
+            "  water:   rain-fed (default; --water irrigated for irrigated farms); rainfall "
+            "judged by the growing period of GAEZ v4's reference water balance, too much of it "
+            "by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual "
+            "for the profile's rainfall limits)"
         ) in out
 
     def test_a_balance_without_the_constraints_keeps_the_upper_rainfall_limits(self):
@@ -1007,14 +1042,11 @@ class TestCaveats:
             run_describe(build_arg_parser().parse_args(argv))
         return capsys.readouterr().out
 
-    def test_describe_lists_an_unrevised_profiles_caveats(self, capsys):
-        out = self._describe("cacao", capsys)
+    def test_describe_lists_uncited_limits_and_limits_not_scored(self, capsys):
+        out = self._describe("olive", capsys)
         assert "  caveats:" in out
-        assert (
-            "    - mean_annual_temp_c, annual_precipitation_mm, altitude_m: "
-            "no cited source for these limits"
-        ) in out
-        assert "    - dry season: not scored (no published viable maximum" in out
+        assert "    - altitude_m: no cited source for these limits (unrevised profile" in out
+        assert "    - frost: not scored (trees are killed near -10 °C" in out
 
     def test_describe_lists_the_method_caveat_of_a_scored_variable(self, capsys):
         out = self._describe("coffee", capsys)
@@ -1082,7 +1114,7 @@ class TestCaveats:
         assert "  caveats: none" in self._describe("tea", capsys)
 
     def test_predict_lists_caveats(self, capsys):
-        argv = ["run", "--crop", "cacao", "--region", "ethiopia", "--phase", "predict"]
+        argv = ["run", "--crop", "olive", "--region", "ethiopia", "--phase", "predict"]
         with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
             run_predict(build_arg_parser().parse_args(argv))
         assert "altitude_m: no cited source for these limits" in capsys.readouterr().out
