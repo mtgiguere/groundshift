@@ -1,3 +1,12 @@
+"""The FastAPI app: every route under /api/v1 (docs/USAGE.md, "Using the REST API").
+
+Start it with `uvicorn groundshift.api.app:app`. No route runs the pipeline:
+crops and transitions read crop_profiles/, regions the resolver's registry,
+plugins data/plugin_data, and emerging zones, runs and packages files that
+scripts wrote beforehand (scripts/export_emerging.py; docs/USAGE.md,
+"Generating Offline Packages").
+"""
+
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -23,6 +32,7 @@ def create_app(
     mbtiles_dir: Path = _MBTILES_DIR,
     plugin_data_dir: Path = _PLUGIN_DATA_DIR,
 ) -> FastAPI:
+    """The API, reading from these folders (by default the repository's own)."""
     app = FastAPI(
         title="Groundshift API",
         description="Crop climate suitability intelligence for smallholder farmers.",

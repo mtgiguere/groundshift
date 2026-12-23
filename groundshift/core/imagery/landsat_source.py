@@ -1,3 +1,5 @@
+"""The Landsat NDVI trend, for describe's --imagery landsat."""
+
 from pathlib import Path
 
 import rioxarray  # noqa: F401 — registers the .rio accessor on xr.DataArray
@@ -18,6 +20,12 @@ class LandsatSource(ImagerySource):
     The trend surface (NDVI/year slope from OLS regression over the full
     archive) is produced by scripts/ingest/download_landsat.py. Negative
     values indicate multi-decade decline; positive indicate improvement.
+
+    The file read is base_dir/landsat_ndvi_trend.tif. The script names its
+    output landsat_ndvi_trend_{region}.tif, so that file is not found under the
+    name the script gives it. time_range is accepted but not used: the trend
+    covers the whole archive. Raises KeyError for any variable but
+    "ndvi_trend", and FileNotFoundError without the file.
     """
 
     def __init__(self, base_dir: Path) -> None:

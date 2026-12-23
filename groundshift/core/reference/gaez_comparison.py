@@ -62,6 +62,9 @@ def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> Gae
     envelope fit; GAEZ: share of attainable yield), so the correlation, which
     asks whether they rank places the same way, is the main agreement measure;
     the differences show where and in which direction they part ways.
+
+    Describe calls it once per GAEZ v5 layer: the suitability index and the
+    climate-only fc0 (core/phases/describe.py).
     """
     score = suitability.score.transpose("y", "x")
     gaez_on_grid = _aggregate_to_grid(gaez, score)

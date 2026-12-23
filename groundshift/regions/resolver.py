@@ -1,9 +1,13 @@
+"""Named regions: the box a run scores, and the countries national context is given for."""
+
 from typing import NamedTuple
 
 from groundshift.models.bounding_box import BoundingBox
 
 
 class UnknownRegionError(KeyError):
+    """The region id is not in the registry."""
+
     pass
 
 
@@ -19,6 +23,8 @@ _REGISTRY: dict[str, BoundingBox] = {
 
 
 class Country(NamedTuple):
+    """A country a region is for, by code and name."""
+
     iso3: str  # ISO 3166-1 alpha-3, as survey data such as Prindex keys countries
     name: str
 

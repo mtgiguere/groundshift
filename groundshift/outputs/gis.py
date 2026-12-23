@@ -41,9 +41,14 @@ def _version() -> str:
 
 
 class GisOutput:
+    """One run's GIS files: layers are collected as the run goes, written by finish()."""
+
     def __init__(self, folder: Path, *, crs_if_unset: str | None = None) -> None:
         """crs_if_unset: the CRS of grids that carry none, named by the caller
-        (Groundshift's climate grids are all longitude/latitude)."""
+        (Groundshift's climate grids are all longitude/latitude).
+
+        Raises FileExistsError if the folder exists and holds anything.
+        """
         self._folder = Path(folder)
         if self._folder.exists() and any(self._folder.iterdir()):
             raise FileExistsError(
@@ -60,6 +65,13 @@ class GisOutput:
         self._about = dict(fields)
 
     def raster(self, name: str, data: xr.DataArray, what: str, *, kind: str) -> None:
+        """Add a grid as {name}.tif: `what` says what it holds, `kind` is one of KINDS.
+
+        Raises ValueError for a name already taken or not lower-case letters,
+        digits, _ . -; an unknown kind; or a grid that cannot be placed (no y/x
+        or lat/lon, not two-dimensional, under 2 by 2 cells, or no CRS and none
+        named).
+        """
         if kind not in KINDS:
             raise ValueError(f"Layer '{name}': kind '{kind}' is not one of {KINDS}")
         self._claim(f"{name}.tif")
@@ -71,6 +83,7 @@ class GisOutput:
         self._anchors = rows
 
     def finish(self, report: str) -> None:
+        """Write every layer, report.txt (`report`, the report as printed) and run.json."""
         self._folder.mkdir(parents=True, exist_ok=True)
         layers = []
         for name, data, what, kind in self._rasters:
@@ -137,6 +150,7 @@ class GisOutput:
         return data.sortby(y, ascending=False)
 
     def _tags(self, what: str) -> dict[str, str]:
+        """A GeoTIFF's metadata: what the layer holds, then the run's provenance."""
         tags = {"layer": what}
         for key, value in self._about.items():
             if isinstance(value, (list, tuple)):

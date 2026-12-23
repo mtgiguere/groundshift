@@ -1,3 +1,9 @@
+"""Vector data to a plugin modifier: a GeoDataFrame column burned onto a regular grid.
+
+For plugins whose evidence is polygons or other features (docs/ARCHITECTURE.md).
+No plugin uses it today.
+"""
+
 import geopandas as gpd
 import numpy as np
 import rasterio.features
@@ -21,8 +27,15 @@ def geodataframe_to_modifier(
 ) -> SuitabilityModifier:
     """Rasterize a GeoDataFrame column onto a regular WGS84 grid.
 
-    The GeoDataFrame must be in EPSG:4326. Cells not covered by any geometry
-    receive factor_value=0.0 (no impact — treated as suitability-neutral).
+    The grid covers `region` with the extent over resolution_deg cells on each
+    axis, rounded down; y runs north to south. probability and confidence are
+    the same in every cell. Raises ValueError unless the GeoDataFrame is in
+    EPSG:4326, and KeyError if the column is missing.
+
+    Cells not covered by any geometry receive factor_value=0.0. To the
+    aggregator that is not "no impact": 0.0 means the stressor eliminates
+    viability, so with probability above 0 those cells' scores are lowered (to
+    0 at probability 1).
     """
     if gdf.crs is None or gdf.crs.to_epsg() != 4326:
         raise ValueError(f"GeoDataFrame must be in EPSG:4326, got {gdf.crs}")

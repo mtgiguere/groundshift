@@ -29,7 +29,7 @@ import numpy as np
 import xarray as xr
 
 ERDDAP = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc"
-HALF_CELL = 0.25
+HALF_CELL = 0.25  # half of a CRU TS 0.5° cell
 _EDGE = 1e-6  # node coordinates are minutes in floating point
 
 NOTICE = """\
@@ -84,6 +84,8 @@ def cell_means(altitude: xr.DataArray, y: np.ndarray, x: np.ndarray) -> np.ndarr
 
 
 def _download(url: str, path: Path) -> None:
+    """Fetch url to path over https only, unless path is there already; the file
+    appears at path only once it is whole."""
     if path.exists():
         return
     with urllib.request.urlopen(url, timeout=300) as response:
@@ -95,6 +97,8 @@ def _download(url: str, path: Path) -> None:
 
 
 def build(download_dir: Path, cru_dir: Path, out_dir: Path) -> None:
+    """Write out_dir/{place}.nc (altitude_m, metres; dims y, x) for every CRU TS fixture
+    file in cru_dir, on its grid, and the NOTICE.md that carries the licence."""
     download_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     for climate_file in sorted(cru_dir.glob("*.nc")):
@@ -102,7 +106,7 @@ def build(download_dir: Path, cru_dir: Path, out_dir: Path) -> None:
         with xr.open_dataset(climate_file) as climate:
             y, x = climate["y"], climate["x"]
             bbox = [float(v) for v in climate.attrs["bbox"]]
-            y.load(), x.load()
+            y.load(), x.load()  # before the file closes
         subset = download_dir / f"{place}.nc"
         _download(subset_url(bbox), subset)
         with xr.open_dataset(subset) as etopo:

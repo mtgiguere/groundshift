@@ -6,7 +6,13 @@ reverts, and reports survivors. No external dependencies — uses only stdlib
 and the project's existing pytest setup.
 
 Target files and their paired test files are hardcoded to the highest-value
-business logic: zone detectors, aggregator, plugin score methods.
+business logic (_TARGETS): the gain and loss zone detectors, the aggregator,
+threshold scoring, NDVI divergence, calibration anchor scoring, suitability
+modifiers and bounding boxes.
+
+Each mutation edits its target file in place and restores it after its tests,
+so leave the targets alone while it runs. Paths are relative: run it from the
+repository root.
 
 Usage:
     python scripts/mutation_audit.py [--sample 50] [--seed 42]
@@ -48,8 +54,8 @@ _TARGETS: dict[Path, Path] = {
     Path("groundshift/models/bounding_box.py"): Path("tests/unit/models/test_bounding_box.py"),
 }
 
-# Operator substitutions: (find, replace).
-# Longer patterns listed first so " <= " is matched before " < ".
+# Operator substitutions: (find, replace). Each pair found on a line gives its own
+# mutant; the spaces keep " < " from matching inside " <= ".
 _OP_MUTATIONS: list[tuple[str, str]] = [
     (" <= ", " >= "),
     (" >= ", " <= "),
@@ -71,6 +77,8 @@ _OP_MUTATIONS: list[tuple[str, str]] = [
 
 @dataclass
 class Mutation:
+    """One candidate: a source line (1-based) and the line with one operator flipped."""
+
     file: Path
     line: int
     original: str
@@ -79,7 +87,11 @@ class Mutation:
 
 
 def collect_mutations(path: Path) -> list[Mutation]:
-    """Return all operator-flip mutation candidates for a source file."""
+    """Return all operator-flip mutation candidates for a source file.
+
+    One per _OP_MUTATIONS pair found on a line, flipping its first occurrence;
+    comment lines and docstring lines are skipped.
+    """
     lines = path.read_text(encoding="utf-8").splitlines()
     mutations: list[Mutation] = []
     in_docstring = False
@@ -134,6 +146,9 @@ def _run_tests(test_file: Path) -> bool:
 
 
 def run_audit(sample: int = 50, seed: int | None = None) -> None:
+    """Run `sample` mutations drawn at random from every target's candidates (all of
+    them if fewer), each against its target's tests, and print the survivors. A seed
+    makes the draw repeatable."""
     rng = random.Random(seed)
 
     all_mutations: list[tuple[Mutation, Path]] = []

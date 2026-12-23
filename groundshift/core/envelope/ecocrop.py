@@ -20,7 +20,9 @@ monthly climate, and this module follows that code step by step:
 When the profile judges water by GAEZ's crop water balance (crop_water.py),
 each planting date is also scored on water over its season, from the 1st or
 the 15th, and takes the smaller of the two, as Recocrop takes the worst of its
-factors; the best planting date is then chosen on both.
+factors; the best planting date is then chosen on both. With GAEZ's
+agro-climatic constraints (agro_climatic.py), each cell's planting dates are
+also multiplied by its fc3 for the season's cycle.
 
 The result is one score per cell, 0 to 1, scored alongside the profile's
 other thresholds (minimum of all).
@@ -56,7 +58,8 @@ def half_months(monthly: np.ndarray) -> np.ndarray:
 
 
 def planting_windows(step_scores: np.ndarray, window: int) -> np.ndarray:
-    """For each of 24 planting dates, the worst score in the next `window` half-months."""
+    """For each of 24 planting dates, the worst score in the next `window` half-months,
+    wrapping across the new year."""
     return np.stack([np.roll(step_scores, -k, axis=0) for k in range(window)]).min(axis=0)
 
 
@@ -66,6 +69,8 @@ def best_planting_window(step_scores: np.ndarray, window: int) -> np.ndarray:
 
 
 def _trapezoid(values: np.ndarray, limits: tuple[float, float, float, float]) -> np.ndarray:
+    """Ecocrop's score: 0 outside the viable limits, 1 within the optimum, linear
+    between; NaN stays NaN. Limits: viable min, optimal min, optimal max, viable max."""
     vmin, omin, omax, vmax = limits
     with np.errstate(invalid="ignore", divide="ignore"):
         rising = (values - vmin) / (omin - vmin)
@@ -77,7 +82,13 @@ def _trapezoid(values: np.ndarray, limits: tuple[float, float, float, float]) ->
 
 @dataclass(frozen=True)
 class EcocropSeason:
-    """One crop's Ecocrop limits, scored by planting window."""
+    """One crop's Ecocrop limits, scored by planting window.
+
+    cycle_min_days and cycle_max_days: Ecocrop's GMIN and GMAX; mean_temp_c and
+    season_rain_mm (season totals, mm): viable min, optimal min, optimal max, viable
+    max; killing_temp_c: KTMP. water and wetness: GAEZ's crop water balance and
+    agro-climatic constraints, when the profile judges water by them.
+    """
 
     cycle_min_days: int
     cycle_max_days: int
@@ -91,6 +102,8 @@ class EcocropSeason:
     def from_profile(
         cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
     ) -> EcocropSeason:
+        """From the profile's growing_season block; raises ValueError unless its method
+        is 'ecocrop'."""
         if block.get("method") != "ecocrop":
             raise ValueError("growing_season: method must be 'ecocrop'.")
         cycle = block["crop_cycle_days"]
@@ -116,11 +129,18 @@ class EcocropSeason:
 
     @property
     def duration_days(self) -> int:
+        """The season scored: GMIN + min(30, GMAX - GMIN) days, rounded to 15."""
         days = self.cycle_min_days + min(30, self.cycle_max_days - self.cycle_min_days)
         return _HALF_MONTH_DAYS * round(days / _HALF_MONTH_DAYS)
 
     @property
     def monthly_rain_mm(self) -> tuple[float, float, float, float] | None:
+        """The season's rainfall limits as monthly limits, mm, rounded; None without them.
+
+        Each is divided by a cycle in months, wider at the ends as Recocrop does: the
+        viable minimum by (mean cycle + 30 days) / 30, the viable maximum by (mean
+        cycle - 30 days) / 30, the optimum's halfway between those and the mean.
+        """
         if self.season_rain_mm is None:
             return None
         mean = (self.cycle_min_days + self.cycle_max_days) / 2
@@ -135,6 +155,7 @@ class EcocropSeason:
         )
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
+        """Each cell's best planting date, 0-1; a missing month makes the cell missing."""
         tavg = climate.tavg.transpose("month", ...)
         steps = [_trapezoid(half_months(tavg.values), self.mean_temp_c)]
         if self.monthly_rain_mm is not None:
@@ -181,6 +202,7 @@ class EcocropSeason:
         return flat.reshape(by_date.shape)
 
     def calculator(self) -> Calculator:
+        """The season as a Calculator: its score, definition and caveat."""
         definition = (
             f"FAO Ecocrop planting-window score (Recocrop, Hijmans): best {self.duration_days}-day "
             f"season, every half-month within mean temperature "

@@ -1,3 +1,5 @@
+"""Calibration anchors read from a crop profile's `calibration_anchors` list."""
+
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.calibration_anchor import CalibrationAnchor
 
@@ -5,7 +7,10 @@ from groundshift.models.calibration_anchor import CalibrationAnchor
 def load_anchors_from_profile(profile: dict) -> list[CalibrationAnchor]:
     """Return calibration anchors declared in a crop profile dict.
 
-    Returns an empty list when the profile has no ``calibration_anchors`` key.
+    Each entry's bbox is [min_lon, min_lat, max_lon, max_lat] in degrees and its
+    optional elevation_m is [low, high] in metres. An anchor's water regime
+    defaults to rainfed. Returns an empty list when the profile has no
+    ``calibration_anchors`` key.
     """
     raw = profile.get("calibration_anchors", [])
     anchors = []

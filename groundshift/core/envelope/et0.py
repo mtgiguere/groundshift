@@ -50,7 +50,8 @@ from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.grid import require_same_grid
 from groundshift.models.bounding_box import BoundingBox
 
-# Day of the year of the 15th of each month, in a 365-day year.
+# The days of each month in a 365-day year, and the day of the year (1-365, as
+# FAO-56's J) of each month's 15th.
 DAYS_IN_MONTH = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 MID_MONTH_DAY = tuple(int(sum(DAYS_IN_MONTH[:i])) + 15 for i in range(12))
 
@@ -91,17 +92,18 @@ def extraterrestrial_radiation(latitude_deg, day_of_year):
 
 
 def hargreaves_et0(tmin, tmax, ra_mm):
-    """Daily reference evapotranspiration, mm (FAO-56 Eq. 52).
+    """Reference evapotranspiration, mm/day (FAO-56 Eq. 52).
 
-    Ra in mm/day of equivalent evaporation. Floored at zero: below a mean of
-    -17.8 °C the equation turns negative, where there is no demand to speak of.
+    Temperatures in °C; Ra in mm/day of equivalent evaporation. Floored at zero:
+    below a mean of -17.8 °C the equation turns negative, where there is no demand
+    to speak of.
     """
     tmean = (tmin + tmax) / 2
     return np.maximum(0.0023 * (tmean + 17.8) * np.sqrt(tmax - tmin) * ra_mm, 0.0)
 
 
 def psychrometric_constant(elevation_m):
-    """FAO-56 Eqs. 7 and 8, kPa °C-1."""
+    """The psychrometric constant, kPa °C-1, at an elevation in m (FAO-56 Eqs. 7 and 8)."""
     pressure = 101.3 * ((293 - 0.0065 * elevation_m) / 293) ** 5.26
     return 0.665e-3 * pressure
 
@@ -132,7 +134,8 @@ def clear_sky_radiation(ra, elevation_m):
 def penman_monteith_et0(tmin, tmax, rs, u2, ea, elevation_m, ra, g):
     """Reference evapotranspiration, mm/day (FAO-56 Eq. 6).
 
-    Radiation in MJ m-2 day-1, ea in kPa, u2 in m/s at 2 m. Net radiation
+    Temperatures in °C; radiation (rs, ra) and soil heat flux (g) in MJ m-2
+    day-1; ea in kPa; u2 in m/s at 2 m; elevation in m. Net radiation
     follows Eqs. 37-40; where the sun never rises the clear-sky ratio is
     undefined and so is the result (NaN). Not floored: a dark, cold month can
     give a negative rate.
@@ -154,6 +157,7 @@ def penman_monteith_et0(tmin, tmax, rs, u2, ea, elevation_m, ra, g):
 
 
 def _month_values(values, like: xr.DataArray) -> xr.DataArray:
+    """Twelve values, one a month, on `like`'s month coordinate (to broadcast over y, x)."""
     return xr.DataArray(list(values), dims="month", coords={"month": like["month"]})
 
 
@@ -211,7 +215,10 @@ def penman_monteith_monthly(climate: MonthlyClimate, inputs: PenmanMonteithInput
 
 
 def reference_et0(climate: MonthlyClimate) -> xr.DataArray:
-    """The climate's monthly ET0 totals, mm, as its source computed them."""
+    """The climate's monthly ET0 totals, mm, as its source computed them.
+
+    Raises ValueError if the source was built without an ET0 method.
+    """
     if climate.et0 is None:
         raise ValueError(
             "This climate carries no ET0: its source was built without the run's ET0 method "
@@ -238,6 +245,8 @@ class Et0Method(ABC):
 
 
 class Hargreaves(Et0Method):
+    """FAO-56 Hargreaves (Eq. 52), from each period's own temperatures alone."""
+
     def monthly(self, climate: MonthlyClimate, region: BoundingBox) -> xr.DataArray:
         return hargreaves_monthly(climate)
 
@@ -258,6 +267,9 @@ class PenmanMonteithData(ABC):
 
 
 class PenmanMonteith(Et0Method):
+    """FAO-56 Penman-Monteith (Eq. 6): each period's own temperatures, with radiation,
+    wind and humidity from its data, which must be on the climate's grid."""
+
     def __init__(self, data: PenmanMonteithData) -> None:
         self._data = data
 
@@ -325,6 +337,7 @@ class WorldClimPenmanMonteithData(PenmanMonteithData):
 # --- The run's setting ------------------------------------------------------------
 
 _METHODS = ("penman_monteith", "hargreaves")
+# The keys each method's et0 block may hold.
 _OPTIONS = {"penman_monteith": {"method", "wind_height_m"}, "hargreaves": {"method"}}
 
 # The figures are measured by scripts/check_et0.py and rerun by
@@ -349,6 +362,12 @@ class Et0Setting:
 
     @classmethod
     def from_options(cls, options: object, path: Path | str) -> Et0Setting:
+        """The setting from climate_variables.yaml's et0 block; path names the file in errors.
+
+        Raises ValueError for anything but a mapping, an unknown method, a key the
+        method does not take, or (Penman-Monteith) a wind height that is not a number
+        of metres above FAO-56's 0.12 m reference grass.
+        """
         if not isinstance(options, dict):
             raise ValueError(f"{path}: et0 must be a mapping with a method, got {options!r}")
         method = options.get("method")
@@ -376,6 +395,7 @@ class Et0Setting:
         return cls("penman_monteith", float(height))
 
     def caveat(self) -> str:
+        """What the method cannot see, said with every result of a crop that reads ET0."""
         if self.method == "hargreaves":
             return _HARGREAVES_CAVEAT
         return (

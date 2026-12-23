@@ -24,13 +24,13 @@ climate_envelope:
       optimal_max: 1800.0
       viable_max: 4200.0
 
-    # Months with rainfall below half of ET0 (climate_variables.yaml).
     coldest_month_min_temp_c:
       viable_min: 4.0
       optimal_min: 10.0
       optimal_max: 19.0
       viable_max: 23.0
 
+    # Months with rainfall below half of ET0 (climate_variables.yaml).
     dry_months:
       viable_min: -2.0
       optimal_min: 1.0

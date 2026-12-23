@@ -1,3 +1,10 @@
+"""WorldClim 2.1's published layers: bioclim variables and elevation, as GeoTIFFs.
+
+WorldClimSource reads the ready-made 1970-2000 bioclim layers, against which
+the monthly calculators are checked (monthly.py). WorldClimElevationSource
+gives the WorldClim and manifest baselines and the projections their altitude.
+"""
+
 from pathlib import Path
 
 import rioxarray  # noqa: F401 — registers the .rio accessor on xr.DataArray
@@ -7,6 +14,8 @@ from groundshift.core.envelope.climate_source import ClimateDataSource, Unsuppor
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
+# Groundshift's names for WorldClim's file codes; bio_N is the "bio N" that
+# BIOCLIM's calculators reproduce (monthly.py).
 _VARIABLE_MAP: dict[str, str] = {
     "mean_annual_temp_c": "bio_1",
     "warmest_month_max_temp_c": "bio_5",

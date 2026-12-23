@@ -7,7 +7,8 @@ are fixed, since they reproduce WorldClim's published layers.
 
 The file also states the run's reference evapotranspiration (et0: its method,
 and for Penman-Monteith the wind's measurement height), which dry months, the
-crop water balances and the snow balance all use (core/envelope/et0.py).
+crop water balances, the agro-climatic wetness indicator and the snow balance
+all use (core/envelope/et0.py).
 """
 
 from functools import partial
@@ -48,6 +49,7 @@ _ET0_KEY = "et0"
 
 
 def _settings(path: Path) -> dict:
+    # An empty file is an empty mapping; load_calculators then refuses the missing et0.
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
@@ -58,7 +60,12 @@ def load_et0(path: Path = DEFAULT_SETTINGS_PATH) -> Et0Setting:
 
 
 def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator]:
-    """The bioclim calculators plus the derived ones the settings file defines."""
+    """The bioclim calculators plus the derived ones the settings file defines.
+
+    Raises ValueError when the et0 block is missing or invalid, a setting names
+    a variable with a fixed definition or one no builder knows, or its options
+    are wrong.
+    """
     settings = _settings(path)
     # Stated and valid, or nothing runs: dry months and every water balance read it.
     Et0Setting.from_options(settings.pop(_ET0_KEY, None), path)
@@ -75,6 +82,7 @@ def load_calculators(path: Path = DEFAULT_SETTINGS_PATH) -> dict[str, Calculator
 
 
 def _dry_months(options: dict, path: Path) -> Calculator:
+    """dry_months from its settings block: a positive fraction of ET0, nothing else."""
     if "et0" in options:
         raise ValueError(
             f"{path}: dry_months no longer chooses its own ET0: the run's et0 block does, "
@@ -94,4 +102,5 @@ def _dry_months(options: dict, path: Path) -> Calculator:
     return Calculator(partial(dry_months, fraction=fraction), f"months with {threshold}")
 
 
+# The derived variables a settings file may define, each built from its options.
 _BUILDERS = {"dry_months": _dry_months}

@@ -22,8 +22,9 @@ def dry_months(
 ) -> xr.DataArray:
     """Months whose rainfall is below `fraction` of ET0. A missing month makes the cell missing.
 
-    ET0 is the climate's own unless monthly totals are given, as the
-    Hargreaves check (scripts/check_et0.py) gives both methods' totals.
+    The count per cell, 0-12. ET0 is the climate's own unless monthly totals (mm)
+    are given, as the Hargreaves check (scripts/check_et0.py) gives both methods'
+    totals; without either, raises ValueError.
     """
     if et0 is None:
         et0 = reference_et0(climate)

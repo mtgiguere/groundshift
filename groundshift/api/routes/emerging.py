@@ -1,3 +1,12 @@
+"""GET /api/v1/crops/{crop_id}/emerging: opportunity zones precomputed by
+scripts/export_emerging.py.
+
+Reads every data/results/emerging/{crop_id}_*.json on each request; no pipeline
+runs. Each zone carries the climate dataset and models of the file it came
+from. The baseline, water regime and caveats those files also record are not
+passed on.
+"""
+
 import json
 from pathlib import Path
 
@@ -6,6 +15,9 @@ from pydantic import BaseModel
 
 
 class EmergingZone(BaseModel):
+    """One region's opportunity zone for one scenario and period: its size in cells and
+    its confidence (low, medium or high, by how many signals agree)."""
+
     region: str
     scenario: str
     horizon_year: int
@@ -19,6 +31,8 @@ class EmergingZone(BaseModel):
 
 
 class EmergingResponse(BaseModel):
+    """A crop's opportunity zones, from every region with results or the one asked for."""
+
     crop_id: str
     emerging_zones: list[EmergingZone]
 
@@ -30,6 +44,8 @@ def _load_result_files(results_dir: Path, crop_id: str) -> list[dict]:
 
 
 def make_emerging_router(results_dir: Path) -> APIRouter:
+    """The route, reading `results_dir`; a 404 when the crop, or the region asked for, has
+    no results."""
     router = APIRouter()
 
     @router.get("/crops/{crop_id}/emerging", response_model=EmergingResponse)

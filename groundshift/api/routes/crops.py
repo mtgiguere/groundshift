@@ -1,3 +1,12 @@
+"""GET /api/v1/crops and /api/v1/crops/{crop_id}: the crop profiles in crop_profiles/.
+
+Profiles are read as plain YAML on each request, without the checks
+load_profile_from_yaml makes. The detail returns the profile's `thresholds`
+block only: its seasons (growing_season, winter_season, gaez_seasons), water
+balance and agro-climatic constraints are left out. For maize, wheat and cacao,
+scored on GAEZ seasons, that leaves annual rainfall (and wheat's frost index).
+"""
+
 import math
 from pathlib import Path
 
@@ -21,16 +30,23 @@ class ClimateThreshold(BaseModel):
 
 
 class ClimateEnvelope(BaseModel):
+    """A profile's thresholds by variable name; the name ends in its unit (e.g. _c, _mm)."""
+
     thresholds: dict[str, ClimateThreshold]
 
 
 class CropSummary(BaseModel):
+    """A crop's id (the profile's crop_id), display name and scientific name."""
+
     id: str
     name: str
     scientific_name: str | None = None
 
 
 class CropDetail(BaseModel):
+    """A crop and its thresholds; its seasons, water balance and agro-climatic constraints
+    are not included."""
+
     id: str
     name: str
     scientific_name: str | None = None
@@ -38,11 +54,14 @@ class CropDetail(BaseModel):
 
 
 class CropListResponse(BaseModel):
+    """Every profile, sorted by file name, and how many."""
+
     crops: list[CropSummary]
     total: int
 
 
 def make_crops_router(profiles_dir: Path) -> APIRouter:
+    """The crop routes, reading profiles from `profiles_dir`; an unknown crop is a 404."""
     router = APIRouter()
 
     def _load_yaml(path: Path) -> dict:

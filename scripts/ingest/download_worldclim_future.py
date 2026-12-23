@@ -71,6 +71,8 @@ def download_worldclim_future(
     scenarios: list[str] = _DEFAULT_SCENARIOS,
     horizons: list[int] = _DEFAULT_HORIZONS,
 ) -> None:
+    """Download every missing file for these models, scenarios and periods (each
+    horizon is a period's end year: 2040 is 2021-2040) to dest_dir."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     missing = _missing_files(dest_dir, gcms, scenarios, horizons)
     if not missing:

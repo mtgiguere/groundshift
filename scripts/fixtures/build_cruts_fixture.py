@@ -92,6 +92,8 @@ Rebuild: `python scripts/fixtures/build_cruts_fixture.py CRU_DIR tests/fixtures/
 
 
 def _open(cru_dir: Path, var: str, scratch: Path) -> xr.DataArray:
+    """One CRU variable's 1981-2000 mean of each calendar month (dims month, lat, lon),
+    in CRU's units, from its gzipped decade files (unzipped into scratch)."""
     parts = []
     for decade in DECADES:
         name = f"cru_ts{VERSION}.{decade}.{var}.dat.nc"
@@ -106,6 +108,7 @@ def _open(cru_dir: Path, var: str, scratch: Path) -> xr.DataArray:
 
 
 def _normals(cru_dir: Path, scratch: Path) -> dict[str, xr.DataArray]:
+    """Every variable under our name, in our units (SCALE)."""
     return {
         ours: _open(cru_dir, theirs, scratch) * SCALE.get(ours, 1.0)
         for ours, theirs in VARIABLES.items()
@@ -113,8 +116,11 @@ def _normals(cru_dir: Path, scratch: Path) -> dict[str, xr.DataArray]:
 
 
 def build(cru_dir: Path, out_dir: Path) -> None:
+    """Write out_dir/{place}.nc for every place (dims month, y, x; float32) and the
+    NOTICE.md that carries the licence."""
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
+        # _open loads each grid into memory, so the unzipped files can go.
         normals = _normals(cru_dir, Path(tmp))
     for place, (min_lon, min_lat, max_lon, max_lat) in PLACES.items():
         clip = xr.Dataset(

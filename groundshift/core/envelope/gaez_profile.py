@@ -6,7 +6,7 @@ GAEZ v4 data repository, data/documentation/): Table A4-3.3 for the
 temperature-profile constraints of cereals, Table A4-6.1 for each type's crop
 cycles and heat units. A profile states them; this module applies them:
 
-1. Monthly means become the pseudo-daily seasonal curve (winter.pseudo_daily),
+1. Monthly means become the pseudo-daily seasonal curve (daily.pseudo_daily),
    the curve GAEZ reads temperature profiles from.
 2. Each day falls in a 5 °C class of mean temperature (Table A4-3.1: L1 above
    30 °C, L2 25-30 ... L9 below -5), split by the temperature trend: "a" while
@@ -43,10 +43,10 @@ sowing day and interpolated between (ours, to keep the run time down: one
 balance a day for every start and cycle would take five times as long). GAEZ
 also keeps each type to some thermal climates (Table A4-6.1). A profile names
 the ones its type is kept out of (not_in); telling them apart needs elevation,
-so climate_envelope.py applies them with in_thermal_climate. Only the tropical
-climates are known here: the others in Table A4-6.1 can be left out of a
-profile when the type's own needs already rule them out (a month below 5 °C
-fails "every day above 5 °C"; arctic months reach no heat-unit range).
+so climate_envelope.py applies them with in_thermal_climate, which tells all of
+THERMAL_CLIMATES apart (Table 3-1). A profile may leave out a climate the type's
+own needs already rule out (a month below 5 °C fails "every day above 5 °C";
+arctic months reach no heat-unit range).
 """
 
 from __future__ import annotations
@@ -105,6 +105,8 @@ _FLAT_C = 1e-9
 # Cells scored at once, to bound memory (two years of daily counts per class).
 _CHUNK_CELLS = 1024
 
+# The monthly means in_thermal_climate reads (MonthStats), as calculators the
+# sources run (climate_envelope.py).
 COLDEST_MONTH = Calculator(
     lambda climate: climate.tavg.min("month"), "coldest month's mean temperature", ""
 )
@@ -112,6 +114,8 @@ ANNUAL_MEAN = Calculator(lambda climate: climate.tavg.mean("month"), "annual mea
 
 
 def _kth_warmest(k: int) -> Calculator:
+    """The mean temperature of the k-th warmest month (1: the warmest), °C."""
+
     def compute(climate: MonthlyClimate) -> xr.DataArray:
         return climate.tavg.reduce(
             lambda a, axis: np.sort(a, axis=axis).take(-k, axis=axis), dim="month"
@@ -138,7 +142,8 @@ class MonthStats:
 
 
 def class_days(ta: np.ndarray, warming: np.ndarray) -> dict[str, np.ndarray]:
-    """For each class, whether each day (cells, days) falls in it."""
+    """For each class, whether each day (cells, days) falls in it: 'a' on warming
+    days, 'b' on the others."""
     out = {}
     for k, (lo, hi) in _CLASS_BOUNDS.items():
         inside = (ta > lo) & (ta <= hi)
@@ -151,7 +156,13 @@ def type_b(
     value: np.ndarray, optimum: float, sub_optimum: float, not_suitable: float | None,
     at_most: bool,
 ) -> np.ndarray:  # fmt: skip
-    """GAEZ's Type B constraint factor (Figure A4-3.1)."""
+    """GAEZ's Type B constraint factor (Figure A4-3.1), 0-1.
+
+    at_most: the thresholds are upper limits (else lower ones). 1 up to the optimum
+    threshold, 0.75 at the sub-optimum, the same line beyond, 0 past not_suitable
+    (None, "n.a.": no cut-off). Equal optimum and sub-optimum make a step: 1 up to
+    the optimum, 0 beyond.
+    """
     if not at_most:
         value, optimum, sub_optimum = -value, -optimum, -sub_optimum
         not_suitable = None if not_suitable is None else -not_suitable
@@ -169,7 +180,8 @@ def type_a(
 ) -> np.ndarray:
     """GAEZ's Type A constraint factor (Figure A4-3.1): 1 at the optimum threshold,
     0.75 at the sub-optimum, 0 at the not-suitable threshold, straight lines between
-    (Ch. 4's sugarcane example). Missing stays missing."""
+    (Ch. 4's sugarcane example). at_most: the thresholds are upper limits (else lower
+    ones). Missing stays missing."""
     value = np.asarray(value, dtype="float64")
     if at_most:
         value, optimum, sub_optimum, not_suitable = -value, -optimum, -sub_optimum, -not_suitable
@@ -186,7 +198,11 @@ def type_a(
 
 
 def in_thermal_climate(name: str, months: MonthStats, altitude_m: np.ndarray) -> np.ndarray:
-    """Whether each cell is in one of GAEZ's thermal climates (Table 3-1)."""
+    """Whether each cell is in one of GAEZ's thermal climates (Table 3-1).
+
+    altitude_m in m; a cell of unknown altitude or temperature is in none. Raises
+    ValueError for a name not in THERMAL_CLIMATES.
+    """
     if name not in THERMAL_CLIMATES:
         raise ValueError(
             f"Thermal climate '{name}' is unknown; known: {', '.join(THERMAL_CLIMATES)}."
@@ -221,13 +237,25 @@ def in_thermal_climate(name: str, months: MonthStats, altitude_m: np.ndarray) ->
 
 @dataclass(frozen=True)
 class Constraint:
+    """A temperature-profile constraint: the days in these classes, at most (else at
+    least) the optimum, sub-optimum and not-suitable thresholds (None: "n.a.")."""
+
     classes: tuple[str, ...]
     at_most: bool
-    thresholds: tuple[float, float, float | None]  # fractions of the cycle
+    thresholds: tuple[float, float, float | None]  # fractions of the cycle (perennial: year)
 
 
 @dataclass(frozen=True)
 class ProfileSeason:
+    """One GAEZ crop type, scored on its best calendar (the module's note).
+
+    cycles: each cycle's days and its heat-unit limits (°C days: lowest, optimum
+    low, optimum high, highest); trend: the start day's "upward" or "downward"
+    trend, or None; lgpt5_min_days: days a year above 5 °C the type needs;
+    not_in: thermal climates it is kept out of; water and wetness: GAEZ's crop
+    water balance and agro-climatic constraints, when the profile judges by them.
+    """
+
     name: str
     cycles: tuple[tuple[int, tuple[float, float, float, float]], ...]
     constraints: tuple[Constraint, ...]
@@ -244,6 +272,8 @@ class ProfileSeason:
     def from_profile(
         cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
     ) -> ProfileSeason:
+        """From one gaez_seasons entry; raises ValueError unless its method is
+        'gaez_profile'."""
         if block.get("method") != "gaez_profile":
             raise ValueError(
                 f"GAEZ profile season: method '{block.get('method')}' is unknown; "
@@ -285,6 +315,8 @@ class ProfileSeason:
         return tuple(str(days) for days, _ in self.cycles)
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
+        """Each cell's best calendar, 0-1; NaN where a month is missing (with water or
+        wetness, a month of rainfall or ET0 too)."""
         tavg = climate.tavg.transpose(..., "month")
         dims = [d for d in tavg.dims if d != "month"]
         monthly = tavg.values.reshape(-1, 12)
@@ -334,6 +366,11 @@ class ProfileSeason:
         return type_b(days, optimum, sub_optimum, not_suitable, at_most=False)
 
     def _score_curves(self, ta: np.ndarray, context=None, cool=None) -> np.ndarray:
+        """The best calendar's score for each seasonal curve (cells, 365).
+
+        context: the cells' daily weather, reference balance and wetness (None
+        without water or wetness); cool: each cell's cool-night factor.
+        """
         n = len(ta)
         # Rising or falling: the slope of the curve through each day (cyclic);
         # rounding noise on a flat stretch is not a rise.
@@ -356,6 +393,7 @@ class ProfileSeason:
         # of mean temperatures is the sum above GAEZ's 0 °C base.
         heat = running(ta, "float64")
         cold = running((ta <= 5.0).astype("int16"), "int32")
+        # Point 5 above: the start days the profile's trend allows.
         allowed = np.ones((n, _DAYS), dtype=bool)
         if self.trend == "upward":
             allowed = warming
@@ -365,6 +403,7 @@ class ProfileSeason:
         for cycle, heat_units in self.cycles:
             within = lambda c: c[:, cycle : cycle + _DAYS] - c[:, :_DAYS]  # noqa: E731
             factor = WinterSeason.heat_factor(within(heat), heat_units)
+            # Point 6 above: no day of the cycle at or below 5 °C.
             factor[within(cold) > 0] = 0.0
             if cool is not None:
                 factor = np.minimum(factor, cool[:, None])
@@ -406,6 +445,7 @@ class ProfileSeason:
         return factor
 
     def calculator(self) -> Calculator:
+        """The season as a Calculator: its score, definition and caveat."""
         cycles = ", ".join(str(days) for days, _ in self.cycles)
         rules = []
         if self.lgpt5_min_days is not None:
@@ -441,6 +481,8 @@ class ProfileSeason:
 
 
 def _min_temp_days(block: dict | None):
+    """A profile's min_temp_days block as (below_c, (optimum, sub-optimum, not
+    suitable)), or None."""
     if block is None:
         return None
     optimum, sub_optimum, not_suitable = block["at_least"]

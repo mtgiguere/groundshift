@@ -16,7 +16,8 @@ every output. Data on any grid or CRS is averaged onto the grid of the
 elevation source it is paired with (WorldClim's 10′ grid in the CLI), so
 altitude, projections, GAEZ and anchors line up cell for cell; finer detail is
 averaged away. After unit conversion the values are checked for the usual
-mistakes (Kelvin labelled as °C, tmin and tmax swapped, negative rainfall).
+mistakes (Kelvin labelled as °C, tmin and tmax swapped, negative or
+implausibly high rainfall).
 """
 
 import re
@@ -38,6 +39,7 @@ _REQUIRED = ("dataset", "period", "citation", "files", "units")
 _VARIABLES = ("tmin", "tmax", "prec")
 _TEMPERATURE_OFFSET = {"degC": 0.0, "K": -273.15}
 _PRECIPITATION_UNITS = ("mm/month", "mm/day")
+# Days in each month, January first (a 365-day year): mm/day × days = mm/month.
 _DAYS_IN_MONTH = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype="float64")
 
 # Plausible monthly means on a 10′ grid, after conversion.
@@ -55,7 +57,8 @@ class ManifestProvider(MonthlyClimateProvider):
     """Monthly tmin, tmax and precipitation from an organisation's GeoTIFFs.
 
     `grid` is the elevation source the data is regridded onto; its altitude
-    then lines up with the climate exactly.
+    then lines up with the climate exactly. Raises ManifestError for a manifest
+    missing a field or giving an unknown period, file pattern or unit.
     """
 
     def __init__(self, manifest_path: Path, *, grid: ClimateDataSource) -> None:
@@ -80,6 +83,12 @@ class ManifestProvider(MonthlyClimateProvider):
         )
 
     def monthly(self, region: BoundingBox, time_range: TimeRange | None = None) -> MonthlyClimate:
+        """The 12 monthly grids on the elevation source's grid, in °C and mm, for
+        the manifest's one period.
+
+        Raises ManifestError when a file has no CRS or misses the region, or the
+        values fail the unit checks; FileNotFoundError when a file is missing.
+        """
         template = self._grid.fetch("altitude_m", region, time_range)
         months = {name: self._read(name, region, template) for name in _VARIABLES}
         offset = _TEMPERATURE_OFFSET[self._temperature_unit]
@@ -154,6 +163,7 @@ class ManifestProvider(MonthlyClimateProvider):
             raise ManifestError(f"{path} has no coordinate reference system")
         try:
             # Clip first, with a margin, so a national grid is not reprojected whole.
+            # The box is in EPSG:4326, so the margin is 1°.
             margin = 1.0
             source = source.rio.clip_box(
                 minx=region.min_lon - margin,
@@ -170,11 +180,14 @@ class ManifestProvider(MonthlyClimateProvider):
         return regridded.load()
 
     def _check(self, tmin: xr.DataArray, tmax: xr.DataArray, prec: xr.DataArray) -> None:
+        """Refuse the usual unit and file mistakes, after conversion."""
         low, high = _TEMPERATURE_RANGE
         for label, values in (("tmin", tmin), ("tmax", tmax)):
             hottest = float(values.max())
             if hottest > high:
                 hint = ""
+                # Even the lowest value above 150: the whole grid looks like Kelvin,
+                # not a few bad cells.
                 if float(values.min()) > 150:
                     hint = "; these look like Kelvin: set units.temperature: K"
                 raise ManifestError(

@@ -72,10 +72,12 @@ def profile_caveats(
 
 
 def _unusual_optimum(variable: str, bounds: dict) -> str | None:
+    """A caveat if the optimum reaches beyond what the variable takes on land, else None."""
     if variable not in OBSERVED_RANGES:
         return None
     low, high = OBSERVED_RANGES[variable]
     optimum = [float(bounds[k]) for k in ("optimal_min", "optimal_max") if k in bounds]
+    # An open end (-inf or inf) claims no climate, so only finite ends are checked.
     finite = [v for v in optimum if math.isfinite(v)]
     if all(low <= v <= high for v in finite):
         return None

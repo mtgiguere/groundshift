@@ -1,3 +1,6 @@
+"""GET /api/v1/runs: the precomputed result files in data/results/emerging, one summary
+each (written by scripts/export_emerging.py)."""
+
 import json
 from pathlib import Path
 
@@ -6,12 +9,17 @@ from pydantic import BaseModel
 
 
 class RunSummary(BaseModel):
+    """One result file: its crop, its region and how many zones it holds (one per scenario
+    and period)."""
+
     crop_id: str
     region_id: str
     zone_count: int
 
 
 class RunsResponse(BaseModel):
+    """The result files found, after any crop or region filter, and how many."""
+
     runs: list[RunSummary]
     total: int
 
@@ -33,6 +41,7 @@ def _load_all_runs(results_dir: Path) -> list[RunSummary]:
 
 
 def make_runs_router(results_dir: Path) -> APIRouter:
+    """The route, reading every .json file in `results_dir` on each request."""
     router = APIRouter()
 
     @router.get("/runs", response_model=RunsResponse)

@@ -8,7 +8,8 @@ agree with those normals within about 0.1 °C). This script averages each
 calendar month over a chosen period and writes 36 monthly normals that
 WorldClimHistoricalProvider reads.
 
-Defaults follow FAO GAEZ v5's historical periods, 1981-2000 and 2001-2020.
+The default, 1981-2000, is one of FAO GAEZ v5's historical periods (the other
+is 2001-2020) and the baseline every run uses unless told otherwise.
 
 Usage:
     python scripts/ingest/download_worldclim_historical.py --period 1981-2000
@@ -80,6 +81,8 @@ def _monthly_means(
 
 
 def _read_members(zip_paths: list[Path], profile_out: dict):
+    """Yield ((year, month), grid) for each monthly GeoTIFF in the zips, nodata as NaN.
+    The first file's raster profile is left in profile_out["profile"], for writing."""
     for zip_path in zip_paths:
         with zipfile.ZipFile(zip_path) as zf:
             for member in sorted(zf.namelist()):
@@ -94,6 +97,9 @@ def _read_members(zip_paths: list[Path], profile_out: dict):
 
 
 def build_period(period: str, dest_root: Path = DATA_DIR) -> Path:
+    """Download, average and write one period's 36 normals (float32, NaN for no data)
+    to dest_root/<period>/, replacing any there; returns that folder. The decade
+    archives are fetched every time, into a temporary folder that is then removed."""
     start, end = _parse_period(period)
     dest = dest_root / period
     dest.mkdir(parents=True, exist_ok=True)

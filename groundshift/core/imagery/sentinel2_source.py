@@ -1,3 +1,5 @@
+"""Sentinel-2 NDVI, for describe's --imagery sentinel2."""
+
 from pathlib import Path
 
 import rioxarray  # noqa: F401 — registers the .rio accessor on xr.DataArray
@@ -15,9 +17,11 @@ _VARIABLE_MAP: dict[str, str] = {
 class Sentinel2Source(ImagerySource):
     """ImagerySource backed by pre-computed Sentinel-2 GeoTIFF files.
 
-    Files are expected at base_dir/sentinel2_{variable}.tif.
+    Files are expected at base_dir/sentinel2_{variable}.tif; the only variable
+    is "ndvi" (scripts/ingest/download_sentinel2.py writes sentinel2_ndvi.tif).
     time_range is accepted but currently ignored — files represent a
-    composited or single-date mosaic, not a time series.
+    composited or single-date mosaic, not a time series. Raises KeyError for
+    another variable and FileNotFoundError without the file.
     """
 
     def __init__(self, base_dir: Path) -> None:

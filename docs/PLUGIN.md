@@ -4,6 +4,7 @@ This document is for anyone who wants to build a Groundshift plugin. You do not 
 
 For project context, see [README.md](../README.md).
 For system architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
+This guide is about plugins to the engine. The QGIS plugin, which runs Groundshift from inside QGIS, is a different thing: see [USAGE.md](USAGE.md).
 
 ---
 
@@ -11,7 +12,7 @@ For system architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Groundshift's core pipeline computes crop suitability from climate projections and satellite imagery. A plugin adds an additional evidence layer — pest and disease risk, frost events, groundwater stress, or anything else that changes how suitable a location is for a given crop.
 
-Plugins do not replace the core calculation. They submit **signed modifiers** — adjustments with confidence weights — that the core aggregator combines with the base score, in the describe and predict phases. What Prescribe shows beside its recommendations, such as land tenure, is not a plugin: it is context (`groundshift/core/context`), cited and never multiplied into a score. This keeps the core stable and the plugin simple.
+Plugins do not replace the core calculation. They submit **modifiers**, factors between 0 and 1 with a probability and a confidence, which the core aggregator combines with the base score in the describe and predict phases. A modifier can only lower the score, never raise it above the climate envelope's. What Prescribe shows beside its recommendations, such as land tenure, is not a plugin: it is context (`groundshift/core/context`), cited and never multiplied into a score. This keeps the core stable and the plugin simple.
 
 No plugin ships today. Seven did until December 2026; they were retired because they counted the envelope's own variables twice, used annual means for what happens on single days, rested on numbers no one had cited, or matched almost nothing in their data (see [Retired plugins](#retired-plugins), which also says what a sound version of each would need).
 
@@ -27,14 +28,14 @@ A plugin author's job is:
 Every plugin implements the same Python abstract base class:
 
 ```python
+# groundshift/plugins/base.py (abridged)
 from abc import ABC, abstractmethod
-from groundshift.models import (
-    BoundingBox,
-    TimeRange,
-    LayerData,
-    SuitabilityModifier,
-    PluginMetadata
-)
+
+from groundshift.models.bounding_box import BoundingBox
+from groundshift.models.layer_data import LayerData
+from groundshift.models.plugin_metadata import PluginMetadata
+from groundshift.models.suitability_modifier import SuitabilityModifier
+from groundshift.models.time_range import TimeRange
 
 class GroundshiftPlugin(ABC):
 
@@ -107,8 +108,8 @@ class GroundshiftPlugin(ABC):
             Be honest — a low-confidence modifier with correct sign is
             more useful than an overconfident wrong one.
 
-        All three must be xr.DataArray grids. Uniform spatial coverage is fine:
-            xr.DataArray(np.array([[0.8]]))
+        All three must be xr.DataArray grids on the layer's grid. For one value
+        everywhere, build it on that grid: xr.full_like(layer_data.data, 0.8).
         """
 
     @abstractmethod
@@ -143,7 +144,7 @@ These are the same rules the climate envelope keeps (ARCHITECTURE.md, "Provenanc
 1. **Run only in the phases you name**, describe and/or predict. Context for Prescribe's recommendations is not a plugin (see `groundshift/core/context`).
 2. **Use the run's own period and scenario, or refuse.** See `fetch_data` above.
 3. **Name your data.** `LayerData.provenance` is printed with every result your plugin changes.
-4. **Cite every threshold.** A number that decides a score, whether it is a profile key your plugin reads or a constant in your code, needs a source in the code and in this document's plugin index, as envelope thresholds do. If no source exists, say so with the number rather than leave it bare.
+4. **Cite every threshold.** A number that decides a score, whether it is a profile key your plugin reads or a constant in your code, needs a source in the code and in this document, as envelope thresholds do. If no source exists, say so with the number rather than leave it bare.
 5. **Measure something the envelope does not.** A plugin that scores annual rainfall or annual mean temperature again counts the same variable twice.
 6. **Match the measure to the harm.** Frost, heat and disease happen on days and nights, not in monthly or annual means. A plugin for them needs daily (or hourly) data.
 
@@ -159,23 +160,26 @@ class PluginMetadata:
     plugin_id: str              # Unique identifier, snake_case: "pest_disease_coffee"
     name: str                   # Human-readable: "Coffee Leaf Rust Risk"
     version: str                # Semantic version: "0.1.0"
-    description: str            # One paragraph for PLUGIN.md registry
+    description: str            # One paragraph: what the plugin measures
     author: str
-    compatible_crops: list[str] # Crop profile IDs this plugin supports
-                                # Use ["*"] to indicate all crops
-    data_sources: list[str]     # Names of external data sources used
-    requires_network: bool      # True if fetch_data calls external APIs
+    compatible_crops: list[str] # Crop ids it is meant for (["*"] for all); informational:
+                                # validate_config decides whether it runs
+    data_sources: list[str]     # Names of the data it uses; informational
+    requires_network: bool      # True if fetch_data calls external APIs; informational
     phase_applicability: list[str]  # one or both of "describe", "predict"
                                     # The scorer runs a plugin only in the phases it
                                     # names; anything else, prescribe included, is
                                     # refused when the metadata is built.
-    threat_tier: str            # "existential" | "stress" | "custom"
-                                # existential: hard ceiling — if P(stressor) * (1 - factor) > 0
-                                #   reduces score to 0 regardless of climate envelope
-                                # stress: multiplicative — score *= factor * probability
-                                # custom: weighted blend — requires custom_weight
-    custom_weight: float | None = None  # Required when threat_tier is "custom"
+    threat_tier: str = "stress" # "existential" | "stress" | "custom"; anything else is refused
+    custom_weight: float = 1.0  # the exponent for the custom tier
 ```
+
+How the tiers combine (`core/aggregator.py`; ARCHITECTURE.md, "Plugin Threat Tiers"). Each modifier first becomes an effective factor, `effective = 1 − probability × (1 − factor_value)`. Then:
+- **existential:** the score is capped at the effective factor (`min(envelope, effective)`).
+- **stress:** the score is multiplied by it.
+- **custom:** the score is multiplied by `effective ** custom_weight`.
+
+The tier and weight the aggregator uses are the ones in the modifier's `metadata` (below).
 
 ### BoundingBox
 
@@ -208,9 +212,8 @@ class LayerData:
     plugin_id: str
     region: BoundingBox
     time_range: TimeRange
-    data: Any                   # Your plugin's native data structure
-                                # Can be a GeoDataFrame, xarray Dataset,
-                                # numpy array, dict — whatever makes sense
+    data: xr.DataArray          # The layer, a longitude/latitude grid (y, x); the
+                                # scorer puts it on the score's cells before score()
     metadata: dict              # Anything score() needs: units, retrieval timestamp
     provenance: str             # Required: the dataset, its period and, for a
                                 # projection, its scenario, e.g.
@@ -243,14 +246,16 @@ class SuitabilityModifier:
                                 # Include "custom_weight" if threat_tier is "custom".
 ```
 
-`factor_value`, `probability`, and `confidence` are `xr.DataArray` grids — one value per
-geographic cell. A uniform modifier (same value everywhere) is a scalar DataArray:
-`xr.DataArray(np.array([[0.8]]))`. A spatially variable modifier uses a full grid.
+`factor_value`, `probability`, and `confidence` are `xr.DataArray` grids, one value per
+cell of the score's grid; each value outside 0–1 is refused. Build a modifier that is the
+same everywhere on that grid, with `xr.full_like(layer_data.data, 0.8)`. Do not use a bare
+array such as `xr.DataArray([[0.8]])`: it has no coordinates, so it passes the grid check
+and then broadcasts into extra dimensions.
 
 **The three fields are not redundant.** A plugin can be highly confident (`confidence=0.9`)
 that Coffee Leaf Rust would devastate a zone if it arrived, while the arrival probability
 this season is low (`probability=0.15`). Conflating these misrepresents both the science
-and the uncertainty. See Architecture docs for the full aggregation formula.
+and the uncertainty. See ARCHITECTURE.md for the full aggregation formula.
 
 **Threat tiers must be declared in `metadata`:**
 
@@ -262,8 +267,8 @@ metadata={
 ```
 
 The aggregator reads `metadata["threat_tier"]` to route each modifier into the correct
-tier. If `threat_tier` is missing from `metadata`, the modifier will silently be routed
-as a stress-tier modifier regardless of your declared intent. Always copy these fields
+tier. If `threat_tier` is missing from `metadata`, or names anything but existential or
+custom, the modifier is treated as stress-tier, whatever the plugin declared. Always copy these fields
 from `PluginMetadata` into the modifier's `metadata` dict in your `score()` method.
 
 ---
@@ -338,7 +343,7 @@ class FrostNightsPlugin(GroundshiftPlugin):
             region=layer_data.region,
             factor_value=xr.zeros_like(share),  # a frost night kills the season's growth
             probability=share,
-            confidence=xr.full_like(share, 0.7),
+            confidence=xr.full_like(share, 0.7),  # a judgement, not a measurement: say so (rule 4)
             metadata={"threat_tier": self.metadata.threat_tier},
         )
 
@@ -355,7 +360,7 @@ If you are adding a new crop rather than a plugin, you need a YAML crop profile.
 
 ### Minimal profile (currently implemented)
 
-The minimum required for a working profile is `crop_id` and `climate_envelope.thresholds`.
+A working profile needs something to score (`climate_envelope.thresholds`, or seasons, below), and a source for every threshold (`threshold_sources`, or a reason under `uncited`; see [Cite every threshold](#cite-every-threshold)): the loader refuses a profile without them.
 Each threshold variable maps to a `ClimateDataSource` variable name and defines a trapezoid
 scoring range: scores 1.0 inside the optimal band, 0.0 outside the viable range, interpolated
 in between.
@@ -363,9 +368,13 @@ in between.
 ```yaml
 # crop_profiles/your_crop.yaml
 
-crop_id: your_crop                       # Used in CLI --crop flag
+crop_id: your_crop                       # the crop's id in results; --crop takes the file name
 name: Your Crop Display Name
 scientific_name: Species name
+# Optional: the crop in the reference datasets
+# gaez_crop_code: MZE                    # GAEZ v5 suitability index layer (--gaez)
+# gaez_climate_code: MAIZ                # GAEZ v5 climate-only layer (fc0, --gaez)
+# monfreda_crop: maize                   # Monfreda et al. 2008 crop map: anchors judged where grown
 
 climate_envelope:
   thresholds:
@@ -381,11 +390,9 @@ climate_envelope:
       optimal_max: 2500.0
       viable_max: 3000.0
 
-    altitude_m:
-      viable_min: 600.0
-      optimal_min: 1000.0
-      optimal_max: 2000.0
-      viable_max: 3000.0
+threshold_sources:
+  mean_annual_temp_c: "where these numbers come from: author, year, table"
+  annual_precipitation_mm: "..."
 ```
 
 The threshold variable names must match variables the active `ClimateDataSource` provides:
@@ -398,11 +405,16 @@ The threshold variable names must match variables the active `ClimateDataSource`
 | `warmest_quarter_temp_c` | Mean temperature of the warmest quarter | bio 10 | — |
 | `annual_precipitation_mm` | Annual precipitation | bio 12 | ✓ |
 | `altitude_m` | Elevation (does not change with climate) | elev | ✓ |
+| `growing_season_temp_c` | Mean temperature over April–October north of the equator, October–April south (Jones 2006) | computed from the monthly means | — |
+| `dry_months` | Months with rainfall below a fraction of ET0 (`climate_variables.yaml`: 0.5, FAO's growing-period rule) | computed from the monthly means and the run's ET0 | — |
 | `frost_index` | Air frost index (Nelson and Outcalt 1987), GAEZ v4's measure of permafrost: 0 with no month at or below 0 °C; above 0.570 discontinuous, above 0.625 continuous permafrost | computed from the monthly means | — |
+| `relative_humidity_fraction`, `relative_humidity_lowest_month_fraction` | Mean and lowest monthly relative humidity, 0–1 (FAO-56 Eqs. 11, 12, 19); a perennial's `humidity` limits read them | WorldClim's 1970–2000 vapour pressure, held for every period | — |
+
+**ET0 is a run setting, not a profile's.** `dry_months`, the crop water balance and the agro-climatic constraints read reference evapotranspiration. Its method (Penman-Monteith by default, Hargreaves an option) and the wind's measurement height are set once in `climate_variables.yaml`, so every crop in a run is judged the same way, and the output names them.
 
 A source asked for a variable it does not provide raises `UnsupportedVariableError`, and the CLI says which source lacks which variable.
 
-**Units.** Every variable name ends in its unit: `_c` (degrees Celsius), `_mm`, `_m` or `_months`, or `_index` for a ratio from 0 to 1. Write thresholds in those units. The loader refuses other names, temperatures above 60 (almost certainly Fahrenheit; convert with (°F − 32) × 5/9), negative rainfall and an index outside 0–1 (57 written for 0.570).
+**Units.** Every variable name ends in its unit: `_c` (degrees Celsius), `_mm`, `_m` or `_months`, `_index` for a ratio from 0 to 1, or `_fraction` for a share from 0 to 1 (such as relative humidity). Write thresholds in those units. The loader refuses other names, temperatures beyond ±60 (almost certainly Fahrenheit; convert with (°F − 32) × 5/9), negative rainfall and an index or fraction outside 0–1 (57 written for 0.570).
 
 **One-sided thresholds.** A limit that applies on one side only, such as a heat limit, leaves the other side open with YAML's `-.inf` (or `.inf`):
 
@@ -453,7 +465,9 @@ threshold_sources:
   winter_season: "..."
 ```
 
-**GAEZ crop types** (`core/envelope/gaez_profile.py`) are a list, `gaez_seasons`, each one of GAEZ v4's crop types with its numbers copied from GAEZ's tables: cycles and heat units (Table A4-6.1), the days allowed in each 5 °C class of the rising and falling year (Table A4-3.3), and the thermal climates it is kept out of (Table 3-1). Every day of a calendar must be above 5 °C, since GAEZ grows only hibernating crops on colder days (Ch. 4). A type may also need a number of days a year whose minimum is below a limit (`min_temp_days`: GAEZ's NDN16 for tropical wheat, at least 120 days below 16 °C for the optimum), read from the seasonal curve of monthly minimums. Each cell scores the best of all its seasons, as GAEZ scores a crop by the best of its types. Each season's water is judged by the profile's `water_balance` (GAEZ v4's crop water balance, `core/envelope/crop_water.py`; stages, Kc and Ky per crop type from Table A4-2.1), and too much rain and frost by `agro_climatic_constraints` (`core/envelope/agro_climatic.py`), the losses of GAEZ's Appendix 5-1 for the crop type each season names. The constraints need a water balance, for its soil; a rain-fed run then drops both sides of the profile's rainfall totals, and a profile that would judge too much rain twice is refused.
+**GAEZ crop types** (`core/envelope/gaez_profile.py`) are a list, `gaez_seasons`, each one of GAEZ v4's crop types with its numbers copied from GAEZ's tables: cycles and heat units (Table A4-6.1), the days allowed in each 5 °C class of the rising and falling year (Table A4-3.3), and the thermal climates it is kept out of (Table 3-1). Every day of a calendar must be above 5 °C, since GAEZ grows only hibernating crops on colder days (Ch. 4). Optional keys: `trend` (`upward` or `downward`), the temperature trend the start day must fall on; `lgpt5_min_days`, the days a year above 5 °C the type needs (GAEZ's LGPt5); and a constraint written `at_least` rather than `at_most`, for days a type needs rather than days it tolerates. A not-suitable threshold may be `null` for none. Season names must be unique within a profile, since every output names the season. A type may also need a number of days a year whose minimum is below a limit (`min_temp_days`: GAEZ's NDN16 for tropical wheat, at least 120 days below 16 °C for the optimum), read from the seasonal curve of monthly minimums. Each cell scores the best of all its seasons, as GAEZ scores a crop by the best of its types. Each season names its `water:` crop type, judged by the profile's `water_balance` (GAEZ v4's crop water balance, `core/envelope/crop_water.py`; stages, Kc and Ky per crop type from Table A4-2.1), and its `agro_climatic:` crop type, whose losses to too much rain and to frost come from `agro_climatic_constraints` (`core/envelope/agro_climatic.py`, GAEZ's Appendix 5-1). The constraints need a water balance, for its soil; a rain-fed run then drops both sides of the profile's rainfall totals, and a profile that would judge too much rain twice is refused.
+
+**How a rain-fed run judges water** is a run option. `--rainfall balance`, the default for a profile with a water balance, judges water by the balance and drops the lower side of every rainfall total, so a shortfall is not counted twice. `--rainfall annual` judges it by the profile's rainfall limits as written, and is the only choice for a profile without a balance. `--water irrigated` drops every water variable and says that water supply is not assessed. The agro-climatic constraints stay, with GAEZ's irrigated losses.
 
 ```yaml
 climate_envelope:
@@ -483,7 +497,7 @@ threshold_sources:
   agro_climatic_constraints: "..."
 ```
 
-**Perennials** (`core/envelope/perennial.py`) are `gaez_seasons` entries with `method: gaez_perennial`, scored over the year as GAEZ scores its perennials (Appendix 4-3): heat units over the year, the year's days in each 5 °C class as fractions of 365, and relative humidity limits (`humidity`), scored by GAEZ's Type A function. Humidity comes from the climate source's held humidity (`core/envelope/humidity.py`: WorldClim's 1970–2000 vapour pressure, the same for every period). Rain-fed, `water: {harvest_index: [alpha, beta]}` is GAEZ's rule for a short growing period (Ch. 4, Table 4-1), read on the reference balance of the profile's `water_balance`, which then needs no `crop_types`. A perennial whose frost row in Appendix 5-1 sits under another cycle names it (`frost_cycle_days`). Cacao is the example:
+**Perennials** (`core/envelope/perennial.py`) are `gaez_seasons` entries with `method: gaez_perennial`, scored over the year as GAEZ scores its perennials (Appendix 4-3): heat units over the year, the year's days in each 5 °C class as fractions of 365, and relative humidity limits (`humidity`), scored by GAEZ's Type A function. Humidity comes from the climate source's held humidity (`core/envelope/humidity.py`: WorldClim's 1970–2000 vapour pressure, the same for every period). Rain-fed, `water: {harvest_index: [alpha, beta]}` is GAEZ's rule for a short growing period (Ch. 4, Table 4-1), read on the reference balance of the profile's `water_balance`, which then needs no `crop_types`. A perennial whose frost row in Appendix 5-1 sits under another cycle names it (`frost_cycle_days`). Humidity limits are held at WorldClim's 1970–2000 normals in every period, and every output says so. Cacao is the example (abridged: `crop_profiles/cacao.yaml` also has its hybrid type, `agro_climatic_constraints` and `threshold_sources`):
 
 ```yaml
 climate_envelope:
@@ -507,13 +521,13 @@ Appendix 5-1 is CC BY-NC 4.0, so it is not shipped: `python scripts/ingest/downl
 
 ### Cite every threshold
 
-Every threshold variable needs an entry in `threshold_sources` saying where its numbers come from. The default source is FAO Ecocrop (available as a data table in the Recocrop R package, Hijmans). An organisation with better local data, or a profile for a specific cultivar, should write its own profile file citing its own source rather than editing a shared one.
+Every threshold variable needs an entry in `threshold_sources` saying where its numbers come from. The default source is GAEZ v4's tables where GAEZ models the crop, and FAO Ecocrop otherwise (available as a data table in the Recocrop R package, Hijmans). An organisation with better local data, or a profile for a specific cultivar, should write its own profile file citing its own source rather than editing a shared one.
 
 ```yaml
 threshold_sources:
-  warmest_quarter_temp_c: >-
-    FAO Ecocrop, Zea mays L. s. mays: TMIN 10, TOPMN 18, TOPMX 33, TMAX 47 °C,
-    via Recocrop 0.4-2 (Hijmans, CRAN 2025). Applied to WorldClim bio 10: ...
+  mean_annual_temp_c: >-
+    Optimum 18-25 °C: De Costa, Mohotti & Wijeratne (2007), Ecophysiology of
+    tea, Braz. J. Plant Physiol. 19(4):299-332, ...
 ```
 
 Revised profiles are checked against their calibration anchors and the FAO GAEZ v5 comparison (`--gaez`) before and after the change.
@@ -528,12 +542,13 @@ not_scored:
     trees are killed near -10 °C ..., but monthly mean minimums cannot show single cold nights.
 ```
 
-The loader refuses a profile it cannot trust: a threshold with neither a citation nor an `uncited` reason (or both), an empty reason, thresholds out of order (viable_min <= optimal_min <= optimal_max <= viable_max), an optimum count of months outside 0–12, Fahrenheit, or negative rainfall. Values that are possible but unusual run with a caveat: an optimum outside the range the variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N). The rule is: refuse what can't be true, flag what might not be. Requiring every number would push people to invent plausible ones, which is worse than an honest blank.
+The loader refuses a profile it cannot trust: a threshold with neither a citation nor an `uncited` reason (or both), an empty reason, thresholds out of order (viable_min <= optimal_min <= optimal_max <= viable_max), an optimum count of months outside 0–12, Fahrenheit, or negative rainfall. Seasons, water balances and constraints are checked the same way, and a season whose numbers cannot be true is refused by name. Values that are possible but unusual run with a caveat: an optimum outside the range the variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N). The rule is: refuse what can't be true, flag what might not be. Requiring every number would push people to invent plausible ones, which is worse than an honest blank.
 
 ### Calibration anchors
 
-Calibration anchors are permanent reference zones that the pipeline scores on every run
-and alerts on when scores drop below expected minimums.
+Calibration anchors are permanent reference zones that every describe run scores and
+alerts on when scores drop below their floors. The floors (0.70 and 0.60) are Groundshift's
+own choice; no source sets them.
 
 ```yaml
 # Calibration anchors: permanent historical and scientific reference points.
@@ -564,7 +579,7 @@ calibration_anchors:
     name: Central America Pacific Coast
     role: stress_reference               # no minimum — declining score confirms model
     bbox: [-90.0, 13.0, -87.0, 15.0]
-    notes: "Documented stress zone. High scores here indicate model failure."
+    notes: "Documented stress zone. High scores here would point at the model."
 ```
 
 **Role semantics:**
@@ -585,15 +600,15 @@ calibration_anchors:
       "These [rivers] provide water for ... irrigated lands, composed of vineyards" ...
 ```
 
-**Elevation band.** Where the crop map can't place a crop (national statistics only), an anchor can be limited to a published elevation range. Only cells within `elevation_m` (inclusive, by WorldClim's elevation on the score grid) are judged, and the output says so: `cells at 991-2263 m only (43 cells)`. `elevation_source` is required, and the profile loader refuses a band that isn't two numbers or doesn't run low to high. A band where the box has no cells scores `n/a`, not an alert. Use a range measured where the crop grows (a field survey, say), not one read off a climate model, or the anchor stops being an independent check.
+**Elevation band.** Where the crop map can't place a crop (national statistics only), an anchor can be limited to a published elevation range. Only cells within `elevation_m` (inclusive, by WorldClim's elevation on the score grid) are judged, and the output says so: `cells at 991-2263 m only (43 cells)`. `elevation_source` is required, and loading refuses a band that isn't two numbers or doesn't run low to high (`CalibrationAnchor`). A band where the box has no cells scores `n/a`, not an alert. Use a range measured where the crop grows (a field survey, say), not one read off a climate model, or the anchor stops being an independent check.
 
 Anchors outside the current run region produce `n/a (outside region)` — not an alert.
 This is safe: `NaN < 0.70` is `False` in Python.
 
 ### Full profile (planned fields)
 
-Additional fields for imagery analysis and emergence detection will be supported in
-later phases. The full specification is documented in ARCHITECTURE.md.
+Fields for imagery analysis and emergence detection, planned for later. Nothing reads them
+yet, and their numbers are placeholders, not cited values.
 
 ```yaml
 # ── Imagery ───────────────────────────────────────────────────────────────────
@@ -620,7 +635,7 @@ emergence_criteria:
 
 ## Plugin Registry
 
-Plugins register automatically based on whether their data files are present in `data/plugin_data/`. There is no manual registration step and no configuration file to edit.
+Plugins register automatically when their data files are present in `data/plugin_data/`. There is no configuration file to edit, but a new plugin is added in two places in code (below).
 
 The registration logic lives in `groundshift/plugins/auto_registry.py`:
 
@@ -635,12 +650,13 @@ def build_plugin_registry(plugin_data_dir: Path) -> PluginRegistry:
 
 To ship a new plugin:
 
-1. Implement `GroundshiftPlugin` and place the file in `groundshift/plugins/`
-2. Define a sentinel file pattern that uniquely matches your plugin's data files (e.g. `my_plugin_variable_*.nc`)
-3. Add a glob check for that pattern in `build_plugin_registry`
-4. Run your ingest script to place data files in `data/plugin_data/`
+1. Implement `GroundshiftPlugin` and place the file in `groundshift/plugins/`. Its constructor takes the data folder, `YourPlugin(plugin_data_dir)`, which is how the API's plugins endpoint builds it.
+2. Define a sentinel file pattern that uniquely matches your plugin's data files (e.g. `my_plugin_variable_*.nc`).
+3. Add a glob check for that pattern in `build_plugin_registry`.
+4. Add `(YourPlugin, "my_plugin_variable_*.nc")` to `_KNOWN_PLUGINS` in `groundshift/api/routes/plugins.py`, so the API's plugins endpoint lists it.
+5. Run your ingest script to place data files in `data/plugin_data/`.
 
-The plugin fires automatically on the next run. No env vars, no flags, no restarts required.
+The CLI runs the plugin on the next run, with no flags or environment variables.
 
 ---
 
@@ -685,7 +701,7 @@ pytest tests/unit/plugins/test_frost_nights_plugin.py -v
 
 ## Plugin Ideas (Unimplemented)
 
-The following plugins have been identified as high-value and are available for community development. Each has an open GitHub issue with more detail.
+The following plugins have been identified as high-value and are open for community development.
 
 | Plugin ID | Description | Primary Data Source | Crops | Priority |
 |---|---|---|---|---|
@@ -696,7 +712,7 @@ The following plugins have been identified as high-value and are available for c
 | `wildfire_risk` | Climate-projected wildfire risk surfaces | EFFIS, FIRMS | wine_grape, olive | Low |
 | `traditional_knowledge` | Integration of documented farmer observation datasets | Various NGO/academic sources | coffee, cocoa | Research |
 
-If you are building one of these, comment on the relevant issue before starting so we can coordinate.
+If you are building one of these, open or comment on a GitHub issue before starting so we can coordinate.
 
 ---
 
@@ -709,12 +725,12 @@ Retired in December 2026 (cooperative access a little after the six), after an a
 | `frost_risk` | The year's lowest monthly mean daily minimum (CMIP6) against `frost_threshold_c`; the score's ceiling fell from 1 at the limit to 0 at 2 °C below it | A monthly mean cannot show a frost night; the limits were uncited. Coffee now scores the coldest month's nights (bio 6) from a cited table | Nights below a cited limit, counted from daily minimum temperature |
 | `heat_stress` | Annual mean temperature against `heat_max_threshold_c` (30–40 °C) | An annual mean averages the heat away; tea now scores the warmest month's maximum (bio 5) against a cited limit | Days above a cited limit in the months the crop is in the ground, from daily maximum temperature |
 | `drought_stress` | Annual rainfall against `precip_viable_min_mm` and `precip_optimal_min_mm` | Those were the envelope's own rainfall limits, so rainfall was scored twice | A measure the envelope does not score, such as dry spells within the season from daily rainfall, with cited limits |
-| `phenology` | Growing degree days as annual mean temperature × 365, against the envelope's temperature limits × 365 | The envelope's temperature, rescaled | Heat units over the crop's own cycle, as GAEZ computes them (the winter wheat season already does this) |
+| `phenology` | Growing degree days as annual mean temperature × 365, against the envelope's temperature limits × 365 | The envelope's temperature, rescaled | Heat units over the crop's own cycle, as GAEZ computes them (the GAEZ seasons of wheat, maize and cacao now do this in the envelope) |
 | `pest_disease` | A coffee leaf rust index peaking at 18–22 °C and 2000 mm of rain, existential tier | The index was uncited, and as a ceiling it gave arabica's best climates (20 °C, 2000 mm) a score of 0 | A published infection model on daily or hourly weather, combined as its source supports |
 | `groundwater` | GRACE-FO water storage anomaly (2018–2023) against an uncited 50 cm, for every crop | Applied to rain-fed crops, and to future periods it did not observe (it declared describe only, but the engine ignored that) | A water-supply check for irrigated runs, with a cited depletion limit |
 | `cooperative_infra` | Distance to OpenStreetMap coffee facilities, decaying over an uncited 50 km, for every crop; declared prescribe-only | Of its tags, `amenity=coffee_mill` has no objects worldwide and `industrial=coffee` no points (OSM taginfo, 20 December 2026); the rest were 282 coffee roasters, mostly in cities, and 1,576 cooperative offices of any kind. A missing point on the map says little about a missing mill | A facility list whose coverage is known (for example a national registry of washing stations or cooperatives), per crop, shown as context, not scored |
 
-Frost and heat need the same thing the winter wheat fix needs: daily weather on an open, https-served dataset. They can come back on that.
+Frost and heat need daily weather from an open dataset served over https. They can come back once there is one.
 
 Land tenure, the eighth plugin, is now Prescribe context (`groundshift/core/context/land_tenure.py`), not a plugin. Its old script called an API Prindex does not document, for a 0–100 score Prindex does not publish. It now computes each country's share of insecure adults from Prindex's survey data, the way Prindex does (`scripts/ingest/download_land_tenure.py`; the method reproduces Prindex's published 23% and Madagascar 19%).
 

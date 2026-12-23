@@ -48,8 +48,7 @@ select = ["E", "F", "I", "N", "W", "UP"]
 
 [tool.pytest.ini_options]
 markers = [
-    "unit: pure logic tests, no I/O",
-    "integration: requires live database and credentials",
+    "integration: reads real data from data/; each test skips when its data is absent (not run in CI)",
 ]
 testpaths = ["tests"]
 addopts = "-v"

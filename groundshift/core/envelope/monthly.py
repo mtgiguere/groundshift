@@ -45,6 +45,7 @@ class MonthlyClimate:
 
     @property
     def tavg(self) -> xr.DataArray:
+        """Monthly mean temperature (°C), (tmin + tmax) / 2, as bioclim defines it."""
         return (self.tmin + self.tmax) / 2
 
 
@@ -76,6 +77,9 @@ class Calculator:
 
 def _warmest_quarter(climate: MonthlyClimate) -> xr.DataArray:
     tavg = climate.tavg
+    # January and February again after December, so the 12 three-month windows
+    # include November-January and December-February; the first two windows,
+    # short of three months, are dropped.
     wrapped = xr.concat([tavg, tavg.isel(month=[0, 1])], dim="month")
     quarters = wrapped.rolling(month=3).mean().isel(month=slice(2, None))
     return quarters.max("month", skipna=False)

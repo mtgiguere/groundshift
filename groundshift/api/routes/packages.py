@@ -1,3 +1,11 @@
+"""GET /api/v1/packages and /api/v1/packages/{crop_id}/{region_id}: offline MBTiles
+packages, listed and downloaded.
+
+A package is data/mbtiles/{crop_id}_{region_id}.mbtiles, made beforehand
+(docs/USAGE.md, "Generating Offline Packages"); the list reads the folder on
+each request.
+"""
+
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -6,18 +14,28 @@ from pydantic import BaseModel
 
 
 class PackageSummary(BaseModel):
+    """A package on disk: its crop, its region and its size in bytes."""
+
     crop_id: str
     region_id: str
     size_bytes: int
 
 
 class PackagesResponse(BaseModel):
+    """The packages found, after any crop or region filter, and how many."""
+
     packages: list[PackageSummary]
     total: int
 
 
 def _parse_stem(stem: str) -> tuple[str, str] | None:
-    """Parse crop_id and region_id from a filename stem like 'coffee_ethiopia'."""
+    """Split a file name stem like 'coffee_ethiopia' at its first underscore into
+    crop_id and region_id; None without one.
+
+    A crop id that holds an underscore is split wrongly: 'wine_grape_ethiopia'
+    gives 'wine' and 'grape_ethiopia'. The download route builds the name from
+    its two ids instead, so it is not affected.
+    """
     parts = stem.split("_", 1)
     if len(parts) != 2:
         return None
@@ -40,6 +58,7 @@ def _load_packages(mbtiles_dir: Path) -> list[PackageSummary]:
 
 
 def make_packages_router(mbtiles_dir: Path) -> APIRouter:
+    """The package routes over `mbtiles_dir`; a package that is not there is a 404."""
     router = APIRouter()
 
     @router.get("/packages", response_model=PackagesResponse)

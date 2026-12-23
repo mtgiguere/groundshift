@@ -32,6 +32,9 @@ CODE = ("groundshift", "scripts", "qgis_plugin")  # what ships or runs, not test
 
 @dataclass(frozen=True)
 class Ignored:
+    """An advisory ignored on purpose: its package, why it cannot reach Groundshift,
+    and the text whose appearance in CODE would mean that reason no longer holds."""
+
     package: str
     reason: str
     rules_out: tuple[str, ...]
@@ -51,6 +54,9 @@ IGNORED: dict[str, Ignored] = {
 
 @dataclass
 class Verdict:
+    """What the check found: any problem fails the build; ignored advisories are
+    printed for the record."""
+
     problems: list[str] = field(default_factory=list)
     ignored: list[str] = field(default_factory=list)
 
@@ -64,7 +70,10 @@ def _match(vuln: dict, ignored: dict[str, Ignored]) -> str | None:
 
 
 def judge(report: dict, ignored: dict[str, Ignored]) -> Verdict:
+    """A pip-audit JSON report judged against the ignores, by every rule in the module
+    docstring but the last (reasons_broken checks that one)."""
     verdict = Verdict()
+    # Packages pip-audit skipped (Groundshift itself, editable) carry no "vulns".
     audited = [dep for dep in report["dependencies"] if "vulns" in dep]
     if not audited:
         verdict.problems.append("pip-audit audited no packages")
@@ -115,10 +124,11 @@ def reasons_broken(ignored: dict[str, Ignored], roots: list[Path], exclude: Path
 
 
 def main(argv: list[str]) -> int:
+    """Judge the report at argv[0] and the code; 1 if there is any problem or no report."""
     path = Path(argv[0])
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
-        report["dependencies"]
+        report["dependencies"]  # only to check it is a pip-audit report
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"No pip-audit report to judge at {path} ({error!r}): did pip-audit run?")
         return 1

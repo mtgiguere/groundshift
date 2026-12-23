@@ -1,3 +1,11 @@
+"""Plugins applied to the climate envelope's score, in the phases that make scores.
+
+The envelope (core/envelope) is computed first and is not a plugin. Scorer runs
+each registered plugin that names the phase and accepts the crop: it fetches the
+plugin's layer for the run's own region and period, puts it on the score's grid
+(core/grid.py) and combines the modifiers (core/aggregator.py).
+"""
+
 from dataclasses import replace
 
 import xarray as xr
@@ -15,6 +23,8 @@ _SCORING_PHASES = ("describe", "predict")
 
 
 class Scorer:
+    """Runs a registry's plugins on an envelope score, for describe or predict."""
+
     def __init__(self, registry: PluginRegistry) -> None:
         self._registry = registry
 
@@ -31,7 +41,8 @@ class Scorer:
 
         time_range is the run's own: a projection's carries its scenario and
         horizon, and a plugin uses those or refuses (docs/PLUGIN.md). The
-        result names each plugin that ran and the data it used.
+        result names each plugin that ran and the data it used. Raises
+        ValueError for any phase but describe or predict.
         """
         if phase not in _SCORING_PHASES:
             raise ValueError(f"Only the describe or predict phase produces scores, not '{phase}'.")

@@ -1,3 +1,5 @@
+"""What a plugin fetched (GroundshiftPlugin.fetch_data)."""
+
 from dataclasses import dataclass
 
 import xarray as xr
@@ -12,7 +14,7 @@ class LayerData:
 
     provenance names the dataset, its period and, for a projection, its
     scenario: it is printed beside every result the layer changes, so a
-    reader can see what a score rests on.
+    reader can see what a score rests on. Raises ValueError if it is blank.
     """
 
     plugin_id: str

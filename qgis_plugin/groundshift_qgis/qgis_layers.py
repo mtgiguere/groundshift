@@ -63,6 +63,7 @@ def load_run(run: engine.Run, project: QgsProject | None = None):
 
 
 def _open(entry: engine.Layer):
+    """The QGIS layer for a file: the anchors layer of a GeoPackage, or a raster."""
     if entry.type == "vector":
         return QgsVectorLayer(f"{entry.path}|layername=anchors", entry.name, "ogr")
     return QgsRasterLayer(str(entry.path), entry.name)
@@ -96,6 +97,8 @@ def _color(stop: styles.Stop) -> QColor:
 
 
 def _style_raster(layer: QgsRasterLayer, style: styles.RasterStyle) -> None:
+    """Draw band 1 as the style says: a colour ramp between its stops, or one colour
+    per class value."""
     provider = layer.dataProvider()
     if style.interpolated:
         low, high = style.stops[0].value, style.stops[-1].value
@@ -131,6 +134,7 @@ def _outline(color: str, width: str) -> QgsFillSymbol:
 
 
 def _style_anchors(layer: QgsVectorLayer) -> None:
+    """Outline each anchor by its alert field and label it on a halo (styles.py)."""
     layer.setRenderer(
         QgsCategorizedSymbolRenderer(
             "alert",

@@ -32,6 +32,8 @@ class EngineProcess(QObject):
         self.text = ""
 
     def start(self, args: list, cwd: Path) -> None:
+        """Start the command with args in cwd, in Groundshift's environment (engine_env),
+        its errors merged into its output."""
         env = QProcessEnvironment()
         for name, value in engine_env(os.environ).items():
             env.insert(name, value)
@@ -49,11 +51,13 @@ class EngineProcess(QObject):
         return self._process is not None and not self._finished
 
     def cancel(self) -> None:
+        """Kill the command if it is running; done then gives -1, "stopped"."""
         if self.running():
             self._cancelled = True
             self._process.kill()
 
     def _read(self) -> None:
+        # The incremental decoder holds back a character split across two reads.
         text = self._decoder.decode(bytes(self._process.readAllStandardOutput()))
         if text:
             self.text += text

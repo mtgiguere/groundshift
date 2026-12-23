@@ -1,9 +1,10 @@
 """Download Landsat Collection 2 NDVI trend surface for use with LandsatSource.
 
 Queries the AWS Element 84 Earth Search STAC catalog (free, no account required)
-for Landsat Collection 2 Level-2 scenes over a named region, computes annual
-median NDVI composites from the full archive (1985-present), fits an OLS linear
-regression per pixel, and saves the slope surface as a GeoTIFF to
+for Landsat Collection 2 Level-2 scenes over a named region, under a cloud-cover
+limit (30% by default), computes annual median NDVI composites from 1985 to
+--end-year (2023 by default), fits an OLS linear regression per pixel, and
+saves the slope surface as a GeoTIFF to
 data/landsat/landsat_ndvi_trend_{region}.tif.
 
 The slope value (NDVI/year) is the primary output: negative = multi-decade
@@ -29,6 +30,7 @@ DATA_DIR = Path(__file__).parents[2] / "data" / "landsat"
 _STAC_URL = "https://earth-search.aws.element84.com/v1"
 _COLLECTION = "landsat-c2-l2"
 
+# Region bounding boxes [west, south, east, north] for STAC bbox query.
 _REGION_BBOX: dict[str, list[float]] = {
     "ethiopia": [33.0, 3.0, 48.0, 15.0],
     "colombia": [-79.0, -4.0, -67.0, 13.0],
@@ -71,6 +73,8 @@ def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
 
     annual_ndvi must have a 'time' dimension of integer years.
     Returns a DataArray of slopes (NDVI/year), same spatial shape.
+    With the years centred on their mean, the slope is
+    sum(ndvi × (year − mean)) / sum((year − mean)²).
     """
     years = annual_ndvi.coords["time"].values.astype(float)
     years_centered = xr.DataArray(years - years.mean(), dims=["time"])

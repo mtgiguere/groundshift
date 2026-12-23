@@ -34,6 +34,10 @@ Drainage Paper 56), which GAEZ cites for these procedures:
    growing period", which GAEZ dates from the balance itself; that case is
    left out, so after a cold spell Kc rises from 0.5 to 1.0 over the first 30
    days above 5 °C (ours).
+
+Each season (ecocrop.py, gaez_profile.py, winter.py) runs the balance over its
+own calendars (CropWater.season_factor, CropWater.run); perennials and the
+agro-climatic constraints read the reference balance alone (SoilWater.reference).
 """
 
 from __future__ import annotations
@@ -52,7 +56,8 @@ _P_LIMITS = (0.1, 0.8)
 _WARM_C = 5.0
 _RAMP_FROM = 0.5
 _RAMP_DAYS = 30
-# The reference balance is run until a year repeats the last to this, mm.
+# The reference balance is run until a year's soil water repeats the last's to
+# within this, mm, and for at most this many years (where snow never stops piling up).
 _STEADY_MM = 0.01
 _MAX_YEARS = 10
 # Crop stages, GAEZ v4 Figure 4-2: D1, D2a, D2b, D3a, D3b, D4.
@@ -96,22 +101,33 @@ class Balance:
     etm: np.ndarray
 
     def rows(self, index) -> Balance:
+        """The same balance for a subset of rows."""
         return Balance(self.water[index], self.snow[index], self.eta[index], self.etm[index])
 
 
 @dataclass(frozen=True)
 class SoilWater:
-    """The soil's store of plant-available water, and how freely it gives it up."""
+    """The soil's store of plant-available water, and how freely it gives it up.
+
+    capacity_mm: Wx, mm; depletion: p, the share of Wx used before the crop is
+    stressed, at ETc 5 mm/day (point 3 above).
+    """
 
     capacity_mm: float
     depletion: float
 
     def step(self, wb, sb, ta, tx, pr, et0, kc):
-        """One day: soil water, snow, ETa and ETm (mm) for each row."""
+        """One day: soil water, snow, ETa and ETm (mm) for each row.
+
+        From the day before's soil water wb and snow sb (mm), the day's mean and
+        maximum temperature (°C), precipitation and ET0 (mm/day) and Kc.
+        """
         sb, rain, melt = snow_day(sb, ta, tx, pr, et0)
         etm = kc * et0
         p = np.clip(self.depletion + _P_PER_MM * (_P_AT_ETC_MM - etm), *_P_LIMITS)
         wr = self.capacity_mm * (1 - p)
+        # ETa (point 2 above): the whole need while the day's rain, or rain and the
+        # soil water above Wr, covers it; else GAEZ's formula, capped at the need.
         easy = (rain >= etm) | (rain + wb - wr >= etm)
         short = np.minimum(rain + wb / wr * etm, etm)
         # The soil cannot give more than it holds.
@@ -126,7 +142,8 @@ class SoilWater:
         snow: np.ndarray,
         kc: np.ndarray | None = None,
     ) -> Balance:
-        """A year of the reference balance from the given starting state."""
+        """A year of the balance from the given soil water and snow (mm, per row); Kc
+        (cells, 365) is the reference crop's unless given."""
         if kc is None:
             kc = reference_kc(weather.ta, weather.tx)
         out = [np.empty_like(weather.ta, dtype="float64") for _ in range(4)]
@@ -167,6 +184,8 @@ class CropWater:
 
     @classmethod
     def from_profile(cls, block: dict, crop_type: str) -> CropWater:
+        """One crop type from the profile's water_balance block; raises ValueError if
+        the block does not list it."""
         types = block["crop_types"]
         if crop_type not in types:
             raise ValueError(
@@ -186,10 +205,12 @@ class CropWater:
     def calendar(self, length: int) -> tuple[np.ndarray, np.ndarray]:
         """Kc and the crop stage (0-5) of each day of a cycle, read at the day's middle."""
         t = np.arange(length) + 0.5
+        # Rounded so float noise in the summed fractions does not move a stage's end.
         ends = np.round(np.cumsum(self.stages) * length, 9)
         stage = np.minimum(np.searchsorted(ends, t, side="right"), STAGES - 1)
         initial, developed, mid = ends[0], ends[2], ends[4]
         k1, k3, k5 = self.kc
+        # A stage of no days divides by zero; its line is then never read.
         with np.errstate(divide="ignore", invalid="ignore"):
             rise = k1 + (t - initial) / (developed - initial) * (k3 - k1)
             fall = k3 + (t - mid) / (length - mid) * (k5 - k3)
@@ -197,7 +218,8 @@ class CropWater:
         return kc, stage
 
     def factor(self, eta: np.ndarray, etm: np.ndarray) -> np.ndarray:
-        """fc2 from ETa and ETm summed by stage, (rows, 6)."""
+        """fc2 from ETa and ETm summed by stage, (rows, 6), 0-1. A stage, or a cycle,
+        with no need counts as met."""
         with np.errstate(divide="ignore", invalid="ignore"):
             by_stage = np.where(etm > 0, eta / etm, 1.0)
             need = etm.sum(axis=1)
@@ -267,6 +289,7 @@ class CropWater:
         return out
 
     def describe(self) -> str:
+        """The method, printed with every result."""
         return (
             "GAEZ v4 crop water balance (FAO & IIASA 2021, Ch. 3-4; Table A4-2.1): each "
             f"season's daily rain, snowmelt and soil water ({self.soil.capacity_mm:g} mm held; "
@@ -276,6 +299,7 @@ class CropWater:
         )
 
     def caveat(self) -> str:
+        """What the method cannot see, said with every result."""
         return (
             "rain is the month's total spread evenly over its days: in season the crop "
             "uses it more fully than real showers, part of which run off, so water stress "

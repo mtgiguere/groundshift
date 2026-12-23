@@ -3,7 +3,9 @@
 Plain xarray arithmetic keeps only the coordinates both operands share, so two
 layers on different grids combine into an empty or patchy result without any
 error. Every place that combines layers calls require_same_grid first, and a
-layer on its own grid is put on the score's cells with on_grid.
+layer on its own grid is put on the score's cells with on_grid. One exception:
+the imagery divergence (core/imagery/divergence.py) subtracts Sentinel-2 NDVI
+from the score as the NDVI comes, without either.
 """
 
 import numpy as np
@@ -13,6 +15,7 @@ from rasterio.enums import Resampling
 
 
 def _same_grid(arrays: list[xr.DataArray]) -> str | None:
+    """xarray's message saying how the grids differ, or None when they are the same."""
     try:
         xr.align(*arrays, join="exact")
     except ValueError as exc:

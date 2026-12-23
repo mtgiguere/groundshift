@@ -1,8 +1,16 @@
+"""A rectangle in longitude and latitude: a region, an anchor, a clip."""
+
 from dataclasses import dataclass
 
 
 @dataclass
 class BoundingBox:
+    """A box in degrees, longitude -180 to 180 and latitude -90 to 90.
+
+    Raises ValueError for a value out of range or a minimum not below its
+    maximum, so a box cannot cross the antimeridian.
+    """
+
     min_lon: float
     min_lat: float
     max_lon: float

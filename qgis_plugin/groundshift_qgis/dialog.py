@@ -32,11 +32,13 @@ from . import engine
 from .qgis_layers import group_extent, load_run
 from .runner import EngineProcess
 
+# QGIS settings that remember the program and results folder between sessions.
 _PROGRAM_KEY = "groundshift/program"
 _RESULTS_KEY = "groundshift/results_folder"
 
 
 def _row(*widgets) -> QWidget:
+    """The widgets side by side, as one form row."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -46,6 +48,9 @@ def _row(*widgets) -> QWidget:
 
 
 class GroundshiftDialog(QDialog):
+    """The Groundshift window. choices_ready fires once Groundshift's list has loaded
+    or failed to; run_finished(ok) once a run has ended, ok when its layers loaded."""
+
     choices_ready = pyqtSignal()
     run_finished = pyqtSignal(bool)
 
@@ -128,6 +133,7 @@ class GroundshiftDialog(QDialog):
     # -- choices -----------------------------------------------------------------
 
     def choices_pending(self) -> bool:
+        """Whether the window is still waiting for `groundshift list --json`."""
         return self._pending
 
     def _default_program(self) -> str:
@@ -161,6 +167,7 @@ class GroundshiftDialog(QDialog):
         self._pending = False
         try:
             if code != 0:
+                # The end of what it printed, where the error is.
                 raise ValueError(f"Groundshift {why or 'stopped'}: {process.text[-500:]}")
             choices = engine.parse_choices(process.text)
         except ValueError as exc:

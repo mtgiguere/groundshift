@@ -1,3 +1,10 @@
+"""Divergence: the climate score minus the vegetation a satellite sees, cell by cell.
+
+Describe computes it from Sentinel-2 NDVI (--imagery sentinel2). Its median
+over the region is one of the zone detectors' confidence signals
+(core/opportunity); it does not change the score.
+"""
+
 import xarray as xr
 
 from groundshift.models.divergence_result import DivergenceResult
@@ -14,6 +21,10 @@ def compute_divergence(suitability: SuitabilityResult, ndvi: xr.DataArray) -> Di
 
     Positive values: climate model predicts viability but satellite sees weak vegetation.
     Negative values: satellite sees strong vegetation the climate model underestimates.
+
+    The NDVI is not put on the score's grid first: plain xarray subtraction keeps
+    only the coordinates both share (core/grid.py), so NDVI on another grid
+    leaves an empty or patchy surface.
     """
     normalized = _normalize_ndvi(ndvi)
     surface = suitability.score - normalized
