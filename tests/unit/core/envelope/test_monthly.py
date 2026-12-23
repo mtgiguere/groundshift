@@ -13,15 +13,11 @@ import xarray as xr
 from groundshift.core.envelope.climate_source import UnsupportedVariableError
 from groundshift.core.envelope.monthly import BIOCLIM, Calculator, MonthlyClimate
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from tests.unit.core.envelope.climate_factory import months_on_cell
 
 
 def _monthly(values: list[float]) -> xr.DataArray:
-    # One cell, 12 months.
-    return xr.DataArray(
-        np.array(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [0.0], "x": [0.0]},
-    )
+    return months_on_cell(values)
 
 
 def _climate(tmin, tmax, prec) -> MonthlyClimate:
@@ -308,11 +304,7 @@ def test_provenance_states_each_derived_variables_definition():
 
 
 def _at_latitude(values, latitude):
-    return xr.DataArray(
-        np.array(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [latitude], "x": [0.0]},
-    )
+    return months_on_cell(values, y=latitude)
 
 
 def _gst(tavg_by_month, latitude):

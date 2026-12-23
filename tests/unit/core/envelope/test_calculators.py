@@ -6,18 +6,17 @@ different settings can't be mistaken for each other. The file also states the
 run's ET0 method, which everything that reads ET0 uses.
 """
 
-import numpy as np
 import pytest
-import xarray as xr
 
 from groundshift.core.envelope.calculators import (
     DEFAULT_SETTINGS_PATH,
     load_calculators,
     load_et0,
 )
-from groundshift.core.envelope.et0 import Et0Setting, hargreaves_monthly
+from groundshift.core.envelope.et0 import Et0Setting
 from groundshift.core.envelope.monthly import BIOCLIM, MonthlyClimate
 from groundshift.core.envelope.water_balance import dry_months
+from tests.unit.core.envelope.climate_factory import one_cell_climate
 
 _HARGREAVES = "et0:\n  method: hargreaves\n"
 
@@ -29,19 +28,14 @@ def _write(tmp_path, text: str):
 
 
 def _climate() -> MonthlyClimate:
-    def cell(values):
-        return xr.DataArray(
-            np.array(values, dtype="float64").reshape(12, 1, 1),
-            dims=("month", "y", "x"),
-            coords={"month": np.arange(1, 13), "y": [7.0], "x": [38.0]},
-        )
-
-    climate = MonthlyClimate(
-        tmin=cell([12] * 12),
-        tmax=cell([26] * 12),
-        prec=cell([0, 5, 30, 60, 50, 80, 150, 160, 90, 40, 10, 0]),
+    return one_cell_climate(
+        tmin=12.0,
+        tmax=26.0,
+        prec=[0, 5, 30, 60, 50, 80, 150, 160, 90, 40, 10, 0],
+        y=7.0,
+        x=38.0,
+        hargreaves=True,
     )
-    return climate.with_et0(hargreaves_monthly(climate))
 
 
 def test_the_shipped_settings_load_and_keep_every_bioclim_variable():

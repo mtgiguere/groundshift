@@ -748,6 +748,8 @@ pytest -m "not integration"
 pytest -m integration
 ```
 
+CI also checks the commands in these docs. `tests/unit/test_doc_commands.py` reads every ```` ```bash ```` block in the README and `docs/`. It parses each `groundshift run` line with the CLI's own parser and checks that the crop and region exist. It checks that each `python scripts/...` line names a script that has a command line taking the options shown. It does not run them. Whether the output a doc shows is still what a run prints is checked by rerunning the commands on real data.
+
 For the mutation audit (end-of-development quality check):
 
 ```bash

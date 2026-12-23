@@ -10,14 +10,13 @@ import math
 
 import numpy as np
 import pytest
-import xarray as xr
 
 from groundshift.core.envelope.ecocrop import (
     EcocropSeason,
     best_planting_window,
     half_months,
 )
-from groundshift.core.envelope.monthly import MonthlyClimate
+from tests.unit.core.envelope.climate_factory import one_cell_climate
 
 WHEAT = {
     "method": "ecocrop",
@@ -34,17 +33,9 @@ WHEAT = {
 
 
 def _climate(tavg, prec, tmin=None):
-    def grid(values):
-        return xr.DataArray(
-            np.array(values, dtype="float64").reshape(12, 1, 1),
-            dims=("month", "y", "x"),
-            coords={"month": np.arange(1, 13), "y": [10.0], "x": [0.0]},
-        )
-
     tavg = np.broadcast_to(np.asarray(tavg, dtype="float64"), 12)
     tmin = tavg - 5 if tmin is None else np.broadcast_to(np.asarray(tmin, dtype="float64"), 12)
-    tmax = 2 * tavg - tmin
-    return MonthlyClimate(tmin=grid(tmin), tmax=grid(tmax), prec=grid(np.broadcast_to(prec, 12)))
+    return one_cell_climate(tmin=tmin, tmax=2 * tavg - tmin, prec=prec, y=10.0)
 
 
 def _score(season, climate):

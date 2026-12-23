@@ -1138,7 +1138,9 @@ Grids, regions and anchor boxes are in **EPSG:4326 (WGS84 longitude/latitude)**,
 tests/
   unit/               Logic tests on small arrays, files written to tmp folders
                       Envelope scoring, modifier aggregation, profile parsing,
-                      API routes (on test folders), the CLI, GIS outputs
+                      API routes (on test folders), the CLI, GIS outputs,
+                      and that every command the docs show parses
+                      (test_doc_commands.py)
   unit/science/       The real engine on real climate, offline: CRU TS 4.10 clips
                       Crop regions score, places a crop cannot grow do not,
                       water regimes; a known gap would be a strict xfail (none open)
