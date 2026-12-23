@@ -1,3 +1,13 @@
+"""GET /api/v1/crops/{crop_id}/transitions: the other crops, ranked by how far their
+climate limits overlap the crop's.
+
+The ranking is TransitionRecommender's (core/opportunity/transition_recommender.py)
+on the profiles as written in crop_profiles/, read as plain YAML: not adjusted
+for a water regime, as the CLI's prescribe adjusts them. It compares only each
+profile's `thresholds` block, so maize, wheat and cacao, scored on GAEZ seasons,
+are compared on their annual rainfall limits (and wheat's frost index) alone.
+"""
+
 from pathlib import Path
 
 import yaml
@@ -8,12 +18,17 @@ from groundshift.core.opportunity.transition_recommender import TransitionRecomm
 
 
 class TransitionSuggestionResponse(BaseModel):
+    """A candidate crop and its overlap with the crop's limits: 0 (none) to 1 (the same),
+    rounded to four places."""
+
     crop_id: str
     crop_name: str
     overlap_score: float
 
 
 class TransitionsResponse(BaseModel):
+    """Every other crop, highest overlap first."""
+
     crop_id: str
     suggestions: list[TransitionSuggestionResponse]
 
@@ -24,6 +39,7 @@ def _load_yaml(path: Path) -> dict:
 
 
 def make_transitions_router(profiles_dir: Path) -> APIRouter:
+    """The route, reading profiles from `profiles_dir`; an unknown crop is a 404."""
     router = APIRouter()
 
     @router.get("/crops/{crop_id}/transitions", response_model=TransitionsResponse)

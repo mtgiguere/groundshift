@@ -1,3 +1,11 @@
+"""ERA5 reanalysis as a climate source: recent observed climate (Describe, --source era5).
+
+Three variables only (mean annual temperature, annual precipitation, altitude)
+and no monthly climate, so profiles that score seasons or derived variables
+(dry months) need a WorldClim or manifest baseline. The averaging period is
+chosen at download and read back from the files, never assumed.
+"""
+
 from pathlib import Path
 
 import xarray as xr
@@ -8,7 +16,8 @@ from groundshift.models.time_range import TimeRange
 
 # Maps Groundshift variable names to the pre-processed ERA5 NetCDF filenames.
 # Files are produced by scripts/ingest/download_era5.py, which handles unit
-# conversion (K→°C for temperature, m→mm/year for precipitation) before saving.
+# conversion (K→°C for temperature, m/day→mm/year for precipitation, surface
+# geopotential→m for altitude) before saving.
 _VARIABLE_MAP: dict[str, str] = {
     "mean_annual_temp_c": "era5_mean_annual_temp_c.nc",
     "annual_precipitation_mm": "era5_annual_precipitation_mm.nc",
@@ -23,7 +32,7 @@ _PERIOD_ATTR = "groundshift_period"
 class ERA5Source(ClimateDataSource):
     """ClimateDataSource backed by pre-processed ERA5 reanalysis NetCDF files.
 
-    Files are expected at base_dir/<variable>.nc, produced by the ERA5 ingest
+    Files are expected at base_dir/era5_<variable>.nc, produced by the ERA5 ingest
     script. time_range is accepted but not used for selection — the files already
     represent the desired period average.
 
@@ -64,6 +73,7 @@ class ERA5Source(ClimateDataSource):
             if "latitude" in da.coords:
                 da = da.rename({"latitude": "y", "longitude": "x"})
 
+            # ERA5's latitude runs north to south, so the y slice does too.
             return da.sel(
                 x=slice(region.min_lon, region.max_lon),
                 y=slice(region.max_lat, region.min_lat),

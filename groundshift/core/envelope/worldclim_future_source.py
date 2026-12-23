@@ -1,3 +1,12 @@
+"""Projected climate: WorldClim 2.1's CMIP6 downscaled monthly projections.
+
+Predict and Prescribe read it, for an SSP scenario and a 20-year period. Each
+variable is computed from each model's months with the baseline's calculators,
+then averaged across the models. Altitude comes from the baseline; relative
+humidity and Penman-Monteith's radiation and wind, which the projections do not
+carry, are held at WorldClim's 1970-2000 normals.
+"""
+
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +91,7 @@ class WorldClimCMIP6Provider(MonthlyClimateProvider):
         return f"{DATASET}, 1 model: {self._gcm}"
 
     def filenames(self, scenario: str, horizon_year: int) -> list[str]:
+        """WorldClim's tmin, tmax and prec file names for this scenario and period."""
         period = period_label(horizon_year)
         return [
             f"wc2.1_10m_{variable}_{self._gcm}_{scenario}_{period}.tif"
@@ -123,21 +133,22 @@ class WorldClimFutureSource(ClimateDataSource):
     cell for cell. Variables are computed from each model's months with the
     same calculators as the baseline (core/envelope/monthly.py), then
     averaged across models; this reproduces WorldClim's own future bioclim
-    layers, which are rounded to 0.1.
+    layers to within their 0.1 rounding.
 
     Computing per model before averaging matters for variables such as the
     warmest quarter: averaging the months first would blend models whose
     seasons differ into a climate none of them projects.
 
     time_range.scenario (e.g. "ssp245") and time_range.horizon_year (the end
-    year of a 20-year period: 2040, 2060, 2080 or 2100) are required. A cell
-    missing in any model is NaN. Elevation comes from the baseline
-    (baseline_dir), since it does not change with climate. So does relative
-    humidity, which the projections do not carry: the baseline normals' values
-    are held for every period (core/envelope/humidity.py), and the provenance
-    says so. `et0` is the run's ET0 method, the baseline's: each model's months
-    carry their ET0 from their own temperatures (Penman-Monteith's other inputs
-    held at the baseline normals, core/envelope/et0.py).
+    year of a 20-year period: 2040, 2060, 2080 or 2100) are required, or
+    ValueError is raised. A cell missing in any model is NaN. Elevation comes
+    from the baseline (baseline_dir), since it does not change with climate.
+    So does relative humidity, which the projections do not carry: the
+    baseline normals' values are held for every period
+    (core/envelope/humidity.py), and the provenance says so. `et0` is the run's
+    ET0 method, the baseline's: each model's months carry their ET0 from their
+    own temperatures (Penman-Monteith's other inputs held at the baseline
+    normals, core/envelope/et0.py).
     """
 
     def __init__(

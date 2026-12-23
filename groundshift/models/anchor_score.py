@@ -1,3 +1,5 @@
+"""A calibration anchor's score in one run (core/calibration/anchor_scorer.py)."""
+
 from dataclasses import dataclass
 
 from groundshift.models.calibration_anchor import CalibrationAnchor
@@ -5,6 +7,14 @@ from groundshift.models.calibration_anchor import CalibrationAnchor
 
 @dataclass
 class AnchorScore:
+    """An anchor's score and confidence, 0-1, and whether it alerted.
+
+    Both are means over the anchor's cells, weighted by harvested area where the
+    crop map can place the crop; NaN when no cell in the box has a score.
+    expected_min is the role's floor: None for a stress reference, and for an
+    anchor not judged in this run.
+    """
+
     anchor: CalibrationAnchor
     score: float
     confidence: float

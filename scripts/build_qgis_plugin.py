@@ -16,12 +16,15 @@ DIST_DIR = Path(__file__).parents[1] / "dist"
 
 
 def plugin_version() -> str:
+    """The plugin's version, from its metadata.txt."""
     metadata = configparser.ConfigParser()
     metadata.read(PLUGIN_DIR / "metadata.txt", encoding="utf-8")
     return metadata["general"]["version"]
 
 
 def build(dest: Path = DIST_DIR) -> Path:
+    """Zip the plugin folder into dest, each file under groundshift_qgis/, leaving out
+    compiled Python; returns the zip's path."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     path = dest / f"groundshift_qgis-{plugin_version()}.zip"

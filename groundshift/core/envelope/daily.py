@@ -34,6 +34,8 @@ _MELT_MM_PER_C = 5.5
 
 
 def _interpolation_weights() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For each day of the year, the mid-months either side (as months 0-11) and the
+    later one's weight. The nodes repeat a year either side, so the year wraps."""
     day = np.arange(DAYS)
     nodes = np.concatenate([MID_MONTH - DAYS, MID_MONTH, MID_MONTH + DAYS])
     months = np.tile(np.arange(12), 3)
@@ -47,7 +49,8 @@ _LO, _HI, _W = _interpolation_weights()
 
 
 def pseudo_daily(monthly: np.ndarray) -> np.ndarray:
-    """365 daily values from 12 monthly means (last axis), linear between mid-months."""
+    """365 daily values from 12 monthly means (last axis), linear between mid-months
+    and wrapping across the new year."""
     return monthly[..., _LO] * (1 - _W) + monthly[..., _HI] * _W
 
 
@@ -68,13 +71,15 @@ class DailyWeather:
         return len(self.ta)
 
     def rows(self, index: np.ndarray) -> DailyWeather:
+        """The same weather for a subset of cells."""
         return DailyWeather(self.ta[index], self.tx[index], self.pr[index], self.et0[index])
 
 
 def daily_weather(climate: MonthlyClimate) -> tuple[DailyWeather, np.ndarray]:
     """The pseudo-daily year of every cell (y and x flattened, in that order),
     and which cells have a month missing. Missing cells hold zeros. ET0 is the
-    climate's own, by the run's method (core/envelope/et0.py)."""
+    climate's own, by the run's method (core/envelope/et0.py); raises ValueError if
+    the climate carries none."""
 
     def months(da):
         return da.transpose(..., "month").values.reshape(-1, 12)
@@ -87,6 +92,7 @@ def daily_weather(climate: MonthlyClimate) -> tuple[DailyWeather, np.ndarray]:
     def curve(values):
         return pseudo_daily(np.where(missing[:, None], 0.0, values))
 
+    # Rain and ET0 are monthly totals, mm: as daily rates, mm/day, before the curve.
     weather = DailyWeather(
         ta=curve(ta),
         tx=curve(tx),
@@ -100,6 +106,9 @@ def snow_day(
     sb: np.ndarray, ta: np.ndarray, tx: np.ndarray, pr: np.ndarray, et0: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One day of GAEZ's snow balance: the snow left, the rain, and the melt, mm.
+
+    From the day before's snow water sb (mm), the day's mean and maximum
+    temperature (°C), precipitation and ET0 (mm/day), for each row.
 
     Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow (GAEZ v4 Ch. 3). Sublimation takes
     0.1 (mean below 0 °C) or 0.2 (above) of reference evapotranspiration once

@@ -1,9 +1,11 @@
 """Download Sentinel-2 NDVI composite for use with Sentinel2Source.
 
 Queries the AWS Element 84 Earth Search STAC catalog (free, no account required)
-for cloud-free Sentinel-2 L2A scenes over a named region, computes a median NDVI
-composite from bands B04 (Red) and B08 (NIR), and saves the result as a GeoTIFF
-to data/sentinel2/sentinel2_ndvi.tif.
+for Sentinel-2 L2A scenes of one year over a named region, under a cloud-cover
+limit (20% by default), takes each pixel's median of bands B04 (Red) and B08
+(NIR) over those scenes, computes NDVI from the two medians, and saves the
+result as a GeoTIFF to data/sentinel2/sentinel2_ndvi.tif. The file name does not
+name the region: one region's file stands until it is deleted.
 
 Usage:
     python scripts/ingest/download_sentinel2.py [--region ethiopia] [--year 2023]

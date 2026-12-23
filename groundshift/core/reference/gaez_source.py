@@ -1,3 +1,5 @@
+"""FAO GAEZ v5 layers, read from FAO's own GeoTIFFs, for comparison only (--gaez)."""
+
 from pathlib import Path
 
 import rioxarray
@@ -59,6 +61,10 @@ class GaezSource:
         return f"{self._prefix}.{crop_code}.{self._management}.tif"
 
     def fetch(self, crop_code: str, region: BoundingBox) -> xr.DataArray:
+        """The layer clipped to region, 0–1, NaN where GAEZ has no data.
+
+        Raises GaezDataNotFoundError without the file.
+        """
         path = self._base_dir / self.filename(crop_code)
         if not path.exists():
             raise GaezDataNotFoundError(f"GAEZ v5 file not found: {path}")

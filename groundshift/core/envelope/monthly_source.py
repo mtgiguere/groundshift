@@ -1,3 +1,12 @@
+"""A climate source built from monthly climate: any provider, the run's calculators.
+
+MonthlyClimateSource is how monthly data reaches the envelope: a baseline
+(WorldClim's normals or historical periods, or an organisation's own data,
+manifest_provider.py) or one CMIP6 model (worldclim_future_source.py). Its
+months are read once per region and period and carry the run's ET0 when given
+its method; each variable is computed by the run's calculators (calculators.py).
+"""
+
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
@@ -36,9 +45,10 @@ class MonthlyClimateSource(ClimateDataSource):
     change when either is swapped.
 
     time_range goes to the provider: baselines ignore it, projections take
-    their scenario and period from it. Static variables (altitude) come from `static`, when given.
-    Held variables (relative humidity, core/envelope/humidity.py) come from `held`, when
-    given: one period's values serve every period, and the provenance says so.
+    their scenario and period from it. Static variables (altitude) come from
+    `static`, when given. Held variables (relative humidity,
+    core/envelope/humidity.py) come from `held`, when given: one period's values
+    serve every period, and the provenance says so.
 
     `calculators` are the run's definitions (calculators.load_calculators);
     without them only the bioclim variables are known, so a derived variable
@@ -97,8 +107,9 @@ class MonthlyClimateSource(ClimateDataSource):
 
     def _monthly(self, region: BoundingBox, time_range: TimeRange) -> MonthlyClimate:
         # A profile asks for several variables over one region and period;
-        # read the 36 monthly grids once, not once per variable. A different
-        # region, scenario or period is read again.
+        # read the 36 monthly grids (tmin, tmax, prec) once, not once per
+        # variable. A different region, scenario or horizon is read again;
+        # a baseline's period is fixed by its provider.
         key = (
             (region.min_lon, region.min_lat, region.max_lon, region.max_lat),
             time_range.scenario if time_range else None,

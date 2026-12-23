@@ -24,10 +24,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-# WorldClim v2.1 files are served from UC Davis. Resolution "10m" (~340 km)
-# is the coarsest available — fast to download, sufficient for regional
-# crop suitability analysis. Finer resolutions (5m, 2.5m, 30s) follow the
-# same URL pattern and file naming convention.
+# WorldClim v2.1 files are served from UC Davis. Resolution "10m" (10 arc-minutes,
+# about 18 km, ~340 km², at the equator) is the coarsest available — fast to
+# download, sufficient for regional crop suitability analysis. Finer resolutions
+# (5m, 2.5m, 30s) follow the same URL pattern and file naming convention.
 _BASE_URL = "https://geodata.ucdavis.edu/climate/worldclim/2_1/base"
 
 # Hardcoded destination: base climate data always lives here.
@@ -83,6 +83,7 @@ def _all_files_present(dest_dir: Path, resolution: str) -> bool:
 
 
 def _download_and_extract(url: str, members: list[str], dest_dir: Path) -> None:
+    """Fetch one zip, extract the named members into dest_dir, delete the zip."""
     zip_path = dest_dir / "_tmp_download.zip"
     print(f"  Downloading {url} ...")
     urllib.request.urlretrieve(url, zip_path)  # noqa: S310 — URL is a hardcoded constant
@@ -94,6 +95,7 @@ def _download_and_extract(url: str, members: list[str], dest_dir: Path) -> None:
 
 
 def download_worldclim(dest_dir: Path = DATA_DIR, resolution: str = "10m") -> None:
+    """Download every file listed in the module docstring that dest_dir lacks."""
     if _all_files_present(dest_dir, resolution):
         print(f"WorldClim data already present in {dest_dir} — nothing to do.")
         return

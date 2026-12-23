@@ -1,3 +1,12 @@
+"""Describe: how well the current climate suits a crop, and the checks beside it.
+
+Scores the climate envelope (core/envelope) over the baseline period and
+applies describe-phase plugins. Each optional source adds its part: the
+Sentinel-2 divergence, the Landsat NDVI trend, and the comparison with GAEZ v5's
+suitability index and with its climate-only layer (fc0). None of them changes
+the score.
+"""
+
 from __future__ import annotations
 
 from groundshift.core.envelope.climate_envelope import compute_envelope
@@ -17,6 +26,8 @@ from groundshift.plugins.registry import PluginRegistry
 
 
 class DescribePhaseRunner:
+    """Runs describe; a source left as None leaves its part of the result None."""
+
     def __init__(
         self,
         climate_source: ClimateDataSource,
@@ -34,6 +45,12 @@ class DescribePhaseRunner:
         self._gaez_climate_source = gaez_climate_source
 
     def run(self, profile: dict, region: BoundingBox, time_range: TimeRange) -> DescribeResult:
+        """The profile scored on the climate source over time_range, with each check.
+
+        A GAEZ comparison is None, too, when the profile names no GAEZ code for that
+        layer (gaez_crop_code, gaez_climate_code). A missing file raises the
+        source's error (FileNotFoundError, or GaezDataNotFoundError).
+        """
         envelope = compute_envelope(profile, self._source, region, time_range)
         suitability = self._scorer.run(envelope, region, time_range, profile, phase="describe")
         divergence = None

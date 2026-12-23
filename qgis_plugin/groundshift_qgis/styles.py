@@ -83,6 +83,8 @@ RASTER_KINDS = ("suitability", "opportunity", "loss") + SIGNED_KINDS
 
 @dataclass(frozen=True)
 class Stop:
+    """A value on a layer's key: its colour, its label and its colour's opacity (0-1)."""
+
     value: float
     color: str
     label: str
@@ -91,12 +93,18 @@ class Stop:
 
 @dataclass(frozen=True)
 class RasterStyle:
+    """How one raster is drawn: its stops, low to high for a ramp, and the opacity of
+    the whole layer (0-1)."""
+
     stops: list
     interpolated: bool  # a continuous ramp, or one colour per class
     layer_opacity: float = GRID_OPACITY
 
 
 def raster_style(kind: str, extent: float | None = None) -> RasterStyle:
+    """The style for a raster kind. A signed kind is drawn from -extent to +extent
+    (symmetric_extent). Raises ValueError for a signed kind with no extent, or a kind
+    with no style."""
     if kind == "suitability":
         unsuitable = Stop(0.0, NEUTRAL_GREY, "0: unsuitable", opacity=NOT_OPACITY)
         blues = [Stop(value, color, label) for value, color, label in SUITABILITY_BLUES]
@@ -127,7 +135,8 @@ def raster_style(kind: str, extent: float | None = None) -> RasterStyle:
 
 def symmetric_extent(ranges, step: float = 0.1) -> float:
     """One scale for a set of layers, symmetric about zero and rounded up to
-    a step, so the same colour means the same change in each of them."""
+    a step, so the same colour means the same change in each of them. ranges are
+    (low, high) pairs; the result is at least one step."""
     largest = max((max(abs(lo), abs(hi)) for lo, hi in ranges), default=0.0)
     # The small tolerance keeps 0.1 from rounding up to 0.2 through float error.
     steps = max(1, math.ceil(largest / step - 1e-9))

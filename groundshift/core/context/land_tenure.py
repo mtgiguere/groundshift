@@ -32,11 +32,15 @@ class ContextBlock:
 
 
 class LandTenureContext:
+    """Prindex's national shares, read from data_dir/prindex_2024_national.json."""
+
     def __init__(self, data_dir: Path) -> None:
         self._path = Path(data_dir) / FILENAME
 
     def block(self, countries: list[Country]) -> ContextBlock:
-        """The share for each country, in the order given."""
+        """The share for each country, in the order given; a country Prindex did not
+        survey says so. Raises FileNotFoundError, naming the ingest command, without
+        the file."""
         if not self._path.exists():
             raise FileNotFoundError(f"{self._path} not found: run {INGEST_COMMAND}")
         data = json.loads(self._path.read_text(encoding="utf-8"))

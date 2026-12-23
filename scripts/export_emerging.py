@@ -4,6 +4,13 @@ Writes data/results/emerging/{crop_id}_{region_id}.json — the file that
 GET /api/v1/crops/{id}/emerging serves. Run after every prescribe pipeline
 update to keep the API current.
 
+It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
+2081-2100) and prescribe with the CLI's defaults, rain-fed, and keeps the
+opportunity (gain) zones. The JSON names the baseline and the climate models,
+and carries the crop's caveats. It reads the same data as
+`groundshift run --phase prescribe`, the WorldClim baseline and CMIP6
+projections among them (docs/USAGE.md).
+
 Usage:
     python scripts/export_emerging.py --crop coffee --region ethiopia
 """
@@ -50,6 +57,7 @@ def _build_result_data(
     baseline: str,
     caveats: list[str] | None = None,
 ) -> dict:
+    """The exported JSON: provenance, then one entry per zone with its cell count."""
     return {
         "crop_id": crop_id,
         "region": region_id,
@@ -85,6 +93,11 @@ def export_emerging(
     results_dir: Path = _DEFAULT_RESULTS_DIR,
     gcms: list[str] = DEFAULT_GCMS,
 ) -> Path:
+    """Run the pipeline for one crop and region and write its JSON; returns the path.
+
+    Raises UnknownRegionError for an unknown region and FileNotFoundError when
+    WorldClim data is missing.
+    """
     region = resolve_region(region_id)
     # The CLI's defaults (rain-fed, the crop's own way of judging rain, the default
     # baseline and calculator settings), so the API serves what `groundshift run` prints.

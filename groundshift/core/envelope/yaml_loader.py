@@ -1,3 +1,12 @@
+"""Load a crop profile (crop_profiles/*.yaml) and refuse what can't be true.
+
+The I/O boundary for profiles. Every block is checked before anything is
+scored: thresholds end in their unit, are in order and cite a source (or say
+under uncited why none exists); seasons, the water balance, the agro-climatic
+constraints and the calibration anchors are each complete and possible. What
+might not be true runs, and caveats.py says so with every result.
+"""
+
 import math
 from pathlib import Path
 
@@ -13,10 +22,12 @@ _UNIT_SUFFIXES = ("_c", "_mm", "_m", "_months", "_index", "_fraction")
 # air temperature ever recorded is about 57 °C). A larger value is almost
 # certainly Fahrenheit. A backstop only: Fahrenheit values below 60 (a cold
 # crop) cannot be told apart from Celsius, which is why the name's _c matters.
+# _check_units compares the absolute value, so a threshold below -60 is refused too.
 _MAX_PLAUSIBLE_CELSIUS = 60.0
 
 
 def load_profile_from_yaml(path: Path) -> dict:
+    """The profile as a dict, checked: ValueError, saying why, for what can't be true."""
     with open(path, encoding="utf-8") as f:
         profile = yaml.safe_load(f)
     _check_units(profile)
@@ -180,6 +191,7 @@ def _check_gaez_seasons(profile: dict) -> None:
 
 
 def _check_gaez_season(season: dict, key: str) -> None:
+    """One gaez_seasons entry: an annual crop type (gaez_profile) or a perennial."""
     if season.get("method") == "gaez_perennial":
         _check_perennial_season(season, key)
         return
@@ -239,6 +251,8 @@ def _check_perennial_season(season: dict, key: str) -> None:
 
 
 def _check_heat_units(values, key: str) -> None:
+    """GAEZ's heat units (degree-days above 0 °C): range low, optimum low,
+    optimum high, range high, rising, the range wider than the optimum."""
     heat = _numbers(values, 4)
     if heat is None or heat != sorted(heat) or heat[0] == heat[1] or heat[2] == heat[3]:
         raise ValueError(
@@ -315,6 +329,7 @@ def _check_humidity_limit(limit: dict, key: str) -> None:
 
 
 def _check_thermal_climates(season: dict, key: str) -> None:
+    """The thermal climates a season is kept out of (not_in) are GAEZ's (Table 3-1)."""
     from groundshift.core.envelope.gaez_profile import THERMAL_CLIMATES
 
     unknown = [c for c in season.get("not_in") or [] if c not in THERMAL_CLIMATES]
@@ -355,6 +370,7 @@ def _check_min_temp_days(block, key: str) -> None:
 
 
 def _numbers(values, count: int) -> list[float] | None:
+    """A list of exactly `count` numbers as floats, or None (YAML true/false is no number)."""
     if not isinstance(values, list) or len(values) != count:
         return None
     if any(isinstance(v, bool) or not isinstance(v, int | float) for v in values):
@@ -497,7 +513,8 @@ def _check_agro_climatic(profile: dict) -> None:
         )
 
 
-# Refuse what can't be true; flag what might not be (core/envelope/caveats.py).
+# The thresholds block. Refuse what can't be true; flag what might not be
+# (core/envelope/caveats.py).
 
 _ORDER = ("viable_min", "optimal_min", "optimal_max", "viable_max")
 
@@ -507,6 +524,7 @@ def _thresholds(profile: dict) -> dict:
 
 
 def _check_order(profile: dict) -> None:
+    """Each threshold's bounds rise in _ORDER; a count of months has its optimum in 0-12."""
     for variable, bounds in _thresholds(profile).items():
         values = [float(bounds[key]) for key in _ORDER if key in bounds]
         if values != sorted(values):
@@ -544,6 +562,7 @@ def _check_provenance(profile: dict) -> None:
 
 
 def _check_units(profile: dict) -> None:
+    """Each threshold's name ends in its unit, and its values are possible in that unit."""
     thresholds = (profile.get("climate_envelope") or {}).get("thresholds") or {}
     for variable, bounds in thresholds.items():
         if not variable.endswith(_UNIT_SUFFIXES):

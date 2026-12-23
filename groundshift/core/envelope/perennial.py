@@ -61,11 +61,15 @@ from groundshift.core.envelope.winter import WinterSeason
 from groundshift.core.grid import require_same_grid
 
 _DAYS = 365
+# A day-to-day change smaller than this is flat (float rounding), as in gaez_profile.py.
 _FLAT_C = 1e-9
 
 
 @dataclass(frozen=True)
 class HumidityLimit:
+    """A relative-humidity limit: a held variable (humidity.RH_ANNUAL or
+    RH_LOWEST_MONTH, 0-1), at most (else at least) its thresholds, scored by Type A."""
+
     variable: str
     at_most: bool
     thresholds: tuple[float, float, float]  # optimum, sub-optimum, not suitable
@@ -82,10 +86,12 @@ class GrowingPeriodWater:
     soil: SoilWater
 
     def factor(self, lgp: np.ndarray, cycle_days: int) -> np.ndarray:
+        """fpHI per cell, 0-1, from the growing period (days) and the cycle (CYCmax)."""
         effective = np.minimum(np.asarray(lgp, dtype="float64"), float(cycle_days))
         return np.clip((effective - self.alpha) / self.beta, 0.0, 1.0)
 
     def describe(self) -> str:
+        """The method, printed with every result."""
         return (
             "GAEZ v4 reference water balance (FAO & IIASA 2021, Ch. 3): daily rain, snowmelt "
             f"and soil water ({self.soil.capacity_mm:g} mm held; depletion fraction "
@@ -96,6 +102,7 @@ class GrowingPeriodWater:
         )
 
     def caveat(self) -> str:
+        """What the method cannot see, said with every result."""
         return (
             "rain is the month's total spread evenly over its days, which lengthens the "
             "growing period where rain falls in storms; the soil holds a reference "
@@ -108,6 +115,13 @@ class GrowingPeriodWater:
 
 @dataclass(frozen=True)
 class PerennialSeason:
+    """One GAEZ perennial crop type, scored over the year (the module's note).
+
+    cycle_days: GAEZ's cycle (CYCmax), which names its rows in the loss tables;
+    heat_units: lowest, optimum low, optimum high and highest sum over the year, °C
+    days; not_in: thermal climates it is kept out of.
+    """
+
     name: str
     cycle_days: int
     heat_units: tuple[float, float, float, float]
@@ -121,6 +135,9 @@ class PerennialSeason:
     def from_profile(
         cls, block: dict, soil: SoilWater | None = None, wetness: AgroClimatic | None = None
     ) -> PerennialSeason:
+        """From one gaez_seasons entry; soil is the profile's water_balance soil, which
+        an entry with water needs. Raises ValueError for another method or a missing
+        soil."""
         if block.get("method") != "gaez_perennial":
             raise ValueError(
                 f"GAEZ perennial: method '{block.get('method')}' is unknown; "
@@ -159,6 +176,12 @@ class PerennialSeason:
         return tuple(dict.fromkeys(h.variable for h in self.humidity))
 
     def score(self, climate: MonthlyClimate, held: dict[str, xr.DataArray]) -> xr.DataArray:
+        """Each cell's score, 0-1, with the held humidity layers by variable name.
+
+        NaN where a month or a humidity value is missing (with water or wetness, a
+        month of rainfall or ET0 too). Raises ValueError if a layer the limits read
+        is not given or is on another grid.
+        """
         tavg = climate.tavg.transpose(..., "month")
         dims = [d for d in tavg.dims if d != "month"]
         monthly = tavg.values.reshape(-1, 12)
@@ -190,18 +213,21 @@ class PerennialSeason:
         return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
 
     def _temperature(self, ta: np.ndarray) -> np.ndarray:
-        """The lowest of the heat-unit and temperature-profile factors, per cell."""
+        """The lowest of the heat-unit and temperature-profile factors, per cell, from
+        each cell's seasonal curve (cells, 365)."""
         slope = np.roll(ta, -1, axis=1) - np.roll(ta, 1, axis=1)
         days = class_days(ta, slope > _FLAT_C)
         factor = WinterSeason.heat_factor(np.clip(ta, 0.0, None).sum(axis=1), self.heat_units)
         for c in self.constraints:
             counted = sum(days[k].sum(axis=1) for k in c.classes).astype("float64")
             o, s, x = c.thresholds
+            # Thresholds are fractions of the year: as days.
             year = lambda v: None if v is None else v * _DAYS  # noqa: E731
             factor = np.minimum(factor, type_b(counted, year(o), year(s), year(x), c.at_most))
         return factor
 
     def _held(self, variable: str, held: dict[str, xr.DataArray], tavg) -> np.ndarray:
+        """The held layer's values on the climate's grid (its dims, in its order)."""
         if variable not in held:
             raise ValueError(
                 f"GAEZ perennial '{self.name}' is limited by {variable}, which the climate "
@@ -213,6 +239,7 @@ class PerennialSeason:
         return layer.transpose(*grid.dims).values
 
     def calculator(self, held: dict[str, xr.DataArray] | None = None) -> Calculator:
+        """The season as a Calculator, with the held humidity layers it reads bound in."""
         held = dict(held or {})
         rules = [f"not in the {climate}" for climate in self.not_in]
         definition = (
@@ -252,6 +279,7 @@ class PerennialSeason:
 
 
 def _limit(block: dict, kind, **fields):
+    """A Constraint or HumidityLimit from a block's at_most or at_least thresholds."""
     at_most = "at_most" in block
     optimum, sub_optimum, not_suitable = block["at_most" if at_most else "at_least"]
     thresholds = (

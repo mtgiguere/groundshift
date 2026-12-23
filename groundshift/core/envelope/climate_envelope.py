@@ -1,3 +1,13 @@
+"""A crop's climate suitability: its profile scored on one climate source.
+
+compute_envelope scores the profile's thresholds (each a trapezoid, threshold.py;
+together their minimum, scorer.py) and its seasons (the Ecocrop planting window,
+GAEZ v4's winter test, crop types and perennials, each run on the source's
+monthly climate; the best in each cell), and returns the smaller of the two:
+0 to 1, NaN where there is no data. scored_variables and uses_et0 say what a
+profile reads, so its provenance can name the data and methods behind it.
+"""
+
 import functools
 
 import numpy as np
@@ -78,7 +88,10 @@ def compute_envelope(
     ("the better of" spring wheat and its "winter, sub-tropical and tropical
     highland wheat"; Table 4-3). With a water_balance, each season is also
     judged on GAEZ v4's crop water balance for the crop type it names, and with
-    agro_climatic_constraints on GAEZ v4's wetness and frost losses (fc3)."""
+    agro_climatic_constraints on GAEZ v4's wetness and frost losses (fc3).
+
+    Raises ValueError when the profile scores nothing, or judges too little or
+    too much rain twice (a rainfall total beside a water balance or fc3)."""
     envelope = profile["climate_envelope"]
     _refuse_shortfall_judged_twice(envelope)
     _refuse_excess_judged_twice(envelope)
@@ -92,6 +105,8 @@ def compute_envelope(
         seasons.append(_kept_to_its_climates(season, source, region, time_range))
     if seasons:
         require_same_grid(*seasons, what="The seasons of one profile")
+        # Each cell takes its best season; fmax, unlike maximum, lets a season
+        # with no score in a cell (NaN) leave the others' to stand.
         scores.append(functools.reduce(np.fmax, seasons))
     if not scores:
         raise ValueError("The profile has neither thresholds nor a growing season to score.")
@@ -101,6 +116,7 @@ def compute_envelope(
 
 def _refuse_shortfall_judged_twice(envelope: dict) -> None:
     # A water balance judges too little rain; so does a rainfall total's lower side.
+    # A lower side at -inf (as for_water_regime leaves it, water.py) judges nothing.
     if not envelope.get("water_balance"):
         return
     limits = {
@@ -188,7 +204,8 @@ def profile_seasons(
 
 
 def _constraints(envelope: dict):
-    """A season block's agro-climatic constraints, or None; the tables are read once."""
+    """A function giving a season block's agro-climatic constraints, or None for a
+    block without them; GAEZ's tables are read once, when first needed."""
     constraints = envelope.get("agro_climatic_constraints")
     tables = []
 
@@ -204,6 +221,8 @@ def _constraints(envelope: dict):
         if not tables:
             tables.append(ConstraintTables.load())
         frost = block.get("frost_cycle_days")
+        # for_water_regime (water.py) sets the regime; a profile scored as
+        # written is rain-fed, the default run.
         return AgroClimatic(
             tables[0],
             block["agro_climatic"],
@@ -228,7 +247,8 @@ def profile_season_score(
     water: CropWater | None = None,
 ) -> xr.DataArray:
     """A GAEZ crop type's score, 0 in the thermal climates GAEZ keeps it out of
-    (Table A4-6.1; climates from Table 3-1, which needs altitude)."""
+    (Table A4-6.1; climates from Table 3-1, which needs altitude) and, if it
+    names any, NaN where altitude is unknown."""
     season = ProfileSeason.from_profile(block, water=water)
     return _kept_to_its_climates(season, source, region, time_range)
 
@@ -239,6 +259,8 @@ def _kept_to_its_climates(
     region: BoundingBox,
     time_range: TimeRange,
 ) -> xr.DataArray:
+    """The season's score on the source; if it names thermal climates it is kept
+    out of (not_in), 0 there and NaN where altitude cannot place the cell."""
     if isinstance(season, PerennialSeason):
         # Its humidity limits read the source's held humidity (core/envelope/humidity.py).
         held = {v: source.fetch(v, region, time_range) for v in season.held_variables}
@@ -246,6 +268,7 @@ def _kept_to_its_climates(
     else:
         calculator = season.calculator()
     score = source.compute(calculator, region, time_range)
+    # An Ecocrop season has no not_in: it is never kept to thermal climates.
     if not getattr(season, "not_in", ()):
         return score
     stats = (COLDEST_MONTH, EIGHTH_WARMEST, FOURTH_WARMEST, WARMEST_MONTH, ANNUAL_MEAN)

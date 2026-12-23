@@ -1,3 +1,10 @@
+"""WorldClim 2.1's monthly baselines: its 1970-2000 normals, or any period of 1960-2021.
+
+Each provider gives monthly climate (monthly.py) on WorldClim's grid; at 10′, the
+default, its CMIP6 projections share that grid, so current and future line up
+cell for cell.
+"""
+
 import re
 from pathlib import Path
 
@@ -14,7 +21,10 @@ HISTORICAL_FIRST_YEAR, HISTORICAL_LAST_YEAR = 1960, 2021
 
 
 def parse_period(period: str) -> tuple[int, int]:
-    """'1981-2000' -> (1981, 2000), within the years the historical data covers."""
+    """'1981-2000' -> (1981, 2000), within the years the historical data covers.
+
+    Raises ValueError for anything else.
+    """
     match = re.fullmatch(r"(\d{4})-(\d{4})", period)
     start, end = (int(match[1]), int(match[2])) if match else (0, 0)
     if not match or not (HISTORICAL_FIRST_YEAR <= start <= end <= HISTORICAL_LAST_YEAR):
@@ -40,6 +50,7 @@ class WorldClimNormalsProvider(MonthlyClimateProvider):
         return f"WorldClim 2.1 monthly climate normals, 1970-2000 average ({self._resolution})"
 
     def _download_command(self) -> str:
+        """The command that fetches this provider's files, named when one is missing."""
         return "python scripts/ingest/download_worldclim.py"
 
     def monthly(self, region: BoundingBox, time_range: TimeRange | None = None) -> MonthlyClimate:
@@ -80,8 +91,10 @@ class WorldClimHistoricalProvider(WorldClimNormalsProvider):
     Reads base_dir/<period>/, written by
     scripts/ingest/download_worldclim_historical.py. The data is CRU-TS 4.06
     downscaled onto WorldClim's grid; over 1970-2000, 90% of land cells agree
-    with WorldClim's published normals within about 0.1 °C. Defaults
-    follow FAO GAEZ v5's historical periods, 1981-2000 and 2001-2020.
+    with WorldClim's published normals within about 0.1 °C (monthly maximum
+    temperature). The CLI's default baseline, 1981-2000, is one of FAO GAEZ
+    v5's historical periods (1981-2000 and 2001-2020). Raises ValueError for a
+    period outside 1960-2021.
     """
 
     def __init__(self, base_dir: Path, period: str, resolution: str = "10m") -> None:

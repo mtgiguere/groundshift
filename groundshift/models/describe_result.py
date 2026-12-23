@@ -1,3 +1,5 @@
+"""The result of the describe phase (core/phases/describe.py)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -10,6 +12,8 @@ from groundshift.models.trend_result import TrendResult
 
 @dataclass
 class DescribeResult:
+    """What describe found: the suitability, and each check that ran (None if not)."""
+
     suitability: SuitabilityResult
     divergence: DivergenceResult | None = field(default=None)
     trend: TrendResult | None = field(default=None)

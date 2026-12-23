@@ -13,5 +13,6 @@ from groundshift.plugins.registry import PluginRegistry
 
 
 def build_plugin_registry(plugin_data_dir: Path) -> PluginRegistry:
-    """Return a PluginRegistry populated with any plugin whose data files exist."""
+    """A registry of every plugin whose data files are in plugin_data_dir: empty today,
+    as no plugin ships."""
     return PluginRegistry()

@@ -45,6 +45,10 @@ The wetness indicator (Ch. 3 and Ch. 5):
   otherwise ("equivalent LGP", Ch. 3).
 - LGPagc = min(120, max(LGP, LGPeq)) up to 120 days of LGP, LGP up to 210,
   max(210, min(LGP, LGPeq)) beyond.
+
+Each season (ecocrop.py, gaez_profile.py, perennial.py, winter.py) measures its
+cells once (measure) and multiplies each calendar's score by fc3 for its cycle
+(AgroClimatic.factor).
 """
 
 from __future__ import annotations
@@ -76,6 +80,8 @@ REGIMES = ("rainfed", "irrigated")
 _REGIME_WORDS = {"rainfed": "rain-fed", "irrigated": "irrigated"}
 INPUT_LEVELS = ("low", "intermediate", "high")
 _CONSTRAINTS = ("b", "c", "d")
+# The wetness tables' climate column, and the mean annual temperature, °C, at which
+# each applies whole; between the two, losses are interpolated (point 2 above).
 _WARM = ("above_20c", 20.0)
 _COLD = ("below_10c", 10.0)
 
@@ -89,6 +95,7 @@ _EQ_DAYS = 366.0
 # Frost-free period: days with a mean above 10 °C (Ch. 4, LGPt10).
 _FROST_FREE_C = 10.0
 
+# The month (0-11) of each day of a 365-day year.
 _MONTH = np.repeat(np.arange(12), (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31))
 
 
@@ -115,7 +122,13 @@ def wetness_indicator(lgp: np.ndarray, lgp_eq: np.ndarray) -> np.ndarray:
 
 @dataclass(frozen=True)
 class Wetness:
-    """What the loss tables are read by, per cell."""
+    """What the loss tables are read by, per cell.
+
+    lgp_agc: the wetness indicator, days; per_humid: an LGPagc of 365 days or more
+    with every month's rain at least its ET0 (read on the "365+" class, else
+    "365-"); annual_mean_c: mean annual temperature, °C; frost_free_days: LGPt10,
+    days.
+    """
 
     lgp_agc: np.ndarray
     per_humid: np.ndarray
@@ -123,6 +136,7 @@ class Wetness:
     frost_free_days: np.ndarray
 
     def rows(self, index) -> Wetness:
+        """The same measures for a subset of cells."""
         return Wetness(
             self.lgp_agc[index], self.per_humid[index],
             self.annual_mean_c[index], self.frost_free_days[index],
@@ -134,6 +148,7 @@ def measure(weather: DailyWeather, reference: Balance) -> Wetness:
     frost-free days, from its year of weather and GAEZ's reference balance."""
     lgp = growing_period_days(weather.ta, reference.eta, reference.etm)
     p_year, et0_year = weather.pr.sum(axis=1), weather.et0.sum(axis=1)
+    # A year without evaporative demand is as wet as can be: LGPeq 366.
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = np.where(et0_year > 0, p_year / et0_year, np.inf)
     monthly_p = np.stack([weather.pr[:, _MONTH == m].sum(axis=1) for m in range(12)], axis=1)
@@ -172,9 +187,12 @@ def _wetness_loss(rows: np.ndarray, w: Wetness) -> np.ndarray:
 
 
 def fc3(losses: Losses, w: Wetness) -> np.ndarray:
-    """GAEZ's agro-climatic constraint factor, per cell (0-1)."""
+    """GAEZ's agro-climatic constraint factor per cell, 0-1 (1 = no loss):
+    min((1 - b)(1 - c)(1 - d), 1 - e)."""
     warm = _wetness_loss(losses.warm, w)
     cold = warm if losses.cold is None else _wetness_loss(losses.cold, w)
+    # The warm tables' share: 0 at or below 10 °C mean annual temperature, 1 at or
+    # above 20 °C, linear between.
     share = np.clip((w.annual_mean_c - _COLD[1]) / (_WARM[1] - _COLD[1]), 0.0, 1.0)
     loss = cold + share * (warm - cold)
     factor = np.prod(1.0 - loss / 100.0, axis=0)
@@ -198,6 +216,8 @@ class ConstraintTables:
 
     @classmethod
     def load(cls, directory: Path | None = None) -> ConstraintTables:
+        """Both tables from directory (default data/gaez/); raises ValueError, naming the
+        download script, if either file is missing."""
         directory = Path(DATA_DIR if directory is None else directory)
         paths = (directory / WETNESS_FILE, directory / FROST_FILE)
         missing = [p.name for p in paths if not p.exists()]
@@ -214,6 +234,7 @@ class ConstraintTables:
                 wetness.setdefault(key, {})[row["constraint"]] = _numbers(row, WETNESS_BINS)
         with open(paths[1], newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
+                # A row that is "n.a." throughout does not apply (Losses.frost None).
                 values = (
                     None if all(row[b] == "" for b in FROST_BINS) else _numbers(row, FROST_BINS)
                 )
@@ -224,7 +245,11 @@ class ConstraintTables:
         self, crop: str, cycle: str, regime: str, input_level: str, frost_cycle: str | None = None
     ) -> Losses:
         """The crop's wetness losses for its cycle, and its frost row: under frost_cycle
-        when the table lists it apart (perennials), else under the cycle."""
+        when the table lists it apart (perennials), else under the cycle.
+
+        Raises ValueError for an unknown input level or regime, or a crop and cycle
+        the tables do not list.
+        """
         if input_level not in INPUT_LEVELS:
             raise ValueError(
                 f"GAEZ agro-climatic constraints: input level '{input_level}' is unknown; "
@@ -261,14 +286,18 @@ class AgroClimatic:
     frost_cycle: str | None = None
 
     def losses(self, cycle: str) -> Losses:
+        """The losses for a cycle, named as GAEZ's tables name it: its days, or
+        "pre+post" days for a winter crop (each season's cycle_names)."""
         return self.tables.losses(
             self.crop, cycle, self.regime, self.input_level, frost_cycle=self.frost_cycle
         )
 
     def factor(self, wetness: Wetness, cycle: str) -> np.ndarray:
+        """fc3 of each cell for a cycle, 0-1."""
         return fc3(self.losses(cycle), wetness)
 
     def describe(self) -> str:
+        """The method, printed with every result."""
         return (
             "GAEZ v4 agro-climatic constraints (FAO & IIASA 2021, Ch. 5; Appendix 5-1), "
             f"{self.input_level} inputs, {_REGIME_WORDS[self.regime]}: "
@@ -280,6 +309,7 @@ class AgroClimatic:
         )
 
     def caveat(self) -> str:
+        """What the method cannot see, said with every result."""
         return (
             "GAEZ's loss ratings are expert judgements, not measured here; the growing period "
             "is counted on rain spread evenly over each month, which lengthens it where rain "
@@ -291,7 +321,8 @@ class AgroClimatic:
 def with_input_level(profile: dict, level: str | None) -> dict:
     """The profile with its agro-climatic constraints read at this input level (a
     new dict); None keeps the profile's own. GAEZ rates pests, diseases and weeds
-    and wet-field losses lower with more inputs (Appendix 5-1)."""
+    and wet-field losses lower with more inputs (Appendix 5-1). Raises ValueError for
+    an unknown level or a profile without agro-climatic constraints."""
     if level is None:
         return profile
     if level not in INPUT_LEVELS:

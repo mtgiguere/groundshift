@@ -4,7 +4,9 @@ ERA5 reanalysis data ingestion script.
 Downloads monthly 2m temperature, total precipitation, and surface geopotential
 from the Copernicus Climate Data Store (CDS), computes period averages, converts
 units to the Groundshift standard (°C, mm/year, m), and saves as NetCDF to
-data/era5/.
+data/era5/, where ERA5Source reads them. Each averaged file records its years
+(groundshift_period), which ERA5Source names in its provenance. The raw
+downloads stay in data/era5/_tmp/.
 
 Usage:
     python scripts/ingest/download_era5.py [--year-start 2015] [--year-end 2024]
@@ -79,7 +81,7 @@ def _kelvin_to_celsius(da: xr.DataArray) -> xr.DataArray:
 
 
 def _precip_to_mm_per_year(da: xr.DataArray) -> xr.DataArray:
-    """Convert ERA5 total_precipitation (m/day) to annual mm."""
+    """Convert ERA5 total_precipitation (m/day) to annual mm (365.25 days a year)."""
     return da * 365.25 * 1000.0
 
 
@@ -100,7 +102,9 @@ def download_era5(
 ) -> None:
     """Download and pre-process ERA5 data, saving results to dest_dir.
 
-    Skips download if all expected files already exist.
+    Temperature and precipitation are averaged over year_start to year_end
+    inclusive; altitude, which does not change, is read from one month.
+    Skips download if all expected files already exist; otherwise fetches all three.
     Requires cdsapi: pip install groundshift[ingest]
     """
     try:

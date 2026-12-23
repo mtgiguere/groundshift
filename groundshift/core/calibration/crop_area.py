@@ -67,11 +67,16 @@ def area_on_grid(
 
     A coarser grid sums the crop map's cells whose centres fall in each of its
     cells. A finer grid takes, in each cell, its share of the crop-map cell it
-    sits in.
+    sits in. Hectares are a total per cell, not a density, hence a sum and a
+    share rather than an average. Quality is NaN where a cell has no crop.
+    Raises ValueError when the grid is finer than the map on one axis and
+    coarser on the other.
     """
     dx, dy = _step(grid.x, "the score grid"), _step(grid.y, "the score grid")
     sx, sy = _step(hectares.x, "the crop map"), _step(hectares.y, "the crop map")
     coords = {"y": grid.y, "x": grid.x}
+    # Tolerance for floating-point degrees: equal cell sizes take the summing branch,
+    # and a centre a rounding error short of a cell edge counts in the cell beyond it.
     tol = 1e-9
 
     if dx >= sx - tol and dy >= sy - tol:
@@ -120,6 +125,7 @@ class MonfredaSource:
         self._base_dir = Path(base_dir)
 
     def filenames(self, crop: str) -> tuple[str, str]:
+        """The harvested-area file and the census-quality file for a crop."""
         return f"{crop}_HarvestedAreaHectares.tif", f"{crop}_DataQuality_HarvestedArea.tif"
 
     def provenance(self) -> str:
@@ -145,10 +151,17 @@ class MonfredaSource:
         area_name, quality_name = self.filenames(crop)
         hectares = self._read(area_name, region)
         hectares = hectares.where(hectares > 0, 0.0)
+        # No quality flag is Monfreda's 0, "missing".
         quality = self._read(quality_name, region).fillna(0.0)
         return hectares, quality
 
     def on_grid(self, crop: str, grid: xr.DataArray) -> CropArea:
+        """The crop's area on `grid`'s cells, read over the grid's full extent (to its
+        cells' outer edges).
+
+        Raises CropAreaDataNotFoundError without the files, and ValueError for a
+        grid with fewer than two cells on an axis or one area_on_grid cannot match.
+        """
         dx, dy = _step(grid.x, "the score grid"), _step(grid.y, "the score grid")
         region = BoundingBox(
             min_lon=float(grid.x.min()) - dx / 2,

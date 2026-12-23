@@ -1,3 +1,24 @@
+"""The `groundshift` command: `run` scores a crop in a named region, `list` names the choices.
+
+Each phase prints a report naming the data, water regime, seasons, caveats and
+plugins behind its scores; --out also writes the results as GIS files
+(outputs/gis.py). Data are read from the repository's data/ folder, filled by
+scripts/ingest (docs/USAGE.md).
+
+- describe: the baseline climate (WorldClim, by default 1981-2000 as GAEZ v5;
+  or ERA5; or an organisation's own data through a manifest), with optional
+  imagery (--imagery), the GAEZ v5 comparison (--gaez) and the calibration
+  anchors.
+- predict: WorldClim CMIP6 projections, SSP2-4.5 and SSP5-8.5, for the 20-year
+  periods ending 2040, 2060 and 2100.
+- prescribe: the change between the two, opportunity and loss zones,
+  alternative crops, and land tenure as context (not scored).
+
+--source, --imagery and --gaez are read by describe only, --baseline by
+describe and prescribe, and --gcm by predict and prescribe; a phase that does
+not read an option accepts it without using it or saying so.
+"""
+
 import argparse
 import contextlib
 import io
@@ -78,6 +99,8 @@ _CONTEXT_DIR = Path(__file__).parents[1] / "data" / "context"
 _GAEZ_DIR = Path(__file__).parents[1] / "data" / "gaez"
 _MONFREDA_DIR = Path(__file__).parents[1] / "data" / "monfreda"
 
+# Not used to select data: ERA5Source reads the years its files average and names
+# them in its provenance (download_era5.py builds 2015-2024 by default).
 _ERA5_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2024, 12, 31))
 
 # GAEZ v5's historical period: where we had no better basis, we follow FAO.
@@ -85,13 +108,17 @@ DEFAULT_BASELINE = "1981-2000"
 # WorldClim's published normals; other periods are averaged from its
 # historical monthly weather (download_worldclim_historical.py).
 _WORLDCLIM_NORMALS_PERIOD = "1970-2000"
+# Each projection's scenario and horizon year choose its files
+# (worldclim_future_source.py); this start and end do not.
 _CMIP6_TIME_RANGE = TimeRange(start=datetime(2015, 1, 1), end=datetime(2100, 12, 31))
 
 _CMIP6_SCENARIOS = ["ssp245", "ssp585"]
+# The end years of WorldClim's 20-year periods: 2021-2040, 2041-2060, 2081-2100.
 _CMIP6_HORIZONS = [2040, 2060, 2100]
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    """The `run` and `list` subcommands and their options."""
     parser = argparse.ArgumentParser(
         prog="groundshift",
         description="Crop climate suitability analysis.",
@@ -146,7 +173,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=list(WATER_REGIMES),
         help=(
             "Water regime (default: rainfed). irrigated scores temperature and frost but "
-            "not rainfall, and does not assess whether irrigation water will last."
+            "not rainfall, and does not assess whether irrigation water will last; for "
+            "wheat, maize and cacao it still scores a long wet season's losses (fc3)."
         ),
     )
     run.add_argument(
@@ -156,7 +184,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=(
             "How a rain-fed run judges water (default: the crop's own). balance: GAEZ v4's "
             "crop water balance, day by day through each season (FAO-56 crop need, FAO-33 "
-            "yield response), for crops that define one; annual: the crop's rainfall limits, "
+            "yield response), for crops that define one (for a perennial such as cacao, the "
+            "growing period of GAEZ's reference balance); annual: the crop's rainfall limits, "
             "e.g. FAO Ecocrop's annual rainfall."
         ),
     )
@@ -217,6 +246,8 @@ def _choices() -> dict:
 
 
 def run_list(args: argparse.Namespace) -> None:
+    """Print the crops, regions, phases and water regimes; with --json, every choice and
+    default, for programs such as the QGIS plugin."""
     choices = _choices()
     if args.json:
         print(json.dumps(choices, ensure_ascii=False, indent=1))
@@ -238,6 +269,7 @@ def _is_manifest(text: str) -> bool:
 
 
 def _baseline_period(text: str) -> str:
+    """--baseline's argparse type: a manifest file that exists, or a START-END period."""
     if _is_manifest(text):
         if not Path(text).is_file():
             raise argparse.ArgumentTypeError(f"baseline manifest not found: {text}")
@@ -253,6 +285,8 @@ def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeR
     """The current-climate source and period: a WorldClim period or a manifest path.
 
     Shared with scripts (export_emerging.py) so every output uses one baseline.
+    1970-2000 reads WorldClim's published normals, any other period its
+    historical monthly weather. Exits (SystemExit) if the manifest is invalid.
     """
     period = period or DEFAULT_BASELINE
     elevation = WorldClimElevationSource(_WORLDCLIM_DIR)
@@ -287,6 +321,13 @@ def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeR
 
 
 def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
+    """Score the crop on the baseline climate and print the report; with gis, add its
+    layers.
+
+    Exits with a message (SystemExit) for an unknown region or crop, missing
+    data, --gaez with --water irrigated, --baseline with --source era5, or a
+    source that lacks a variable the profile scores.
+    """
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -573,7 +614,8 @@ def _print_plugins(lines: tuple[str, ...] | list[str]) -> None:
 
 
 def _season_lines(profile: dict) -> list[str]:
-    # How a growing season is scored (core/envelope/ecocrop.py, winter.py, gaez_profile.py).
+    # How a growing season is scored (core/envelope/ecocrop.py, winter.py, gaez_profile.py,
+    # perennial.py).
     seasons = profile_seasons(profile)
     lines = [f"{label}: {season.calculator().definition}" for label, season in seasons]
     if len(seasons) > 1:
@@ -639,6 +681,8 @@ def _comparison_text(comparison: GaezComparisonResult | None) -> str:
 
 
 def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
+    """Score the crop under each CMIP6 scenario and period (the --gcm models averaged)
+    and print the report; with gis, add a layer for each."""
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -703,6 +747,15 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
 
 
 def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
+    """Compare the baseline with each projection and print the change, the opportunity
+    and loss zones, the alternative crops and the land tenure context; with gis,
+    add their layers.
+
+    The baseline is scored here without imagery, so every zone's confidence
+    counts the CMIP6 signal alone: "low". Alternatives are ranked on each
+    profile's `thresholds` block only, as adjusted for this run's water regime
+    (core/opportunity/transition_recommender.py says what that leaves out).
+    """
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -912,6 +965,8 @@ _RUNNERS = {"describe": run_describe, "predict": run_predict, "prescribe": run_p
 
 
 def _run(args: argparse.Namespace) -> None:
+    """Run the phase; with --out, copy the report into the folder and write the files
+    once the phase has finished."""
     runner = _RUNNERS[args.phase]
     if args.out is None:
         runner(args)
@@ -939,6 +994,7 @@ def _replace_what_the_console_cannot_show() -> None:
 
 
 def main() -> None:
+    """The `groundshift` command's entry point (pyproject.toml, [project.scripts])."""
     _replace_what_the_console_cannot_show()
     parser = build_arg_parser()
     args = parser.parse_args()

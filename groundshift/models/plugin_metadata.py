@@ -1,3 +1,5 @@
+"""What a plugin declares about itself (GroundshiftPlugin.metadata)."""
+
 from dataclasses import dataclass
 from typing import Literal
 
@@ -10,6 +12,15 @@ PHASES = ("describe", "predict")
 
 @dataclass
 class PluginMetadata:
+    """A plugin's identity, its data, the phases it runs in and its threat tier.
+
+    threat_tier says how the aggregator combines its modifier (core/aggregator.py):
+    existential caps the score, stress multiplies it, custom multiplies it raised
+    to custom_weight. The plugin copies both into its modifier's metadata, which
+    is where the aggregator reads them. Raises ValueError for an unknown tier, or
+    a phase_applicability that is empty or names anything but describe and predict.
+    """
+
     plugin_id: str
     name: str
     version: str

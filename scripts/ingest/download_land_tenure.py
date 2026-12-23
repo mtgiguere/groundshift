@@ -51,6 +51,7 @@ LICENSE = "CC BY-NC 4.0"
 _COLUMNS = ["ISO_Alpha_3_code", "age_18_plus", "allprop_security", "PRINDEX_WT"]
 _ADULT = "1"  # age_18_plus: 0 = 15-17, 1 = 18 and over, 100 = refused
 _INSECURE = "0"  # allprop_security: 0 insecure, 1 secure, 2 don't know / refused
+# Every answer counts, "don't know / refused" too, as Prindex counts it among all adults.
 _ANSWERED = {"0", "1", "2"}
 
 
@@ -60,11 +61,12 @@ _ANSWERED = {"0", "1", "2"}
 
 
 def _adults(frame: pd.DataFrame) -> pd.DataFrame:
+    """Respondents 18 and over with an allprop_security answer (_ANSWERED)."""
     return frame[(frame["age_18_plus"] == _ADULT) & frame["allprop_security"].isin(_ANSWERED)]
 
 
 def insecure_share(frame: pd.DataFrame, weight: str = "PRINDEX_WT") -> float:
-    """Weighted share of adults insecure about at least one property."""
+    """Weighted share (0-1) of adults insecure about at least one property."""
     adults = _adults(frame)
     weights = pd.to_numeric(adults[weight])
     insecure = adults["allprop_security"] == _INSECURE
@@ -81,6 +83,7 @@ def national_shares(frame: pd.DataFrame) -> dict[str, dict]:
 
 
 def write_national_shares(zip_path: Path, out_path: Path) -> Path:
+    """Write every country's share, with its source, licence and method, as JSON."""
     with zipfile.ZipFile(zip_path) as zf, zf.open(CSV_NAME) as f:
         frame = pd.read_csv(f, usecols=_COLUMNS, dtype=str, keep_default_na=False)
     data = {
@@ -121,6 +124,7 @@ def _open(url: str):
 
 
 def download(dest: Path, url: str = PRINDEX_URL) -> Path:
+    """Fetch url to dest, over https only, redirects included (OSError otherwise)."""
     with _open(url) as response:
         if not response.geturl().startswith("https://"):
             raise OSError(f"Download ended off https: {response.geturl()}")
@@ -129,6 +133,8 @@ def download(dest: Path, url: str = PRINDEX_URL) -> Path:
 
 
 def download_land_tenure(dest_dir: Path = DATA_DIR) -> Path:
+    """Download the microdata unless its zip is there, then write the national shares;
+    returns the JSON's path."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     zip_path = dest_dir / ZIP_NAME
     if not zip_path.exists():

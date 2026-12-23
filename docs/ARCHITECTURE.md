@@ -9,17 +9,17 @@ For plugin development, see [PLUGIN.md](PLUGIN.md).
 
 ## Design Principles
 
-**Ground truth before models.** Satellite-observed signals are the primary evidence stream. Climate model projections provide context and forward projection, but where observed imagery diverges from model predictions, that divergence is the signal — not noise to be corrected.
+**Climate first; observation as a check.** Suitability is scored from climate: the crop's requirements, FAO's methods where FAO has them, and the climate data named on every output. Satellite imagery is optional (`--imagery`). Where observed vegetation (Sentinel-2 NDVI; Landsat's NDVI trend) disagrees with the climate score, the disagreement is reported as a signal, not corrected away.
 
-**Confidence is a first-class output.** Every suitability surface is accompanied by a confidence surface. The platform is honest about where data is sparse, where models disagree, and where conclusions are speculative.
+**Say what might not be true.** Every result names the data and models that produced it, and carries caveats: uncited thresholds, limits the profile cannot score, inputs held at their normals, and each method's known weaknesses. Calibration anchors, places where a crop is known to grow well or known to be under stress, are scored on every describe run, and an anchor that scores below its floor raises an alert. Opportunity and loss zones carry a confidence tier, set by how many independent signals agree. A per-cell confidence surface exists in the result model, but it is not reported yet. With no plugins it is 1 everywhere.
 
-**Plugins are modifiers, not replacements.** The core pipeline owns suitability scoring. Plugins submit signed modifiers — adjustments with confidence weights — that the core aggregates. No plugin can override the core calculation unilaterally.
+**Plugins can only lower a score.** The climate envelope owns suitability. A plugin submits modifiers: a factor between 0 and 1, with a probability and a confidence. The aggregator applies them by threat tier, and no plugin can raise a score above the envelope's (see Suitability Model). No plugin ships today; PLUGIN.md documents the contract.
 
-**Crop profiles are configuration, not code.** Adding a crop means writing a YAML file. The pipeline is generic. This keeps the codebase stable as the crop library grows.
+**Crop profiles are configuration, not code.** Adding a crop means writing a YAML file, and the pipeline stays generic. Every threshold in a profile cites its source, or says why it cannot (`uncited`); the loader refuses one that does neither.
 
-**The pipeline has no knowledge of clients.** The pipeline writes artifacts (PostGIS surfaces, dated GeoJSON exports, COG rasters on S3). The REST API delivers those artifacts. No pipeline code knows or cares whether a client is a web app, a mobile app, or an offline CivTAK instance.
+**The pipeline has no knowledge of clients.** The pipeline writes files: the console report, GIS files (`--out`), and zone JSON (`scripts/export_emerging.py`). Clients read those files, whether that is the QGIS plugin, any GIS, or the REST API, and no pipeline code knows which one will. A run database and cloud storage are planned, not built.
 
-**TDD throughout.** Every component is tested before it is implemented. No untested code merges. This applies equally to human-written and AI-assisted code.
+**TDD throughout.** Every component is tested before it is implemented, and no untested code merges. This applies equally to human-written and AI-assisted code. Unit tests are not enough on their own: real-data integration tests run each phase end to end, and expected values come from outside sources (FAO-56's worked examples, GAEZ's tables) where possible.
 
 ---
 
@@ -28,55 +28,46 @@ For plugin development, see [PLUGIN.md](PLUGIN.md).
 ### Pipeline
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         Groundshift                             │
-│                                                                 │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────┐  │
-│  │  Data Layer  │    │  Core Engine │    │  Output Layer    │  │
-│  │              │    │              │    │                  │  │
-│  │  CMIP6       │───▶│  Envelope    │───▶│  Suitability     │  │
-│  │  Sentinel-2  │    │  Scorer      │    │  Surfaces        │  │
-│  │  Landsat     │───▶│              │    │                  │  │
-│  │  FAO GAEZ    │    │  Imagery     │───▶│  Change          │  │
-│  │  SoilGrids   │───▶│  Analyzer    │    │  Detection Maps  │  │
-│  │  JRC Water   │    │              │    │                  │  │
-│  │  SPAM        │    │  Opportunity │───▶│  Opportunity     │  │
-│  │              │    │  Scorer      │    │  Zone Atlas      │  │
-│  └──────────────┘    │              │    │                  │  │
-│                      │  Plugin      │───▶│  Confidence      │  │
-│  ┌──────────────┐    │  Aggregator  │    │  Surfaces        │  │
-│  │  Crop        │    │              │    │                  │  │
-│  │  Profiles    │───▶│              │    │  GeoJSON/MBTiles │  │
-│  │  (YAML)      │    └──────────────┘    └────────┬─────────┘  │
-│  └──────────────┘           ▲                     │            │
-│                             │                     ▼            │
-│  ┌──────────────────────────┴──────────────────────────────┐   │
-│  │                      Plugin Registry                     │   │
-│  │  climate_envelope │ imagery │ plugins (by phase)        │   │
-│  └──────────────────────────────────────────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
+Data, downloaded once by scripts/ingest/ (gitignored; licences in each script)
+  WorldClim 2.1   1970–2000 normals; historical monthly weather (any period 1960–2021);
+                  CMIP6 downscaled projections; elevation; solar radiation, wind and
+                  vapour pressure (held at their normals)
+  ERA5            annual means only (--source era5)
+  GAEZ v4 tables  agro-climatic constraints (wheat, maize, cacao)
+  GAEZ v5 layers  comparison only (--gaez)
+  Monfreda 2008   harvested area: where anchors are judged
+  Sentinel-2, Landsat   observed NDVI (--imagery)
+  Prindex         land-tenure insecurity: Prescribe context, never scored
+        │
+        ▼
+Crop profile (crop_profiles/*.yaml)  +  run settings (climate_variables.yaml: ET0, dry months)
+        │
+        ▼
+Core engine (groundshift/core)
+  envelope     thresholds and GAEZ v4 seasons → a 0–1 score per cell: the gate
+  plugins      modifiers that can only lower the score (none ship today)
+  calibration  anchors scored against their floors; alerts
+  reference    agreement with GAEZ v5
+  imagery      divergence from observed NDVI; NDVI trend
+  phases       describe (now) → predict (CMIP6) → prescribe (change, zones, transitions)
+        │
+        ▼
+Outputs: console report · GIS files (--out) · zone JSON (scripts/export_emerging.py)
 ```
 
 ### Delivery
 
 ```
-  Pipeline Output Artifacts
-  (PostGIS + S3 COGs + dated GeoJSON)
-              │
-              ▼
-      ┌───────────────┐
-      │   REST API    │
-      │   (FastAPI)   │
-      └───────┬───────┘
-              │
-   ┌──────────┼──────────┐
-   │          │          │
-   ▼          ▼          ▼
-Web App   Mobile App   Offline
-                       (CivTAK / KMZ)
+groundshift run ... [--out folder]
+   ├── console report: provenance, caveats, anchors, GAEZ v5 agreement
+   ├── --out: GeoTIFF + GeoPackage + run.json + report.txt ──▶ QGIS plugin, ArcGIS Pro, any GIS
+   └── scripts/export_emerging.py ──▶ data/results/emerging/*.json ──▶ REST API (FastAPI)
+
+Planned: a run database (PostGIS), cloud storage, web and mobile apps, offline packages
+(MBTiles, KMZ) built after each run.
 ```
 
-The API layer is the only boundary between pipeline artifacts and clients. All three client types consume the same API. Offline packages are pre-generated artifacts served via the API — not a separate pipeline.
+Clients read files the pipeline wrote, and none reaches into the engine. The QGIS plugin runs the engine as its own program and loads its `--out` files. The REST API serves the zone JSON and any MBTiles files on disk. Offline packages are planned: `scripts/export_mbtiles.py` and `scripts/export_kmz.py` are library functions that nothing calls yet, and they read `lat`/`lon` coordinates where the engine's grids have `y`/`x`.
 
 ---
 
@@ -84,182 +75,112 @@ The API layer is the only boundary between pipeline artifacts and clients. All t
 
 ```
 groundshift/
-│
-├── groundshift/                  # Core Python package
+├── groundshift/                         # The engine
+│   ├── __main__.py                      # python -m groundshift
+│   ├── cli.py                           # groundshift run (describe | predict | prescribe) and groundshift list
 │   ├── core/
-│   │   ├── envelope/
-│   │   │   ├── threshold.py             # ✓ ClimateThreshold — trapezoid scoring, float | DataArray
-│   │   │   ├── scorer.py                # ✓ EnvelopeScorer — Liebig's min, float | DataArray
-│   │   │   ├── profile_loader.py        # ✓ envelope_scorer_from_profile(dict) → EnvelopeScorer
-│   │   │   ├── yaml_loader.py           # ✓ load_profile_from_yaml(Path) → dict — I/O boundary
-│   │   │   ├── climate_source.py        # ✓ ClimateDataSource ABC — fetch(variable, region, time_range)
-│   │   │   ├── climate_envelope.py      # ✓ compute_envelope(profile, source, region, time_range) → DataArray
-│   │   │   ├── worldclim_source.py      # ✓ WorldClimSource (1970-2000 published normals) + WorldClimElevationSource
-│   │   │   ├── monthly.py               # ✓ MonthlyClimate, MonthlyClimateProvider ABC, BIOCLIM calculators
-│   │   │   ├── monthly_source.py        # ✓ MonthlyClimateSource — any monthly provider + calculators = ClimateDataSource
-│   │   │   ├── et0.py                   # ✓ ET0, one method a run: FAO-56 Penman-Monteith (default; WorldClim radiation, wind, humidity held) or Hargreaves
-│   │   │   ├── water_balance.py         # ✓ dry months, on the run's ET0
-│   │   │   ├── calculators.py           # ✓ load_calculators — climate_variables.yaml: how derived variables are computed
-│   │   │   ├── manifest_provider.py     # ✓ ManifestProvider — an organisation's own monthly GeoTIFFs, averaged onto WorldClim's grid
-│   │   │   ├── worldclim_monthly_provider.py  # ✓ WorldClimNormalsProvider (1970-2000) + WorldClimHistoricalProvider (any period 1960-2021)
-│   │   │   ├── era5_source.py           # ✓ ERA5Source — NetCDF-backed ClimateDataSource, period recorded at download
-│   │   │   ├── worldclim_future_source.py # ✓ WorldClimFutureSource + WorldClimCMIP6Provider — monthly CMIP6 projections, variables per model, models averaged
-│   │   │   └── soil_matcher.py          # SoilGrids integration — planned
+│   │   ├── envelope/                    # The climate envelope: every score starts here
+│   │   │   ├── threshold.py             # ClimateThreshold: trapezoid scoring of one variable
+│   │   │   ├── scorer.py                # EnvelopeScorer: Liebig's minimum over thresholds
+│   │   │   ├── profile_loader.py        # envelope_scorer_from_profile(dict) → EnvelopeScorer
+│   │   │   ├── yaml_loader.py           # load_profile_from_yaml: reads a profile and refuses what can't be true
+│   │   │   ├── climate_envelope.py      # compute_envelope: thresholds and seasons → 0–1 score; scored_variables, uses_et0
+│   │   │   ├── water.py                 # for_water_regime: rain-fed, irrigated, --rainfall, --inputs applied to a profile
+│   │   │   ├── caveats.py               # profile_caveats: what might not be true, printed with every result
+│   │   │   ├── ecocrop.py               # FAO Ecocrop growing season (planting window; no shipped profile uses it)
+│   │   │   ├── gaez_profile.py          # GAEZ v4 annual crop types: temperature profile and heat units (fc1)
+│   │   │   ├── winter.py                # GAEZ v4 winter crops: dormancy, cold kill (snow-adjusted), vernalization
+│   │   │   ├── perennial.py             # GAEZ v4 perennials (cacao): the year's temperature profile, humidity, Table 4-1
+│   │   │   ├── crop_water.py            # GAEZ v4 crop water balance (fc2) and reference balance (growing period)
+│   │   │   ├── agro_climatic.py         # GAEZ v4 agro-climatic constraints (fc3), Appendix 5-1
+│   │   │   ├── daily.py                 # monthly climate → GAEZ's pseudo-daily weather (seasonal curve, even rain)
+│   │   │   ├── et0.py                   # ET0, one method a run: FAO-56 Penman-Monteith (default) or Hargreaves
+│   │   │   ├── water_balance.py         # dry_months: months with rainfall below a fraction of ET0
+│   │   │   ├── humidity.py              # relative humidity from WorldClim vapour pressure (FAO-56 Eqs. 11, 12, 19), held
+│   │   │   ├── calculators.py           # load_calculators, load_et0: climate_variables.yaml's definitions
+│   │   │   ├── monthly.py               # MonthlyClimate, MonthlyClimateProvider, the bioclim calculators
+│   │   │   ├── monthly_source.py        # MonthlyClimateSource: a monthly provider + calculators + ET0 = a ClimateDataSource
+│   │   │   ├── climate_source.py        # ClimateDataSource ABC: fetch(variable, region, time_range), provenance
+│   │   │   ├── worldclim_monthly_provider.py  # WorldClim 1970–2000 normals; any period 1960–2021 from historical weather
+│   │   │   ├── worldclim_future_source.py     # WorldClim CMIP6 projections: each model on its own, then averaged
+│   │   │   ├── worldclim_source.py      # WorldClim bioclim layers and WorldClimElevationSource
+│   │   │   ├── manifest_provider.py     # an organisation's own monthly GeoTIFFs, averaged onto WorldClim's grid
+│   │   │   └── era5_source.py           # ERA5: annual temperature, rainfall and altitude only
 │   │   ├── phases/
-│   │   │   ├── describe.py              # ✓ DescribePhaseRunner — climate + optional imagery → DescribeResult
-│   │   │   ├── predict.py               # ✓ PredictPhaseRunner — CMIP6 × scenarios × horizons → PredictResult
-│   │   │   └── prescribe.py             # ✓ PrescribePhaseRunner — delta surfaces from DescribeResult + PredictResult
-│   │   ├── imagery/
-│   │   │   ├── imagery_source.py        # ✓ ImagerySource ABC — fetch(variable, region, time_range) → DataArray
-│   │   │   ├── sentinel2_source.py      # ✓ Sentinel2Source — GeoTIFF-backed ImagerySource (NDVI)
-│   │   │   ├── divergence.py            # ✓ compute_divergence(SuitabilityResult, ndvi) → DivergenceResult
-│   │   │   ├── landsat_source.py        # ✓ LandsatSource — pre-computed OLS trend GeoTIFF (NDVI/year)
-│   │   │   └── change_detector.py       # Multi-temporal change detection — planned
+│   │   │   ├── describe.py              # DescribePhaseRunner: suitability now, optional imagery and GAEZ v5
+│   │   │   ├── predict.py               # PredictPhaseRunner: suitability per scenario and period
+│   │   │   └── prescribe.py             # PrescribePhaseRunner: change surfaces (projected − current)
+│   │   ├── calibration/
+│   │   │   ├── anchor_loader.py         # load_anchors_from_profile → CalibrationAnchor list
+│   │   │   ├── anchor_scorer.py         # score_anchors: each anchor against its floor; alerts
+│   │   │   └── crop_area.py             # Monfreda harvested area on the score grid: anchors judged where the crop grows
 │   │   ├── reference/
-│   │   │   ├── gaez_source.py           # ✓ GaezSource — a FAO GAEZ v5 layer (suitability index or climate-only fc0; 0–1), FAO's own file names
-│   │   │   └── gaez_comparison.py       # ✓ compare_with_gaez(SuitabilityResult, gaez) → GaezComparisonResult
-│   │   ├── context/
-│   │   │   └── land_tenure.py           # ✓ LandTenureContext — Prindex national tenure insecurity, shown beside prescribe's recommendations, never scored
+│   │   │   ├── gaez_source.py           # GaezSource: a GAEZ v5 layer (suitability index or climate-only fc0)
+│   │   │   └── gaez_comparison.py       # compare_with_gaez: r, mean difference, mean absolute difference
+│   │   ├── imagery/
+│   │   │   ├── imagery_source.py        # ImagerySource ABC
+│   │   │   ├── sentinel2_source.py      # Sentinel-2 NDVI composite (GeoTIFF)
+│   │   │   ├── landsat_source.py        # Landsat NDVI trend, NDVI/year (GeoTIFF)
+│   │   │   └── divergence.py            # climate suitability minus observed NDVI rescaled to 0–1
 │   │   ├── opportunity/
-│   │   │   ├── gain_zone_detector.py    # ✓ GainZoneDetector — low current suitability + positive delta → mask
-│   │   │   ├── loss_zone_detector.py    # ✓ LossZoneDetector — high current suitability + negative delta → mask
-│   │   │   ├── transition_recommender.py # ✓ TransitionRecommender — Jaccard envelope overlap across candidate crops
-│   │   │   └── emergence_detector.py    # Multi-signal confidence tiers — planned
-│   │   ├── aggregator.py                # ✓ three-tier aggregation (existential/stress/custom), envelope gate
-│   │   ├── scorer.py                    # ✓ runs the phase's plugins against the envelope; result names each plugin and its data
-│   │   └── utils/
-│   │       └── raster.py                # ✓ geodataframe_to_modifier — rasterize GeoDataFrame to SuitabilityModifier
-│   │
-│   ├── api/
-│   │   ├── app.py                       # ✓ create_app(profiles_dir, results_dir, plugin_data_dir) — FastAPI factory, testable
-│   │   └── routes/
-│   │       ├── crops.py                 # ✓ GET /api/v1/crops, GET /api/v1/crops/{id}
-│   │       ├── regions.py               # ✓ GET /api/v1/regions, GET /api/v1/regions/{id}
-│   │       ├── emerging.py              # ✓ GET /api/v1/crops/{id}/emerging — serves pre-computed JSON results
-│   │       ├── runs.py                  # ✓ GET /api/v1/runs — lists results, filterable by crop_id / region_id
-│   │       ├── packages.py              # ✓ GET /api/v1/packages, GET /api/v1/packages/{crop}/{region} — streams MBTiles
-│   │       ├── transitions.py           # ✓ GET /api/v1/crops/{id}/transitions — Jaccard envelope ranking
-│   │       └── plugins.py               # ✓ GET /api/v1/plugins — lists all plugins with available/unavailable status
-│   │
+│   │   │   ├── gain_zone_detector.py    # opportunity zones: below 0.3 now, rising by more than 0.1
+│   │   │   ├── loss_zone_detector.py    # loss zones: 0.3 or more now, falling by more than 0.1
+│   │   │   └── transition_recommender.py  # alternative crops by overlap of their `thresholds` (seasonal crops: see Phase 3)
+│   │   ├── context/
+│   │   │   └── land_tenure.py           # Prindex national tenure insecurity: Prescribe context, never scored
+│   │   ├── aggregator.py                # plugin modifiers by threat tier; the envelope is the ceiling
+│   │   ├── scorer.py                    # runs a phase's plugins against the envelope; names each plugin's data
+│   │   ├── grid.py                      # require_same_grid, on_grid: no silent mixing of grids
+│   │   └── utils/raster.py              # geodataframe_to_modifier: rasterize polygons to a modifier
 │   ├── plugins/
-│   │   ├── base.py                      # ✓ GroundshiftPlugin ABC (5-method contract)
-│   │   ├── registry.py                  # ✓ register, get, list_plugins; duplicate guard
-│   │   ├── auto_registry.py           # ✓ build_plugin_registry(plugin_data_dir) — no plugin ships today
-│   │   └── layer_io.py                  # ✓ read_layer — a plugin's NetCDF layer, clipped, north first
-│   │
-│   ├── models/
-│   │   ├── bounding_box.py              # ✓ WGS84 bounding box with validation
-│   │   ├── layer_data.py                # ✓ typed spatial data container (data: xr.DataArray)
-│   │   ├── plugin_metadata.py           # ✓ plugin identity, threat_tier, custom_weight
-│   │   ├── suitability_modifier.py      # ✓ factor_value/probability/confidence as DataArrays
-│   │   ├── suitability_result.py        # ✓ score/confidence as DataArrays
-│   │   ├── divergence_result.py         # ✓ DivergenceResult — signed climate-vs-observed surface
-│   │   ├── describe_result.py           # ✓ DescribeResult — suitability + optional divergence + optional trend
-│   │   ├── predict_result.py            # ✓ PredictResult / PredictProjection — suitability per scenario+horizon
-│   │   ├── prescribe_result.py          # ✓ PrescribeResult / ChangeProjection — delta surface per scenario+horizon
-│   │   ├── opportunity_zone.py          # ✓ OpportunityZone / OpportunityZoneResult — gain-zone mask per scenario+horizon
-│   │   ├── loss_zone.py                 # ✓ LossZone / LossZoneResult — loss-zone mask per scenario+horizon
-│   │   ├── transition_result.py         # ✓ TransitionSuggestion / TransitionResult — ranked alternative crops
-│   │   ├── trend_result.py              # ✓ TrendResult — per-pixel NDVI/year slope DataArray
-│   │   ├── time_range.py                # ✓ start/end with scenario and horizon support
-│   │   ├── calibration_anchor.py        # ✓ CalibrationAnchor — role-validated reference zone
-│   │   └── anchor_score.py              # ✓ AnchorScore — per-run score + alert result
-│   │
-│   ├── db/
-│   │   ├── migrations/                  # Alembic migrations
-│   │   └── spatial_store.py             # PostGIS interface
-│   │
-│   ├── calibration/
-│   │   ├── anchor_loader.py             # ✓ load_anchors_from_profile(dict) → list[CalibrationAnchor]
-│   │   ├── anchor_scorer.py             # ✓ score_anchors(result, anchors, crop_area=) → list[AnchorScore]
-│   │   └── crop_area.py                 # ✓ MonfredaSource, area_on_grid: anchors judged where the crop is grown
-│   │
-│   ├── regions/
-│   │   ├── __init__.py
-│   │   └── resolver.py                  # ✓ resolve_region(id) → BoundingBox; region_countries(id) → the countries it is named for
-│   │
-│   ├── outputs/
-│   │   └── gis.py                       # ✓ GisOutput: a run's grids as GeoTIFF, anchors as GeoPackage, run.json + report.txt; provenance in every layer's metadata
-│   └── cli.py                           # ✓ run_describe + run_predict + run_prescribe; groundshift run --phase describe|predict|prescribe [--out folder]
+│   │   ├── base.py                      # GroundshiftPlugin ABC (the contract; see PLUGIN.md)
+│   │   ├── registry.py                  # PluginRegistry: register, get, list; duplicate ids refused
+│   │   ├── auto_registry.py             # build_plugin_registry: empty today, no plugin ships
+│   │   └── layer_io.py                  # read_layer: a plugin's NetCDF layer, clipped, north first
+│   ├── models/                          # Dataclasses passed between stages (results, zones, anchors, modifiers, BoundingBox, TimeRange)
+│   ├── regions/resolver.py              # resolve_region, region_countries: the named regions
+│   ├── outputs/gis.py                   # GisOutput: grids as GeoTIFF, anchors as GeoPackage, run.json, report.txt
+│   └── api/                             # FastAPI: create_app(profiles_dir, results_dir, mbtiles_dir, plugin_data_dir)
+│       └── routes/                      # crops, regions, emerging, runs, packages, transitions, plugins
 │
-├── crop_profiles/
-│   ├── coffee.yaml                      # ✓ Coffea arabica — literature optimum + Ecocrop limits, cited; Sidama/Huila/Pacific coast anchors
-│   ├── wine_grape.yaml                  # ✓ Vitis vinifera — Bordeaux/Mendoza/Guadalquivir anchors
-│   ├── olive.yaml                       # ✓ Olea europaea — Levant/Sfax/Jaén anchors
-│   ├── wheat.yaml                       # ✓ Triticum aestivum — Karacadağ/Punjab/Rajasthan anchors
-│   ├── maize.yaml                       # ✓ Zea mays — Iowa/Jimma/NE Brazil anchors
-│   ├── cacao.yaml                       # ✓ Theobroma cacao — Côte d'Ivoire/Ashanti/Sulawesi anchors
-│   └── tea.yaml                         # ✓ Camellia sinensis — literature bands + bio 5 heat limit, cited; Darjeeling/Kericho/Assam anchors
-│
-├── tests/
-│   ├── unit/
-│   │   ├── conftest.py                  # ✓ make_plugin fixture (DataArray fields, threat_tier)
-│   │   ├── core/
-│   │   │   ├── envelope/                # ✓ test_threshold, test_envelope_scorer, test_profile_loader, test_climate_envelope, test_worldclim_source
-│   │   │   ├── phases/                  # ✓ test_describe_phase_runner, test_predict_phase_runner, test_prescribe_phase_runner
-│   │   │   ├── opportunity/             # ✓ test_gain_zone_detector, test_loss_zone_detector
-│   │   │   ├── utils/                   # ✓ test_raster
-│   │   │   ├── test_aggregator.py       # ✓ three-tier logic, probability/expected value, property tests
-│   │   │   └── test_scorer.py           # ✓
-│   │   ├── models/                      # ✓ all models covered
-│   │   ├── plugins/                     # ✓ test_plugin_base, test_registry, test_auto_registry, test_layer_io
-│   │   ├── regions/                     # ✓ test_resolver.py
-│   │   ├── api/                         # ✓ test_crops, test_regions, test_emerging, test_runs, test_packages, test_transitions, test_plugins
-│   │   ├── scripts/                     # ✓ test_download_worldclim, test_download_era5, test_download_sentinel2, test_download_landsat, test_mutation_audit
-│   │   ├── outputs/                     # ✓ test_gis.py
-│   │   ├── test_cli.py                  # ✓ argument parsing, run_describe, run_predict, run_prescribe, --source, --baseline, --imagery
-│   │   ├── test_cli_files.py            # ✓ --out: the files each phase writes, and the provenance they carry
-│   │   ├── test_cli_list.py             # ✓ groundshift list: crops, regions and options, read where a run reads them
-│   │   └── qgis_plugin_core/            # ✓ the plugin's engine link and styles, no QGIS needed (runs in CI)
-│   ├── in_qgis/                         # ✓ plugin tests run with QGIS's own Python (unittest; skipped elsewhere)
-│   ├── integration/
-│   │   └── test_describe_phase_smoke.py # ✓ WorldClim + ERA5 + Sentinel-2 + Landsat smoke tests (skip if data absent)
-│   └── fixtures/                        # synthetic datasets — not yet written
-│
-├── docs/
-│   ├── ARCHITECTURE.md                  # This file
-│   ├── PLUGIN.md
-│   ├── data_licenses.md
-│   └── data_sources.md
-│
-├── data/
-│   ├── worldclim/10m/                   # WorldClim GeoTIFFs (downloaded by ingest script, gitignored)
-│   ├── era5/                            # ERA5 NetCDF files (downloaded by ingest script, gitignored)
-│   ├── sentinel2/                       # Sentinel-2 NDVI GeoTIFFs (downloaded by ingest script, gitignored)
-│   ├── landsat/                         # Landsat NDVI trend GeoTIFFs (downloaded by ingest script, gitignored)
-│   ├── cmip6/                           # CMIP6 projection NetCDFs (downloaded by ingest script, gitignored)
-│   └── plugin_data/                     # Pre-processed plugin NetCDFs (gitignored); naming: {plugin_id}_{variable}_{scenario}_{horizon}.nc
+├── crop_profiles/                       # One YAML per crop; the file name is the --crop id
+│   ├── coffee.yaml                      # Coffea arabica: literature optimum, Sys et al. dry-month and cold-night classes, Ecocrop limits
+│   ├── tea.yaml                         # Camellia sinensis: literature bands, bio 5 heat limit
+│   ├── wine_grape.yaml                  # Vitis vinifera: Jones's growing-season temperature, Ecocrop rainfall
+│   ├── olive.yaml                       # Olea europaea: Ecocrop rainfall (cited); temperature uncited
+│   ├── wheat.yaml                       # Triticum aestivum: GAEZ v4's spring, winter, sub-tropical and tropical highland wheat
+│   ├── maize.yaml                       # Zea mays: GAEZ v4's tropical lowland, tropical highland and temperate maize
+│   └── cacao.yaml                       # Theobroma cacao: GAEZ v4's common and hybrid cocoa, a perennial
+├── climate_variables.yaml               # Run settings: ET0 method and wind height; dry-month fraction
 │
 ├── scripts/
-│   ├── __init__.py
-│   ├── export_emerging.py               # ✓ runs prescribe pipeline, writes emerging zone JSON for API
-│   ├── export_mbtiles.py                # ✓ converts zone mask (xr.DataArray) to MBTiles for CivTAK offline
-│   ├── export_kmz.py                    # ✓ converts zone mask to KMZ (ZIP/KML) for CivTAK polygon overlays
-│   ├── build_qgis_plugin.py             # ✓ packages qgis_plugin/groundshift_qgis as a zip for QGIS's Install from ZIP
-│   ├── mutation_audit.py                # ✓ random-sample operator-flip mutation tester (47 candidates, 11 target files)
-│   ├── check_et0.py                     # ✓ checks Hargreaves ET0 against the run's FAO-56 Penman-Monteith (WorldClim 1970-2000), as FAO-56 asks per region
-│   └── ingest/                          # One-time and scheduled ingestion
-│       ├── __init__.py
-│       ├── download_worldclim.py        # ✓ downloads WorldClim v2.1 normals (bioclim + monthly, with vapour pressure, solar radiation and wind) and elevation to data/worldclim/10m/
-│       ├── download_worldclim_historical.py # ✓ averages WorldClim historical monthly weather over a period (default 1981-2000) to data/worldclim/10m/<period>/
-│       ├── download_era5.py             # ✓ downloads ERA5 reanalysis to data/era5/ (requires cdsapi)
-│       ├── download_sentinel2.py        # ✓ downloads Sentinel-2 NDVI composite via AWS Earth Search (free)
-│       ├── download_worldclim_future.py # ✓ downloads WorldClim CMIP6 downscaled monthly projections (free, ~1.6 GB for defaults)
-│       ├── download_landsat.py          # ✓ downloads Landsat C2 L2 via AWS Earth Search, computes OLS trend (free)
-│       └── download_land_tenure.py      # ✓ Prindex round two microdata → weighted national tenure insecurity → data/context/prindex_2024_national.json
+│   ├── ingest/                          # Downloads: WorldClim (normals, historical, CMIP6), ERA5, GAEZ v5 layers,
+│   │                                    #   GAEZ v4 tables, Monfreda, Prindex, Sentinel-2, Landsat
+│   ├── fixtures/                        # Build the committed CI fixtures (CRU TS clips, ETOPO1 elevation)
+│   ├── check_et0.py                     # Hargreaves against Penman-Monteith in a region (FAO-56 asks for it)
+│   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
+│   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
+│   ├── export_emerging.py               # prescribe → zone JSON for the API
+│   ├── export_mbtiles.py, export_kmz.py # zone mask → MBTiles / KMZ (library functions; not wired in)
+│   └── build_qgis_plugin.py             # zips qgis_plugin/groundshift_qgis for QGIS's Install from ZIP
 │
-├── qgis_plugin/
-│   └── groundshift_qgis/                # ✓ QGIS plugin: runs the engine as its own program, loads run.json's layers styled
-│       ├── engine.py                    # command, environment, choices, run.json (no QGIS: tested in CI)
-│       ├── styles.py                    # colours and scales per layer kind (no QGIS: tested in CI)
-│       ├── runner.py                    # EngineProcess: QProcess, UTF-8 output, cancel
-│       ├── qgis_layers.py               # load_run: one group, styled layers, provenance in each layer's metadata
-│       ├── dialog.py                    # the window: choices from groundshift list --json, run, report, load
-│       └── plugin.py                    # menu entry and toolbar button
+├── qgis_plugin/groundshift_qgis/        # QGIS plugin: runs the engine as its own program, loads run.json's layers styled
 │
-├── infrastructure/
-│   └── aws/                             # Lambda, S3, RDS terraform/CDK
+├── tests/
+│   ├── unit/                            # One folder per package; runs in CI
+│   │   ├── crops/                       # each shipped profile loads and scores as cited
+│   │   ├── science/                     # every crop on real CRU TS climate clips, offline (tests/fixtures/cruts)
+│   │   └── qgis_plugin_core/            # the plugin's QGIS-free parts
+│   ├── integration/                     # real data end to end (WorldClim, CMIP6, GAEZ, Monfreda, Prindex); skipped when absent
+│   ├── in_qgis/                         # plugin tests with QGIS's own Python (skipped elsewhere)
+│   └── fixtures/                        # CRU TS 4.10 clips (ODbL, with NOTICE) and ETOPO1 elevation, both real data
 │
+├── data/                                # Gitignored. Each ingest script says what goes where:
+│   │                                    #   worldclim/10m (normals; <period>/ for historical), worldclim/future,
+│   │                                    #   era5, gaez, monfreda, context, sentinel2, landsat, plugin_data,
+│   │                                    #   results/emerging and mbtiles (read by the API)
+├── docs/                                # ARCHITECTURE.md (this file), PLUGIN.md, USAGE.md
+├── .github/workflows/ci.yml             # ruff, the unit and science tests, pip-audit
 ├── pyproject.toml
 └── README.md
 ```
@@ -268,93 +189,108 @@ groundshift/
 
 ## Three-Phase Pipeline
 
-Each analysis run executes one or more phases in sequence. Phases share a common spatial context (bounding box, crop profile, scenarios) and write to the same output store.
+Each run executes one phase. Phases share a region, a crop profile and a baseline, and Prescribe runs Describe and Predict itself.
 
 ### Phase 1: Describe
 
-**Question:** What is actually happening right now?
+**Question:** What is happening now?
 
 **Inputs:**
-- Crop profile climate envelope
-- Current climatological baselines (WorldClim / ERA5)
-- Sentinel-2 seasonal composites (most recent 2 years)
-- Landsat time series (full archive where available)
-- SoilGrids soil properties
-- JRC Global Surface Water
+- The crop profile, in its water regime (`--water`, `--rainfall`, `--inputs`).
+- The baseline climate:
+  - WorldClim 2.1 averaged over 1981–2000 by default (`--baseline`: any period from 1960 to 2021, or 1970–2000 for the published normals);
+  - or your own monthly GeoTIFFs (a manifest);
+  - or ERA5 annual means (`--source era5`).
+- Optional imagery: a Sentinel-2 NDVI composite, the median over one calendar year (2023 by default); and the Landsat NDVI trend, an OLS slope over 1985 to the end year (2023 by default).
+- Monfreda harvested area, where the anchors are judged.
+- GAEZ v5 layers, for comparison (`--gaez`).
+- Planned: SoilGrids soil properties, JRC Global Surface Water.
 
 **Outputs:**
-- Current suitability surface with confidence
-- NDVI divergence surface — where do projections and satellite imagery disagree? (`--imagery sentinel2`)
-- Historical NDVI trend slope — per-pixel OLS over full Landsat archive, 1985–present (`--imagery landsat`)
-- Stress signal onset dates — when did decline begin in already-stressed zones? (planned)
-- Calibration anchor scores with alerts for below-threshold origin and production zones
+- The current suitability surface (0–1).
+- Divergence: climate suitability minus observed NDVI rescaled to 0–1 (`--imagery sentinel2`).
+- The NDVI trend (`--imagery landsat`).
+- Calibration anchor scores, with alerts for origin and production anchors below their floors.
+- Agreement with GAEZ v5 (`--gaez`): r, mean difference and mean absolute difference, against its suitability index and against its climate-only layer (fc0).
+- Planned: stress onset dates, a reported confidence surface.
 
-**Key design note:** The divergence surface is the most scientifically valuable Describe output. Where imagery shows decline years before models predict it, farmers are already adapting. Where imagery shows expansion into zones models say are unsuitable, local microclimates or variety adaptation may explain the gap. Both are important signals.
+**Key design note:** The divergence surface is meant to be Describe's most valuable output. Where imagery shows decline before the climate score does, farmers may already be adapting. Where imagery shows growth where the climate score says the crop can't grow, local microclimates or adapted varieties may explain the gap. Both are worth a look.
 
 ### Phase 2: Predict
 
-**Question:** Where is this heading, and under which scenarios?
+**Question:** Where is this heading, under which scenarios?
 
 **Inputs:**
-- Phase 1 suitability surface (as baseline anchor)
-- CMIP6 projections: SSP2-4.5 and SSP5-8.5
-- Horizons: 2040, 2060, 2100
-- Crop profile envelope thresholds
+- The crop profile, as in Describe.
+- WorldClim 2.1's CMIP6 downscaled monthly projections:
+  - two scenarios: SSP2-4.5 and SSP5-8.5;
+  - three periods: 2021–2040, 2041–2060 and 2081–2100;
+  - the mean of five models by default (`--gcm` for your own choice).
+- Radiation, wind and humidity are held at the 1970–2000 normals, each period with its own temperatures.
 
 **Outputs:**
-- Projected suitability surfaces per scenario per horizon
-- Suitability change surfaces (delta from current)
-- Confidence surfaces per scenario (model ensemble spread)
-- Scenario comparison surface (SSP2 vs. SSP5 divergence)
+- Projected suitability for each scenario and period.
+- The `climate:` line, naming the models.
+- Planned: confidence from the spread between models; a scenario comparison surface.
 
-**Key design note:** CMIP6 native resolution is 25-100km. For field-level insight, we downscale using Copernicus DEM topographic correction — slope, aspect, elevation, cold air drainage. Downscaled outputs carry wider confidence bounds and are flagged accordingly. These outputs are appropriate for regional planning decisions; they are not field-level measurements. Confidence surfaces must be communicated clearly to all downstream users.
+**Key design note:** The projections are WorldClim's own downscaling, on the baseline's 10′ grid, so current and future compare cell for cell. Each model is read on its own and the models are then averaged, so a derived variable such as dry months can come out fractional. The results are for regional planning, not field measurements. Downscaling with terrain (e.g. Copernicus DEM) is planned.
 
 ### Phase 3: Prescribe
 
-**Question:** What should stakeholders do?
+**Question:** What should people consider doing?
 
 **Implemented:**
-- `PrescribePhaseRunner` computes signed per-cell delta surfaces (projected − current suitability) for each scenario+horizon combination using `DescribeResult` and `PredictResult`.
-- `GainZoneDetector` scans those delta surfaces for opportunity zones — cells currently below a suitability threshold but gaining meaningfully. Outputs one boolean mask per scenario+horizon. Confidence is `"low"` (CMIP6 only), `"medium"` (CMIP6 + Landsat or Sentinel-2 agrees), or `"high"` (all three agree). Signal agreement is tested via median of the full signal surface rather than masked cells, avoiding resolution mismatch issues between CMIP6, Landsat, and Sentinel-2 grids.
-- `LossZoneDetector` is the mirror counterpart — cells currently above the suitability threshold but declining significantly. Same per-scenario+horizon boolean mask and same confidence tier logic, with signs flipped: Landsat must show negative slope, Sentinel-2 must show positive divergence.
-- `TransitionRecommender` takes the current crop profile and a list of candidate profiles and ranks them by Jaccard overlap of their viable climate ranges, averaged across all shared variables. Score of 1.0 means identical envelope; 0.0 means no overlap. This answers: *given that this region suits crop X, which alternatives have the most similar requirements?*
-- All three are wired into `run_prescribe`; the CLI prints opportunity zone counts, loss zone counts, and transition suggestions per scenario+horizon.
-- Prescribe ends with **context, not scored**: for each country the region is named for (`region_countries`), the share of adults who think it likely they could lose their home or land against their will (Prindex round two, 2023–2024; `core/context/land_tenure.py`). The national share is the PRINDEX_WT-weighted share of adults 18+ answering likely or very likely about at least one property, don't know counted among all adults; computed that way the microdata give Prindex's published 23% (108 countries) and Madagascar 19%. National, all property, not farmland only; CC BY-NC 4.0.
+- `PrescribePhaseRunner` computes the signed change in suitability (projected − current), cell by cell, for each scenario and period.
+- `GainZoneDetector` marks opportunity zones: cells below 0.3 now whose suitability rises by more than 0.1. It outputs one mask for each scenario and period.
+  - Confidence is `"low"` (projections only), `"medium"` (Landsat or Sentinel-2 agrees) or `"high"` (both agree).
+  - Agreement is tested on the median of each signal's whole surface, not on the masked cells, to avoid mismatches between grids.
+  - The 0.3 and 0.1 cuts are Groundshift's own choice, not taken from a source, and every report prints them.
+- `LossZoneDetector` is the mirror: cells at 0.3 or more now whose suitability falls by more than 0.1, with the same tiers and the signs flipped. Landsat must show a negative slope, and Sentinel-2 a positive divergence.
+- **Prescribe passes no imagery today** (`run_prescribe`, `scripts/export_emerging.py`), so every zone it reports is "low". The medium and high tiers are tested but cannot be reached from the CLI yet.
+- `TransitionRecommender` ranks the other crops by the Jaccard overlap of their viable ranges, averaged over the variables both profiles' `thresholds` share. 1.0 means the same ranges; 0.0 means no overlap.
+  - **Known gap:** it compares only `thresholds`. Wheat, maize and cacao are scored on GAEZ seasons. Once a rain-fed (balance) or irrigated run's water regime is applied, maize and cacao have no thresholds left and wheat has only `frost_index`, so all three come out at 0.00 against every crop. With `--rainfall annual` they are compared on annual rainfall alone.
+  - The API ranks the raw YAML profiles instead, on annual rainfall, so it and the CLI disagree (coffee → cacao: 0.48 in the API, 0.00 in the CLI).
+  - Comparing seasons is the fix.
+- All three are wired into `run_prescribe`. The CLI prints opportunity and loss zone counts for each scenario and period, then transition suggestions once.
+- Prescribe ends with **context, not scored**. For each country the region is named for (`region_countries`), it gives the share of adults who think it likely they could lose their home or land against their will (Prindex round two, 2023–2024; `core/context/land_tenure.py`).
+  - The national share is the PRINDEX_WT-weighted share of adults 18 and over who answer likely or very likely for at least one property. "Don't know" answers count among all adults.
+  - Computed that way, the microdata give Prindex's published 23% for 108 countries (with PRINDEX_WT_global) and 19% for Madagascar.
+  - It is national, covers all property and not farmland only, and is CC BY-NC 4.0.
 
-**Inputs:**
-- Phase 1 and Phase 2 outputs (DescribeResult + PredictResult)
-- All active plugin modifier surfaces (planned)
-- Cooperative/mill infrastructure locations (planned; needs a facility list whose coverage is known — OpenStreetMap's was not)
-- OSM road network and port proximity (planned)
-- SPAM smallholder farm density (planned)
-
-**Outputs:**
-- **Loss zones with severity tiers** — where to prioritize transition support, ranked by onset timeline
-- **Dynamically detected opportunity zones** — emerging suitability regions identified by the pipeline from live data, with confidence tiers determined by how many independent signals agree (see below)
-- **Transition recommendations** — for a given losing region, what crop substitutions are viable given soil, water, and infrastructure context
-- **Mobility opportunity signals** — where skilled growers from stress zones could find viable destinations with existing infrastructure
-- **Dated GeoJSON outputs** — e.g. `coffee_emerging_regions_2026Q2.geojson` — versioned, timestamped, never overwritten
-
-**Key design note on emerging region detection:** Emerging opportunity zones are **outputs of the pipeline, not inputs**. They are never hardcoded in crop profiles. The pipeline scans suitability surfaces against each crop's `emergence_criteria` thresholds and assigns confidence tiers based on signal agreement:
+**Planned:**
+- Plugin modifier surfaces, once a plugin ships.
+- Loss zones with severity tiers, ranked by onset.
+- Transition recommendations that account for soil, water and infrastructure.
+- Where growers from losing zones could find viable land with infrastructure. This needs infrastructure data whose coverage is known; OpenStreetMap's facility coverage was not.
+- Dated, versioned zone exports. Today `export_emerging.py` writes `data/results/emerging/{crop}_{region}.json` and overwrites it.
+- Emergence criteria per crop, and a persistence rule: a zone would have to hold its tier for several runs before being reported, so that cloud-contaminated imagery cannot make it flicker.
 
 | Confidence tier | Signals required | Status |
 |---|---|---|
-| High | CMIP6 + Sentinel-2 divergence + Landsat trend all agree | ✓ Implemented |
-| Medium | Any two of the above agree | ✓ Implemented |
-| Low | CMIP6 only (minimum threshold to surface at all) | ✓ Implemented |
-| High (extended) | Above + active plugins agree | Planned (awaits plugin signals) |
+| High | Projections + Sentinel-2 divergence + Landsat trend all agree | ✓ Implemented (not reachable from the CLI yet) |
+| Medium | Projections + one imagery signal agree | ✓ Implemented (not reachable from the CLI yet) |
+| Low | Projections only | ✓ Implemented |
+| High (extended) | Above + active plugins agree | Planned (awaits plugins) |
 
-**Emerging region persistence:** A region's confidence tier can increase over time as more imagery accumulates, or decrease if trend data reverses. To prevent spurious oscillation (e.g. a zone bouncing in and out of the list due to cloud contamination or seasonal Sentinel-2 variation), a minimum persistence rule applies: a zone must score at or above the `low` confidence threshold for at least `emergence_criteria.min_suitability_trend_years` consecutive years before appearing in outputs. Once surfaced, it is retained until it fails the threshold for two consecutive runs. The full history of scores is always preserved in `emerging_regions` — the persistence rule only governs what appears in dated GeoJSON exports.
-
-**Key design note on delivery:** The Prescribe phase is only as useful as its delivery mechanism. NGO GIS teams get GeoTIFF and GeoPackage files (`--out`, `outputs/gis.py`), which QGIS and ArcGIS Pro open natively, so they can work in the tools they already use. Simplified human-readable reports are generated for cooperative partners. The core platform does not make decisions — it surfaces information that enables better ones.
+**Key design note on delivery:** Prescribe is only as useful as its delivery. GIS teams get GeoTIFF and GeoPackage files (`--out`, `outputs/gis.py`), which QGIS and ArcGIS Pro open natively, so they can work in the tools they already use. `report.txt` is the report as printed. Simplified reports for farmer organisations are planned. Groundshift does not make decisions: it surfaces information that supports better ones.
 
 ---
 
 ## Data Architecture
 
-### Primary Database
+### Storage today
 
-PostgreSQL 15+ with PostGIS 3.4+. All spatial data is stored in EPSG:4326 (WGS84) with GIST spatial indexes on geometry columns.
+Everything is files on disk:
+- **Downloaded data** lives under `data/`, which is gitignored. Each ingest script states where its files go and what their licence allows; data that may not be redistributed is never committed.
+- **Results** go where the user asks (`--out`). Zone JSON for the API goes under `data/results/emerging/`, and MBTiles packages under `data/mbtiles/`.
+- **Anchor scores** are printed in the report and written to the GeoPackage with `--out`.
+- **CI fixtures** that may be redistributed (CRU TS clips, ETOPO1) are committed under `tests/fixtures/`.
+
+Every output names its data and models, so a file copied elsewhere stays traceable.
+
+### Planned: a run database
+
+The schema below is the design for recording runs, surfaces, plugin modifiers, emerging zones and anchor scores in PostgreSQL with PostGIS (EPSG:4326, GIST indexes). None of it is built.
 
 ```sql
 -- pipeline_runs: every analysis run is recorded here first.
@@ -404,7 +340,7 @@ CREATE TABLE plugin_modifiers (
     run_id          UUID NOT NULL REFERENCES pipeline_runs(id),
     surface_id      UUID NOT NULL REFERENCES suitability_surfaces(id),
     plugin_id       TEXT NOT NULL,
-    modifier_value  NUMERIC(5,4) NOT NULL,      -- signed [-1.0, 1.0]
+    modifier_value  NUMERIC(5,4) NOT NULL,      -- factor [0.0, 1.0]
     confidence      NUMERIC(5,4) NOT NULL,
     geom            GEOMETRY(POLYGON, 4326),
     metadata        JSONB
@@ -464,50 +400,47 @@ CREATE INDEX ON calibration_anchor_scores (anchor_id, recorded_at);
 
 ### Region Name Resolution
 
-The CLI and pipeline accept named regions (e.g. `--region ethiopia`) rather than raw coordinates. Named regions are resolved to a `BoundingBox` via a **regions registry** — a lightweight lookup table seeded from a GeoJSON file at `groundshift/regions/registry.geojson`.
+The CLI and pipeline take named regions (`--region ethiopia`), not raw coordinates. `groundshift/regions/resolver.py` holds them in code. `_REGISTRY` maps each id to a `BoundingBox`, and `_COUNTRIES` names the countries a region is named for; national context, such as land tenure, is given for those countries only.
 
-```python
-# groundshift/regions/resolver.py
-def resolve_region(region_id: str) -> BoundingBox:
-    """
-    Looks up a named region and returns its bounding box.
-    Raises UnknownRegionError if the id is not in the registry.
-    """
-```
+| Region | Box | Countries |
+|---|---|---|
+| `ethiopia` | 33–48°E, 3–15°N | Ethiopia |
+| `colombia` | 79–67°W, 4°S–13°N | Colombia |
+| `central_america` | 92–77°W, 7–18°N | Belize, Guatemala, Honduras, El Salvador, Nicaragua, Costa Rica, Panama |
 
-The registry ships with a set of named regions covering established crop geographies. Contributors adding new regions should add an entry to `registry.geojson` with a stable `id`, human-readable `name`, and a bounding polygon. Arbitrary bounding boxes can also be passed directly via `--bbox min_lon,min_lat,max_lon,max_lat` to bypass the registry entirely.
+`resolve_region(region_id)` returns the box, or raises `UnknownRegionError`. `region_ids()` lists the regions, and `groundshift list` prints them. The boxes are generous: they reach into neighbouring countries (Ethiopia's into Kenya and Sudan, Central America's into southern Mexico), so that suitability at the edges is seen. To add a region, add it to both dictionaries. Arbitrary boxes (`--bbox`) are planned.
 
 ---
 
 ### Raster Storage
 
-Large raster datasets (Sentinel-2 composites, Landsat archives, CMIP6 grids) are stored as Cloud-Optimized GeoTIFFs (COGs) on S3. PostGIS raster tables are used for smaller derived surfaces that need spatial query support.
+Rasters are files under `data/`, as each ingest script downloads them: GeoTIFF for WorldClim, GAEZ, Monfreda and imagery, and NetCDF for ERA5. Cloud-Optimized GeoTIFFs in cloud storage, and PostGIS rasters for derived surfaces, are planned.
 
-### Imagery Pipeline
+### Imagery Downloads
 
-Sentinel-2 and Landsat data are accessed via AWS Open Data Registry (no egress cost). Seasonal composites are computed as median composites over the dry season window defined in each crop profile — this maximises crop signal and minimises cloud contamination.
+`scripts/ingest/download_sentinel2.py` and `download_landsat.py` query Element 84's Earth Search STAC catalogue on AWS (free, no account), mask clouds, and write one GeoTIFF per region:
+- Sentinel-2: the median NDVI over one calendar year (2023 by default).
+- Landsat: the per-pixel OLS slope of annual median NDVI from 1985 to the end year (2023 by default).
 
-Change detection uses a two-pass approach:
-1. NDVI trend (linear regression over full Landsat archive) — catches slow multi-decade decline
-2. CUSUM (cumulative sum) change detection — catches abrupt transitions and onset dates
+Composites over each crop's season, and abrupt-change detection (CUSUM) for onset dates, are planned. How the engine uses the two is under Imagery Pipeline below.
 
 ### Calibration Anchor Monitoring
 
-Every pipeline run scores the crop's calibration anchors and records the results in `calibration_anchor_scores`. Each anchor has an expected minimum score based on its role:
+Every describe run scores the crop's calibration anchors, prints the scores in the report, and writes them to the GeoPackage with `--out`. Predict and prescribe do not score anchors. Each anchor has a floor by its role (`core/calibration/anchor_scorer.py`):
 
-| Role | Expected minimum score | Rationale |
+| Role | Floor | Rationale |
 |---|---|---|
 | `origin_center` | 0.70 | Should be highly suitable under current climate |
 | `production_reference` | 0.60 | Active production implies viable conditions |
-| `stress_reference` | No minimum | Declining scores here *confirm* the model is working |
+| `stress_reference` | None | Declining scores here *confirm* the model is working |
 
-When an `origin_center` or `production_reference` anchor scores below its expected minimum, the pipeline raises a model alert. The alert does not halt the run — it is recorded in `calibration_anchor_scores.alert_triggered` and surfaced in the run report. The investigator must then answer:
+The floors are Groundshift's own choice; no source sets them. When an `origin_center` or `production_reference` anchor scores below its floor, the run raises an alert. The alert does not stop the run; it is printed with the anchor's score and written as `alert` in the GeoPackage. The investigator must then answer:
 
 **Is this real climate signal, or a model error?**
 
 That question is the most scientifically important one the platform can ask. A genuine decline in Ethiopia's suitability score is not a bug — it is one of the most significant findings the platform could produce. An anchor that never degrades in a warming world would be the real warning sign.
 
-`stress_reference` anchors (like Central America) work in reverse — consistently *high* scores there would trigger an alert, since the model should be detecting documented real-world stress.
+`stress_reference` anchors (like Central America for coffee) are scored and printed but never alert. The model should see the documented stress there, so a consistently *high* score is worth a look, but nothing flags it automatically.
 
 **Which cells an anchor is judged on.** An anchor's box is a rectangle around a growing region. Averaged whole, it also takes in mountains, desert and forest where the crop is not grown, so known-good places alerted for reasons that had nothing to do with the crop. For example, Mendoza's box takes in the Andes. Anchors are therefore judged where the crop is grown (`core/calibration/crop_area.py`). Each box cell is weighted by its harvested area in a crop map, put on the score grid: a coarser grid sums the map's cells, and a finer grid takes its share of the cell it sits in. Profiles name their crop in the map with `monfreda_crop`.
 
@@ -515,7 +448,7 @@ The default map is Monfreda, Ramankutty & Foley (2008, *Global Biogeochem. Cycle
 
 Monfreda flags the census behind each cell: county, state, interpolated from census within 2°, or national. Where the area in a box comes mostly from national statistics (area-weighted quality below 0.5, the lowest subnational category), the map can only spread a country's total over its cropland. It cannot say where in the country the crop grows, so the anchor is judged on its whole box and says so. Without the map on disk, every anchor is judged on its whole box, and the output says how to get the map. The map does not split irrigated from rain-fed land, so an irrigated anchor is weighted by all of its crop's area.
 
-Measured on 1981–2000, each anchor on its own box (whole box → judged where grown):
+Measured on 1981–2000 when the crop map went in (December 19, 2026), each anchor on its own box (whole box → judged where grown). These scores predate the GAEZ seasons for maize, wheat and cacao and Penman-Monteith ET0; the crop sections below give later scores (for example Jimma 0.97, Karacadağ 0.72).
 
 | Anchor | Census | Whole box → crop map |
 |---|---|---|
@@ -531,13 +464,13 @@ Measured on 1981–2000, each anchor on its own box (whole box → judged where 
 
 Mendoza and Jimma now pass: their alerts came from the box, not the model. Sfax shows a gap in the map. Monfreda puts only 609 thousand ha of olives in all of Tunisia, and almost none between 34° and 35°N, where Sfax's dry-farmed groves are, probably because its cropland map does not count widely spaced trees on bare ground as cropland. Sfax alerts either way, because the rain-fed olive profile scores 200 mm of rain as the edge of viable.
 
-**Published boundaries and elevation bands.** Where the crop map has only national statistics, an anchor can still be narrowed with published facts that don't come from a climate model. Its box can follow administrative zones, cited in `bbox_source`. And it can be judged only within an elevation band (`elevation_m`, cited in `elevation_source`, inclusive), using WorldClim's elevation on the score grid. With a crop map as well, the band is weighted by area. Sidama was redrawn this way in December 2026. Its old 3°×4° box ([37.0, 5.0, 40.0, 9.0]) took in the Borana plateau, the rift floor and the Bale highlands. The new box is the extent of the Sidama and Gedio (Gedeo) zones in geoBoundaries' Ethiopia ADM2 boundaries (Open Africa / Code for Ethiopia, 2016, ODbL), and the band is 991–2,263 m. That is the range of the 381 coffee points Moat et al. (2017, *Nature Plants* 3:17081) used for their models. Their coffee map was not used: it is a species-distribution model on nine WorldClim bioclimatic variables, the climate we score, masked by a Landsat forest map, so agreeing with it would be partly circular, and its data are available only on request. Measured on 1981–2000: 0.32 → 0.55 (43 cells), still an alert. In those cells, rainfall below the 1,200 mm optimum, cool nights and dry months each hold 30–40% of cells below 0.70, so the alert now points at those thresholds rather than at the box.
+**Published boundaries and elevation bands.** Where the crop map has only national statistics, an anchor can still be narrowed with published facts that don't come from a climate model. Its box can follow administrative zones, cited in `bbox_source`. And it can be judged only within an elevation band (`elevation_m`, cited in `elevation_source`, inclusive), using WorldClim's elevation on the score grid. With a crop map as well, the band is weighted by area. Sidama was redrawn this way in December 2026. Its old 3°×4° box ([37.0, 5.0, 40.0, 9.0]) took in the Borana plateau, the rift floor and the Bale highlands. The new box is the extent of the Sidama and Gedio (Gedeo) zones in geoBoundaries' Ethiopia ADM2 boundaries (Open Africa / Code for Ethiopia, 2016, ODbL), and the band is 991–2,263 m. That is the range of the 381 coffee points Moat et al. (2017, *Nature Plants* 3:17081) used for their models. Their coffee map was not used: it is a species-distribution model on nine WorldClim bioclimatic variables, the climate we score, masked by a Landsat forest map, so agreeing with it would be partly circular, and its data are available only on request. Measured on 1981–2000 with Hargreaves ET0, the score went from 0.32 to 0.55 (43 cells), still an alert. In those cells, rainfall below the 1,200 mm optimum, cool nights and dry months each held 30–40% of cells below 0.70, so the alert pointed at those thresholds rather than at the box. With Penman-Monteith, the default since December 2026, Sidama scores 0.61, still below 0.70; dry months now hold 21% of the cells below 0.70 (5 cells), so rainfall and cool nights lead (see **ET0** below).
 
 ---
 
 ## API Layer
 
-The REST API is the delivery boundary between pipeline artifacts and all clients. No client reaches PostGIS or S3 directly.
+The REST API serves files the pipeline wrote; it runs no pipeline itself. It is one client among several: the QGIS plugin and any GIS read the `--out` files directly.
 
 ### Technology
 
@@ -548,15 +481,15 @@ The REST API is the delivery boundary between pipeline artifacts and all clients
 | Endpoint | Status | Description |
 |---|---|---|
 | `GET /api/v1/crops` | ✓ Live | List available crop profiles |
-| `GET /api/v1/crops/{id}` | ✓ Live | Crop detail with full climate envelope |
+| `GET /api/v1/crops/{id}` | ✓ Live | Crop detail: the profile's `thresholds` only (not its GAEZ seasons, water balance or fc3) |
 | `GET /api/v1/regions` | ✓ Live | List named regions with bounding boxes |
 | `GET /api/v1/regions/{id}` | ✓ Live | Single region detail |
-| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported |
+| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Passes on the climate dataset and models, but not yet the files' baseline, water regime and caveats (known gap) |
 | `GET /api/v1/runs` | ✓ Live | List computed results; `?crop_id=` and `?region_id=` filters supported |
-| `GET /api/v1/packages` | ✓ Live | List available MBTiles packages; `?crop_id=` and `?region_id=` filters |
+| `GET /api/v1/packages` | ✓ Live | List available MBTiles packages; `?crop_id=` and `?region_id=` filters. Splits file names at the first underscore, so `wine_grape` is misread (known gap) |
 | `GET /api/v1/packages/{crop_id}/{region_id}` | ✓ Live | Download pre-generated MBTiles as `application/octet-stream` |
-| `GET /api/v1/crops/{id}/transitions` | ✓ Live | Ranked alternative crop suggestions by Jaccard envelope overlap |
-| `GET /api/v1/plugins` | ✓ Live | List all known plugins; `status: available` when data files present, `unavailable` otherwise |
+| `GET /api/v1/crops/{id}/transitions` | ✓ Live | Alternative crops ranked by Jaccard overlap of their raw profiles' `thresholds` (the CLI ranks them after the water regime, so the two differ; see Phase 3) |
+| `GET /api/v1/plugins` | ✓ Live | Known plugins (`_KNOWN_PLUGINS`), `available` when their data files are present; empty today, as no plugin ships |
 | `GET /api/v1/runs/{run_id}/surfaces` | Planned | Suitability surfaces for a completed run |
 
 **Emerging zone result storage:** Pre-computed results are written to `data/results/emerging/{crop_id}_{region_id}.json` by `scripts/export_emerging.py`. The `GET /api/v1/crops/{id}/emerging` endpoint reads those files at request time — no pipeline runs on request. Run the export script after any prescribe pipeline update to keep the API current:
@@ -565,23 +498,23 @@ The REST API is the delivery boundary between pipeline artifacts and all clients
 python scripts/export_emerging.py --crop coffee --region ethiopia
 ```
 
-All endpoints return GeoJSON by default. The `Accept` header or a `?format=` query parameter selects simplified GeoJSON (for mobile bandwidth) or full-resolution GeoJSON.
+Every endpoint returns plain JSON; the packages endpoint returns the MBTiles file. GeoJSON responses, and simplified geometry for mobile bandwidth, are planned.
 
 ### Client Types
 
-**Web application** — standard REST + GeoJSON responses; map tile streaming from COGs on S3 via HTTP range requests.
+**GIS tools** are the client in use today (below).
 
-**Mobile application** — same REST API; simplified GeoJSON responses with reduced geometry precision for mobile bandwidth constraints.
+**Web and mobile applications** are planned: the same REST API, with map tiles and simplified geometry for low bandwidth.
 
-**Offline / CivTAK** — pre-generated packages downloaded in advance over any available connection. Two formats:
-- **MBTiles** — SQLite-backed tile archive; renders offline in CivTAK and any offline-capable map app. Contains suitability surface tiles at zoom levels 4–12.
-- **KMZ** — KML archive; CivTAK native format for polygon overlays and point markers. Contains emerging region polygons with confidence tier attributes.
+**Offline / CivTAK** packages are planned, downloaded in advance over any available connection. Two writers exist as library functions, but nothing calls them yet:
+- **MBTiles** (`scripts/export_mbtiles.py`): a SQLite tile archive that renders offline in CivTAK and other offline map apps. It writes a zone mask (opportunity or loss) as one colour, at zoom 4 to 10 by default.
+- **KMZ** (`scripts/export_kmz.py`): zipped KML, CivTAK's own format. It writes one square polygon per zone cell, all one colour, with no attributes.
 
-Offline packages are generated as a post-step after each pipeline run and stored on S3. The `GET /packages/{crop_id}/{region_id}` endpoint streams the latest pre-generated package for download. A package contains the most recent Describe and Predict outputs for the requested crop and region — no network connection is needed to use it after download.
+Both read a 2-D mask with `lat`/`lon` coordinates, while the engine's grids have `y`/`x`, so wiring them in needs that fixed first. The packages endpoint serves whatever MBTiles files are in `data/mbtiles/`.
 
 **GIS tools (QGIS; ArcGIS Pro planned)** — people who already work in a GIS use Groundshift there. `--out` writes a run as GeoTIFF and GeoPackage with `run.json`, which lists each layer and its kind (suitability, change, opportunity, loss, divergence, trend, anchors) and carries the run's provenance. The QGIS plugin (`qgis_plugin/groundshift_qgis`) is a thin client of that contract. It asks the engine for its choices (`groundshift list --json`), runs `groundshift run ... --out` as its own program, and loads the layers styled by kind. It does no analysis and keeps no list of crops or regions. The engine runs as a separate process, with its own Python and GDAL, because QGIS has its own (Python 3.9 in QGIS 3.20). The plugin removes QGIS's `PYTHONHOME`, `PYTHONPATH`, `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA` and `GDAL_DRIVER_PATH` from the engine's environment: passed on, they stop the engine's Python from starting or point its GDAL at QGIS's PROJ data. Plugin code is linted as Python 3.9 (`per-file-target-version`); the QGIS-free parts are tested in CI, and the QGIS parts with QGIS's own Python (`tests/in_qgis`). An ArcGIS Pro toolbox would be another thin client of the same contract.
 
-**Key rule:** The pipeline writes artifacts. The API delivers them. No pipeline code knows what type of client will consume its output.
+**Key rule:** The pipeline writes files. Clients read them. No pipeline code knows what kind of client will read its output.
 
 ---
 
@@ -608,9 +541,9 @@ All suitability data flows as `xarray.DataArray` grids — one value per geograp
 
 - `LayerData.data` — the raw evidence a plugin fetches
 - `SuitabilityModifier` fields — factor, probability, confidence surfaces
-- `SuitabilityResult` fields — the final score and confidence surfaces
+- `SuitabilityResult` fields — the final score and confidence surfaces (the confidence is not reported yet; with no plugins it is 1 everywhere)
 
-A scalar is a degenerate DataArray. The aggregator math is identical; xarray applies it element-wise across the grid.
+Every modifier surface must be on the score's grid. The scorer first puts each plugin's layer on the score's cells (`on_grid`), and the aggregator refuses a modifier whose coordinates differ (`require_same_grid`). Build a value that is the same in every cell on that grid, with `xr.full_like(envelope, 0.8)`. A 0-d DataArray also broadcasts correctly. An array with dimensions but no coordinates, such as `xr.DataArray([[0.8]])`, passes the check and then broadcasts into extra dimensions; this is a known gap in the guard.
 
 ### Plugin Threat Tiers
 
@@ -640,7 +573,7 @@ For threat types not captured by the first two tiers. Plugin author declares a `
 custom_factor = factor_A^weight_A × factor_B^weight_B × ...
 ```
 
-Suggested weights (document in PLUGIN.md):
+Suggested weights (Groundshift's own guidance; no source sets them):
 
 | Weight | Meaning |
 |---|---|
@@ -689,7 +622,7 @@ custom_factor = eff_custom_A^weight_A × eff_custom_B^weight_B × ...
 final_score = ceiling × stress_factor × custom_factor
 ```
 
-All operations are element-wise on DataArrays. The final output is a spatially complete suitability surface.
+All operations are cell by cell, on DataArrays on one grid.
 
 ---
 
@@ -699,12 +632,12 @@ The climate envelope is computed as an explicit pipeline step **before** `Scorer
 
 ```python
 # Pseudocode for a Describe phase run
-profile       = load_profile_from_yaml(path)
-envelope      = compute_envelope(profile, climate_source, region, time_range)
-result        = scorer.run(envelope, region, time_range, profile)
+profile  = for_water_regime(load_profile_from_yaml(path), "rainfed", rainfall=None)
+envelope = compute_envelope(profile, climate_source, region, time_range)
+result   = scorer.run(envelope, region, time_range, profile, phase="describe")
 ```
 
-`compute_envelope` builds an `EnvelopeScorer` from the crop profile, fetches each required climate variable from the `ClimateDataSource`, and returns the suitability surface as a `DataArray`.
+`for_water_regime` applies the run's water regime and rainfall method (`--water`, `--rainfall`, `core/envelope/water.py`). `compute_envelope` refuses a profile with seasons or a water balance that has not been through it. `compute_envelope` then builds an `EnvelopeScorer` from the profile's thresholds and scores its seasons, fetching each variable from the `ClimateDataSource`, and returns the suitability surface as a `DataArray`.
 
 ### ClimateDataSource
 
@@ -732,12 +665,13 @@ Implementations:
 
 | Implementation | Data | Phase | Status |
 |---|---|---|---|
-| `WorldClimSource` | WorldClim's published normals (1970–2000), `--baseline 1970-2000` | Describe, Prescribe | ✓ Complete |
+| `MonthlyClimateSource` + `WorldClimNormalsProvider` | WorldClim's published normals (1970–2000), `--baseline 1970-2000` | Describe, Prescribe | ✓ Complete |
 | `MonthlyClimateSource` + `WorldClimHistoricalProvider` | Any period within 1960–2021, averaged from WorldClim's historical monthly weather; default 1981–2000 | Describe, Prescribe | ✓ Complete |
-| `ERA5Source` | Recent observed climate; period chosen at download (2015–2024 by default) and recorded in the files | Describe | ✓ Complete |
+| `MonthlyClimateSource` + `ManifestProvider` | An organisation's own monthly GeoTIFFs, `--baseline path/to/manifest.yaml` (below) | Describe, Prescribe | ✓ Complete |
+| `ERA5Source` | Recent observed climate: annual temperature, rainfall and altitude only, so only olive can run on it; period chosen at download (2015–2024 by default) and recorded in the files | Describe | ✓ Complete |
 | `WorldClimFutureSource` | WorldClim 2.1 CMIP6 downscaled monthly projections (SSP, 20-year period; variables per model, chosen models averaged) | Predict, Prescribe | ✓ Complete |
 
-Each implementation clips to the requested `BoundingBox` and returns a DataArray with `y`/`x` dims. The pipeline is indifferent to which source is used — swap `WorldClimSource` for `WorldClimFutureSource` and the same `compute_envelope` call produces a projected suitability surface instead of a current one.
+Each implementation clips to the requested `BoundingBox` and returns a DataArray with `y`/`x` dims. The pipeline does not care which source it is given: swap the baseline source for `WorldClimFutureSource` and the same `compute_envelope` call produces a projected suitability surface instead of a current one. `WorldClimSource` reads WorldClim's bioclim layers directly; only its subclass `WorldClimElevationSource` is used in runs, and the bioclim reader is kept as a check in integration tests.
 
 ### Future climate: WorldClim CMIP6 downscaled projections
 
@@ -769,13 +703,13 @@ Projections use the same calculators (see "Future climate" above).
 
 **An organisation's own data.** `ManifestProvider` reads 36 monthly GeoTIFFs described by a manifest (dataset, period, citation, file patterns, units; all required) and is chosen with `--baseline path/to/manifest.yaml`. The data may be on any grid or CRS; it is averaged (GDAL average resampling, nodata left out) onto the grid of the WorldClim elevation it is paired with, and takes that grid's coordinates exactly. This keeps altitude, the WorldClim CMIP6 projections, GAEZ and the anchors aligned cell for cell, at the cost of detail finer than 10′; scoring on the organisation's native grid is a later step. Units are converted (K, mm/day) and checked (temperatures within −90 to 60 °C with a Kelvin hint, tmax below tmin in more than 1% of cell-months, negative or implausibly high rainfall). On real data, WorldClim's normals split 4 × 4 into 2.5′ cells average back to WorldClim exactly (integration test); WorldClim 2001–2020 reprojected to UTM 37N at 4.6 km, in K and mm/day, gives coffee in Ethiopia the same mean score (0.212) and GAEZ r 0.587 against 0.589, the small differences coming from resampling the test data twice.
 
-**Crop-specific calculators.** Most variables are shared calculators (`core/envelope/calculators.py`), the same for every crop. A crop's Ecocrop growing season is not: its season length and limits are the crop's own. `core/envelope/ecocrop.py` builds a `Calculator` from the profile's `growing_season` block (Recocrop's planting-window method), and sources run it through `ClimateDataSource.compute(calculator, region, time_range)`: `MonthlyClimateSource` over its months; `WorldClimFutureSource` per model, then averaged, the same rule as named variables. Sources without monthly climate refuse. `compute_envelope` takes the minimum of the season score and the thresholds. The CLI prints the season's definition with every result.
+**Crop-specific calculators.** Most variables are shared calculators (`core/envelope/calculators.py`), the same for every crop. A crop's Ecocrop growing season is not: its season length and limits are the crop's own. `core/envelope/ecocrop.py` builds a `Calculator` from the profile's `growing_season` block (Recocrop's planting-window method), and sources run it through `ClimateDataSource.compute(calculator, region, time_range)`: `MonthlyClimateSource` over its months; `WorldClimFutureSource` per model, then averaged, the same rule as named variables. Sources without monthly climate refuse. `compute_envelope` takes the minimum of the season score and the thresholds. The CLI prints the season's definition with every result. No shipped profile uses an Ecocrop `growing_season` today: wheat and maize moved to GAEZ's crop types in December 2026. The engine still supports it.
 
-**Winter crops.** A profile may also carry a `winter_season` block (`core/envelope/winter.py`), GAEZ v4's test for crops that rest through winter (FAO & IIASA 2021, Model Documentation, Ch. 4 and Appendices 4-1, 4-3, 4-4). Monthly means become pseudo-daily values by linear interpolation between mid-month days (GAEZ before v4 used quadratic splines for the same step; Fischer et al. 2002). Dormancy is the days below 5 °C, counted as GAEZ counts its temperature growing periods, at most 200, so a mild month does not end a winter; GAEZ does not say how a broken winter is placed, and Groundshift takes it from the first cold day to the last. On dormancy days the mean must stay above a limit between −8 °C (oceanic, warmest minus coldest month below 20 °C) and −11 °C (continental, above 35 °C; Fischer et al. 2002, Table 3.2), interpolated linearly in between, and lowered by snow 0.11 °C per cm of depth to no lower than −22 °C (Fischer et al. 2002, Eq. 3.6; GAEZ v4 calls the limit "snow-adjusted"). Snow is GAEZ v4's snow balance (Ch. 3): precipitation falls as snow when the day's maximum is below 0 °C, melts at 5.5 mm per °C of maximum above 0, and sublimates at 0.1 (mean below 0 °C) or 0.2 (mean 0–5 °C; also used above 5 °C, where GAEZ is silent) of ET0 when the maximum is above 0. Water becomes depth at 0.26 g/cm³, the mean bulk density of prairie snow, the class of the steppe and plains wheat belts (Sturm et al. 2010, Table 3); deep maritime or alpine snow is denser and would be over-deepened. Vernalization days accumulate over dormancy plus 60 days at the Wang–Engel rate; at most VD0 means no crop, and the factor is VD⁵ / (VD50⁵ + VD⁵). Each of the crop's cycles is then scored on heat units above 0 °C after dormancy: 1 in the optimum, 0.75 at the edge of the range, 0 outside, and 0 if a post-dormancy day averages above 30 °C; the year must hold the cycle's pre days, the dormant span and its post days. The best cycle counts, and the score is the smaller of the vernalization and heat factors. When a profile has more than one season, each cell takes the best, as GAEZ v4 scores wheat (below), and the thresholds still apply on top. All of this is read from the seasonal curve, as GAEZ reads it: its temperature-profile classes are counted separately for the "increasing" and "decreasing temperature trend" of the year (Appendix 4-3), which only a seasonal curve has, and GAEZ v4 uses daily weather "in the water balance calculations" (Ch. 1). The limits are set for that curve. Tried on real days (W5E5 v2.0 daily weather, 1979–2000, added to the monthly climate in December 2026), the −8 to −11 °C limit failed 88% of Kansas winters (the median winter's coldest day is −14.7 °C, which hardened winter wheat survives), and the 30 °C rule failed most of Kansas's and Henan's springs; using daily weather would need limits set for daily weather, which GAEZ does not give. So single cold snaps and heat waves are not seen, and every output says so. A winter season may name the thermal climates GAEZ keeps it out of (`not_in`): winter wheat is grown in the subtropics and temperate zone only (Table A4-6.1), and without that it scored above 0.05 in 3.9% of Scandinavia's boreal cells, which GAEZ leaves to spring wheat. Not modelled: the rest of GAEZ's temperature-profile rules.
+**Winter crops.** A profile may also carry a `winter_season` block (`core/envelope/winter.py`), GAEZ v4's test for crops that rest through winter (FAO & IIASA 2021, Model Documentation, Ch. 4 and Appendices 4-1, 4-3, 4-4). Monthly means become pseudo-daily values by linear interpolation between mid-month days (GAEZ before v4 used quadratic splines for the same step; Fischer et al. 2002). Dormancy is the days below 5 °C, counted as GAEZ counts its temperature growing periods, at most 200, so a mild month does not end a winter; GAEZ does not say how a broken winter is placed, and Groundshift takes it from the first cold day to the last. On dormancy days the mean must stay above a limit between −8 °C (oceanic, warmest minus coldest month below 20 °C) and −11 °C (continental, above 35 °C; Fischer et al. 2002, Table 3.2), interpolated linearly in between, and lowered by snow 0.11 °C per cm of depth to no lower than −22 °C (Fischer et al. 2002, Eq. 3.6; GAEZ v4 calls the limit "snow-adjusted"). Snow is GAEZ v4's snow balance (Ch. 3): precipitation falls as snow when the day's maximum is below 0 °C, melts at 5.5 mm per °C of maximum above 0, and sublimates at 0.1 (mean below 0 °C) or 0.2 (mean 0–5 °C; also used above 5 °C, where GAEZ is silent) of ET0 when the maximum is above 0. Water becomes depth at 0.26 g/cm³, the mean bulk density of prairie snow, the class of the steppe and plains wheat belts (Sturm et al. 2010, Table 3); deep maritime or alpine snow is denser and would be over-deepened. Vernalization days accumulate over dormancy plus 60 days at the Wang–Engel rate; at most VD0 means no crop, and the factor is VD⁵ / (VD50⁵ + VD⁵). Each of the crop's cycles is then scored on heat units above 0 °C after dormancy: 1 in the optimum, 0.75 at the edge of the range, 0 outside, and 0 if a post-dormancy day averages above 30 °C; the year must hold the cycle's pre days, the dormant span and its post days. The best cycle counts, and the score is the smaller of the vernalization and heat factors. When a profile has more than one season, each cell takes the best, as GAEZ v4 scores wheat (below), and the thresholds still apply on top. All of this is read from the seasonal curve, as GAEZ reads it: its temperature-profile classes are counted separately for the "increasing" and "decreasing temperature trend" of the year (Appendix 4-3), which only a seasonal curve has, and GAEZ v4 uses daily weather "in the water balance calculations" (Ch. 1). The limits are set for that curve. Tried on real days (W5E5 v2.0 daily weather, 1979–2000, tried on a parked branch in December 2026), the −8 to −11 °C limit failed 88% of Kansas winters (the median winter's coldest day is −14.7 °C, which hardened winter wheat survives), and the 30 °C rule failed most of Kansas's and Henan's springs; using daily weather would need limits set for daily weather, which GAEZ does not give. So single cold snaps and heat waves are not seen, and every output says so. A winter season may name the thermal climates GAEZ keeps it out of (`not_in`): winter wheat is grown in the subtropics and temperate zone only (Table A4-6.1), and without that it scored above 0.05 in 3.9% of Scandinavia's boreal cells, which GAEZ leaves to spring wheat. Not modelled: the rest of GAEZ's temperature-profile rules.
 
 **GAEZ crop types.** A profile may also carry `gaez_seasons`, a list of GAEZ v4 crop types (`core/envelope/gaez_profile.py`), each scored on its temperature profile, with the numbers written in the profile from GAEZ's own tables (`GAEZv4_Appendices.xlsx` in FAO's GAEZ v4 data repository: Table A4-3.3 for the profile; Table A4-6.1 for the cycles, heat units and thermal climates). Wheat uses it for GAEZ's sub-tropical, spring and tropical highland wheat, maize for its three maize types (below). Each day of the seasonal curve falls in a 5 °C class (Table A4-3.1), marked by whether the curve is rising or falling. For every calendar (each cycle length from each start day), each constraint counts the days in its classes against three thresholds, given as fractions of the cycle, and is scored by GAEZ's Type B function: 1 at the optimum threshold, 0.75 at the sub-optimum, the same line beyond, 0 past the not-suitable threshold (Figure A4-3.1). Heat units above 0 °C are scored as in the winter test. Every day of a calendar must be above 5 °C: GAEZ matches crop cycles "with LGPt5", and its hibernating crops (the winter test) "are the only annual crop/LUTs considered for cultivation at daily average temperatures <5C" (Ch. 4). A type may also need cool nights (`min_temp_days`): tropical wheat's NDN16, the "Number of days with minimum daily temperature < 16°C" (Appendix 4-3), at least 120 for the optimum and 10 for the sub-optimum. It is counted over the year, on the seasonal curve of monthly mean minimums, and scored by Type B in days as a factor of every calendar (ours: GAEZ lists it beside LGPT05, a count over the year, and a 120-day optimum would be out of reach of a 100-day cycle). A calendar scores its lowest factor; the cell, its best calendar. GAEZ keeps each type to some thermal climates (Table 3-1, from monthly means corrected to sea level at 0.55 °C per 100 m, so altitude is read too). Sub-tropical wheat is kept out of the tropical lowland (every month above 18 °C at sea level, and an annual mean above 20 °C) but allowed in the tropical highland. The boreal (one to three months above 10 °C) and arctic (none) climates are told apart too, and a cell whose altitude is unknown (a coast the elevation data leaves out) is in no climate and is not scored. Ours: a class holds its upper bound, so the days in L1–L6 are exactly the days above 5 °C; "T trend downward" is read as a start on a falling day. Each type's water is judged by the crop water balance (below).
 
-**Maize: GAEZ's three maize types** (December 2026). Maize is GAEZ v4's tropical lowland, tropical highland, and temperate and subtropical maize, each a `gaez_seasons` entry with its cycles, heat units and thermal climates from Table A4-6.1 and its temperature profile from Table A4-3.3, and each cell takes the best, as GAEZ v5's maize is the "best of lmze, hmze and tmze" (Table 4-3). Highland maize is two seasons, because GAEZ allows its 120- and 150-day cycles in the tropical lowland too and its longer ones only in the highland. GAEZ also matches the cycle to the temperature growing period (LGPt5, Ch. 4) and asks its first day to reach a minimum for emergence (15 °C lowland, 10 °C the others; Table A4-6.1); maize's profiles allow no day below those, so both hold already. Each type's water is judged by the crop water balance with Table A4-2.1's "Maize, tropical (grain)" or "Maize, other (grain)", and too much of it by the agro-climatic constraints (below), in place of Ecocrop's warmest-quarter temperature and annual rainfall, which stay for `--rainfall annual`. Against GAEZ v5's climate-only layer (MAIZ fc0; WorldClim 1981–2000; low inputs, rain-fed):
+**Maize: GAEZ's three maize types** (December 2026). Maize is GAEZ v4's tropical lowland, tropical highland, and temperate and subtropical maize, each a `gaez_seasons` entry with its cycles, heat units and thermal climates from Table A4-6.1 and its temperature profile from Table A4-3.3, and each cell takes the best, as GAEZ v5's maize is the "best of lmze, hmze and tmze" (Table 4-3). Highland maize is two seasons, because GAEZ allows its 120- and 150-day cycles in the tropical lowland too and its longer ones only in the highland. GAEZ also matches the cycle to the temperature growing period (LGPt5, Ch. 4) and asks its first day to reach a minimum for emergence (15 °C lowland, 10 °C the others; Table A4-6.1); maize's profiles allow no day below those, so both hold already. Each type's water is judged by the crop water balance with Table A4-2.1's "Maize, tropical (grain)" or "Maize, other (grain)", and too much of it by the agro-climatic constraints (below), in place of Ecocrop's warmest-quarter temperature (dropped) and annual rainfall (kept for `--rainfall annual`). Against GAEZ v5's climate-only layer (MAIZ fc0; WorldClim 1981–2000; low inputs, rain-fed):
 
 | Region | r before → after | Mean diff before → after | Mean abs diff before → after |
 |---|---|---|---|
@@ -812,7 +746,7 @@ The choices and deviations, each also stated in the profile:
 
 **How rain-fed runs judge water.** `--rainfall balance` (the default for a profile with a water balance) or `--rainfall annual` (the profile's rainfall limits as written, the default for every other profile). The balance judges too little water, so it replaces the lower side of every rainfall total (annual, or an Ecocrop season's): with both, a shortfall would count twice, and `compute_envelope` refuses a profile that does that, so every run goes through `for_water_regime`. Too much rain brings disease and waterlogging, which the balance cannot see. A profile with agro-climatic constraints (maize) judges it by them (below), and the run drops both sides of its rainfall totals; `compute_envelope` refuses a profile that judges too much rain twice as well. A profile with a balance but without them keeps the upper side: wheat, before it took the constraints, scored 0.11 in the Amazon without it. `--rainfall annual` drops the balance and the constraints together, since the rainfall limits judge both sides. Other water limits stay whole, since dry months can mean a crop's need for a dry season, not drought. The QGIS plugin offers the same choices, and the input level.
 
-**Measured on wheat** (WorldClim 1981–2000; GAEZ v5 rain-fed, low input, AgERA5):
+**Measured on wheat** when the water balance went in (December 2026), before GAEZ's four wheat types and before Penman-Monteith, so with Hargreaves ET0 (WorldClim 1981–2000; GAEZ v5 rain-fed, low input, AgERA5):
 
 | Place | Water balance | Ecocrop annual rainfall | GAEZ v5 climate-only (FC0) | GAEZ v5 moisture (FC2) |
 |---|---|---|---|---|
@@ -830,13 +764,13 @@ The choices and deviations, each also stated in the profile:
 | Pampas | 0.86 | 0.86 | 1.00 | 1.00 |
 Across 16 wheat places (these, Arsi, Kenya's Narok, the Punjab and Rajasthan), agreement with GAEZ's climate-only layer rose from r = 0.43 to 0.82 and the mean difference fell from 0.29 to 0.15; with its moisture factor, from r = 0.52 to 0.83. In Ethiopia, r with GAEZ v5's suitability went from 0.570 to 0.591, with its climate-only layer from 0.641 to 0.668. The winter-rain lands gain most: the Mediterranean, Anatolia and Western Australia get little rain a year, but in the season wheat grows. Henan goes the other way: its 650 mm pass Ecocrop's annual test, but most falls in the July–August monsoon between harvest and sowing, so rain-fed winter wheat is short of water there.
 
-The balance runs about 0.12 below GAEZ's climate-only layer on average. The difference is not in the daily weather or the evaporation, measured three ways:
+At that point the balance ran about 0.12 below GAEZ's climate-only layer on average. With the four wheat types and Penman-Monteith, the mean difference over 18 places is −0.051 (see **ET0**). The gap was not in the daily weather or the evaporation, measured three ways:
 
 - **Even rain against real days.** On W5E5 v2.0 daily weather (1981–2000), the same balance and winter-wheat calendars were run on real days, year by year with the soil carried over, and on the same data's monthly means spread evenly. Real days gave Kansas 0.66 against 0.82 (storms run off, dry spells bite) and Henan 0.46 against 0.43. Even rain is not drier than real days; if anything, it is kinder in season.
 - **Soil.** On even rain the soil seldom stores rain before sowing, so its size counts for less: at 200 mm, real days rose to 0.75 in Kansas and 0.51 in Henan while even rain did not move. On WorldClim, 200 mm raised Beauce from 0.77 to 0.96, Poltava from 0.69 to 0.91 and Karacadağ from 0.72 to 0.87, where winter rain refills the soil, and left Kansas, Henan, Saskatchewan and NE Syria unchanged.
 - **Evaporation.** Against FAO-56 Penman-Monteith (WorldClim 1970–2000), Hargreaves runs low in the windy dry belts and high in the humid highlands. With the wind read as 2 m it ran 11–20% low in the dry belts (Kansas −20%, Montana −18%, WA wheatbelt −17%, NE Syria −14%, Saskatchewan, Karacadağ and Morocco −11%), within 1% in Henan and Poltava, and 13% high in Arsi; read as 10 m, as the engine now reads it (below), Kansas −13%, Montana −10%, WA wheatbelt −9%, Saskatchewan −4%, NE Syria, Karacadağ and Morocco −3%, Henan and Poltava +6%, Arsi +16%. Penman-Monteith, the default since, lowered Kansas from 0.76 to 0.69 rather than raising it; across 18 places the mean difference from GAEZ's climate-only layer went from −0.07 to −0.05.
 
-GAEZ's higher moisture factor therefore comes from its own inputs: its soil classes, Penman-Monteith on AgERA5, locally adapted Kc and calendars chosen year by year. Groundshift does not calibrate to it.
+GAEZ's higher moisture factor therefore comes from its own inputs: its soil classes, Penman-Monteith on AgERA5's own radiation, wind and humidity (Groundshift's Penman-Monteith holds WorldClim's 1970–2000 normals), locally adapted Kc, and calendars chosen year by year. Groundshift does not calibrate to it.
 
 **Too much rain: GAEZ v4's agro-climatic constraints (fc3).** A profile with a water balance may carry an `agro_climatic_constraints` block (`core/envelope/agro_climatic.py`, December 2026), and each season names the GAEZ crop type whose losses it takes (`agro_climatic: Maize (tropical lowland cultivars)`). GAEZ v4's Module III (Ch. 5) takes from the yield what is lost as the moist growing period lengthens, to pests, diseases and weeds (b), to damaged yield formation and quality (c) and to wet fields and produce (d), and what early and late frost cost (e): fc3 = min((1 − b)(1 − c)(1 − d), 1 − e). Each season multiplies its calendars' scores by it. The losses are Appendix 5-1's, by crop type, cycle, input level (low by default, as GAEZ v5's comparison layer and most smallholders; `--inputs intermediate` or `high`) and rain-fed or irrigated. They are CC BY-NC 4.0, so they are not shipped: `python scripts/ingest/download_gaez_tables.py` fetches FAO's workbook over https into `data/gaez/` (gitignored), a run refuses with that instruction until it has, and CI uses made-up tables. The wetness indicator is GAEZ's LGPagc, from the reference balance's growing period and the "equivalent LGP" of annual rain over ET0 (Ch. 3); losses are interpolated between the middles of the tables' classes, and between the tables for a mean annual temperature above 20 °C and below 10 °C. FAO's PyAEZ settles what the documentation leaves open, and the module's docstring names each reading. Constraint 'a', rain varying from year to year, is not applied: GAEZ v4 and PyAEZ do not apply it, and GAEZ v5 does not behave as if it did. Where our growing period is 60–120 days, 'a' would take our lowland-maize fc3 from 0.50 to 0.26 in India and from 0.49 to 0.24 in Ethiopia, against GAEZ v5's 0.69 and 0.61.
 
@@ -874,11 +808,11 @@ Against GAEZ v5's climate-only layer (COCO fc0; WorldClim 1981–2000; low input
 
 Humidity is what keeps cocoa out of the savanna north of the belt, where the Harmattan dries the air: northern Ghana scores 0.65 without it and 0 with it (GAEZ v5: 0); Côte d'Ivoire's savanna edge, 0.81 and 0.08 (0.35). Groundshift runs above GAEZ v5 everywhere. Part of it is the dry-season step. Part is fc3 (Côte d'Ivoire + Ghana 0.94 against 0.74; Ecuador 0.82 against 0.42; Colombia 0.83 against 0.38). GAEZ v5's FC3 follows Appendix 5-1 at its own LGP (0.45 at 365 days, the table's 50% and 10% losses; 0.75 at 330–364), and our growing periods are close to its own (r 0.81–0.91 in West Africa, Bahia and Colombia; medians within 15 days in West Africa and a full year in Colombia for both; Bahia's 36 days longer, Ecuador's coast 312 days against 365). The losses are read by LGPagc, which past 210 days is the shorter of the growing period and the equivalent LGP from annual rain over ET0, so in Colombia and Sulawesi, where both growing periods are a full year, ours stays below 365 because the equivalent does. Penman-Monteith, the default since (below), narrowed that: where cocoa is grown, Hargreaves ET0 (1970–2000 normals) runs 11–48% above it with the wind read at 10 m (+21% in Côte d'Ivoire + Ghana, +48% on Ecuador's cloudy coast), which had shortened the equivalent LGP by 16–54 days. With it, fc3 fell where the growing period was already a year (Sulawesi 0.87 to 0.79, Colombia 0.89 to 0.83, Ecuador's coast 0.89 to 0.82), while the longer growing period raised Table 4-1's water factor in Côte d'Ivoire + Ghana (0.92 to 0.98) and on Ecuador's coast (0.78 to 0.90), so their scores rose. The rest, GAEZ v5's year-by-year runs on AgERA5 against our 20-year mean on WorldClim, is not measured here.
 
-**Rain-fed and irrigated are separate runs.** `core/envelope/water.py` turns a profile into its irrigated form (`--water irrigated`): every water variable (rainfall in mm, dry months, an Ecocrop season's rainfall, the crop water balance) is dropped, temperature and frost stay, and a `not_scored` entry says water supply is not assessed. The agro-climatic constraints stay, with GAEZ's irrigated rows: irrigation does not dry a long wet season, whose pests, diseases and wet fields still cost yield. Their growing period is read from the reference balance on 100 mm of soil, as GAEZ reads it. A rain-fed run is turned into its scored form the same way, judging water by the crop water balance or by rainfall limits (above). Applying it to the profile, not to the scorer, means Describe, Predict, Prescribe, transition suggestions and caveats need no other change. Anchors carry `water` (with a required `water_source` when irrigated) and are judged only in runs of their regime. Rain-fed is the default; `--gaez` (a rain-fed layer) is refused for irrigated runs.
+**Rain-fed and irrigated are separate runs.** `core/envelope/water.py` turns a profile into its irrigated form (`--water irrigated`): every water variable (rainfall in mm, dry months, an Ecocrop season's rainfall, the crop water balance) is dropped, temperature and frost stay, and a `not_scored` entry says water supply is not assessed. The agro-climatic constraints stay, with GAEZ's irrigated rows: irrigation does not dry a long wet season, whose pests, diseases and wet fields still cost yield. Their growing period is read from the reference balance on 100 mm of soil, as GAEZ reads it. A rain-fed run is turned into its scored form the same way, judging water by the crop water balance or by rainfall limits (above). Applying it to the profile, not to the scorer, means Describe, Predict, Prescribe and caveats need no other change. Transition suggestions compare what is left of each profile's `thresholds`, which for seasonal crops is little or nothing (a known gap; see Phase 3). Anchors carry `water` (with a required `water_source` when irrigated) and are judged only in runs of their regime. Rain-fed is the default; `--gaez` (a rain-fed layer) is refused for irrigated runs.
 
 **Refuse what can't be true, flag what might not be.** The profile loader (`core/envelope/yaml_loader.py`) refuses input that cannot be right: units (names end in `_c`, `_mm`, `_m`, `_months`, `_index` or `_fraction`; Fahrenheit; negative rainfall; an index or fraction outside 0–1), thresholds out of order, an optimum count of months outside 0–12, and any threshold that does not say where it came from (a citation in `threshold_sources`, or a reason under `uncited`). What might not be true runs, and `core/envelope/caveats.py` says so with every result (CLI and `export_emerging.py` JSON): uncited thresholds, limits listed under `not_scored`, optimums outside the range a variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N, checked by an integration test), each scored calculator's method caveat, and the run's ET0 caveat for every crop that reads ET0 (radiation, wind and humidity held at their normals). Requiring every value would push people to invent plausible numbers; an honest blank, said out loud, is better. The engine is variable-independent: a number nobody has published is a gap in the profile, not in the engine.
 
-**One grid.** Nothing combines layers on different grids silently: `EnvelopeScorer` and `PrescribePhaseRunner` require identical coordinates (`core/grid.py`), because plain xarray arithmetic would keep only the cells both grids share and return an empty or patchy result without error. Plugin aggregation is not yet guarded; no plugin data is live.
+**One grid.** Nothing combines layers on different grids silently: `EnvelopeScorer` and `PrescribePhaseRunner` require identical coordinates (`core/grid.py`), because plain xarray arithmetic would keep only the cells both grids share and return an empty or patchy result without error. The aggregator checks every plugin modifier the same way, and the scorer puts each plugin's layer on the score's cells first (`on_grid`). One exception: the imagery divergence subtracts Sentinel-2 NDVI from the score without regridding it (a known gap).
 
 **Derived variables and the settings file.** Variables beyond bioclim are defined in `climate_variables.yaml` (loaded by `core/envelope/calculators.py`), one file for every crop in a run so crops are scored on the same definitions. Every setting must be stated; sources given no settings know only the bioclim variables, so a derived variable is never computed with a definition nobody chose. Each derived definition is printed in the baseline and climate provenance lines.
 
@@ -925,9 +859,9 @@ On real data (1970–2000 normals, Penman-Monteith) the seasons come out as expe
 
 ### Climate variables and growing seasons
 
-Each crop profile chooses its own climate variables (see PLUGIN.md, "Crop Profile Specification"); sources map them to WorldClim bioclim bands. Annual means suit crops grown year-round with little seasonality; seasonal crops need growing-season variables. Maize scored `warmest_quarter_temp_c` (bio 10) until December 2026 (FAO Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a 3-month season); it is now GAEZ's maize types, scored on the seasonal curve's temperature profile and heat units (above).
+Each crop profile chooses its own climate variables (see PLUGIN.md, "Crop Profile Specification"); sources compute them from monthly climate with the calculators above. Annual means suit crops grown year-round with little seasonality; seasonal crops need growing-season variables. Maize scored `warmest_quarter_temp_c` (bio 10) until December 2026 (FAO Ecocrop's shortest maize cycle is 65 days, which Recocrop treats as a 3-month season); it is now GAEZ's maize types, scored on the seasonal curve's temperature profile and heat units (above).
 
-FAO Ecocrop is the default threshold source, but a crop-specific source wins where Ecocrop is too coarse, and each threshold cites its own. Coffee takes its optimum bands from the coffee literature (18–21 °C; Alègre 1959, as cited in DaMatta et al. 2007): Ecocrop's 14–28 °C arabica optimum is so broad that warming barely registered (about 1% of Ethiopia's current coffee area lost by 2100 under SSP5-8.5, against 26% with the literature optimum). Thresholds are not tuned to make calibration anchors pass: that would make the anchors circular.
+Each threshold cites its own source. Where GAEZ v4 models the crop (wheat, maize, cacao), its tables are the source; otherwise FAO Ecocrop is, unless a crop-specific source is better because Ecocrop is too coarse. Coffee takes its optimum bands from the coffee literature (18–21 °C; Alègre 1959, as cited in DaMatta et al. 2007): Ecocrop's 14–28 °C arabica optimum is so broad that warming barely registered (about 1% of Ethiopia's current coffee area lost by 2100 under SSP5-8.5, against 26% with the literature optimum). Thresholds are not tuned to make calibration anchors pass: that would make the anchors circular.
 
 Tea follows the same pattern (optimum 18–25 °C from De Costa et al. 2007) and adds a heat limit: the literature's "above 30 °C reduces shoot growth" is an air temperature, so it is scored one-sided against `warmest_month_max_temp_c` (bio 5), with Carr's (1972) 35 °C ceiling as the viable limit. Coffee has no daytime heat limit on purpose: DaMatta & Ramalho (2006) argue that coffee tolerates more heat than the classic pot studies suggested, so a cited limit is not available. Warm nights are a different matter, scored with the coldest month below. The stress at coffee's Central American reference (the Dry Corridor) is mainly drought, which calls for a dry-season variable instead.
 
@@ -939,7 +873,7 @@ Coffee scores `dry_months` (added December 2026) with the classes of Sys et al. 
 | Colombia | 0.136 → 0.199 | Huila (production) 0.70 → 0.59 |
 | Central America | −0.197 → −0.124 | Pacific coast (stress) 0.79 → 0.47 |
 
-The stress reference now scores lower, as it should. Sidama falls because its coffee-climate cells (18–23 °C, at least 1000 mm) have a median of 4 dry months by our count and a tenth have 6 or more; Grüter used a different PET dataset. The ET0 method is not the main cause: with Penman-Monteith (1970–2000) the Sidama box scored 0.36–0.37 rather than 0.30, and with Penman-Monteith as the default (below), Sidama's anchor, redrawn since, went from 0.55 to 0.61 (`python -m scripts.check_et0 ethiopia --crop coffee` compares the two).
+The stress reference now scores lower, as it should. Sidama falls because its coffee-climate cells (18–23 °C, at least 1000 mm) have a median of 4 dry months by our count and a tenth have 6 or more; Grüter used a different PET dataset. The ET0 method is not the main cause: with Penman-Monteith (1970–2000) the Sidama box scored 0.36–0.37 rather than 0.30, and with Penman-Monteith as the default (above), Sidama's anchor, redrawn since, went from 0.55 to 0.61 (`python -m scripts.check_et0 ethiopia --crop coffee` compares the two).
 
 Coffee scores `coldest_month_min_temp_c` (bio 6, added December 2026) from the same table, "mean minimum temperature of coldest month": S1 10–19 °C, S2 7–10 and 19–21, S3 4–7 and 21–23, N below 4 and above 23. Grüter et al. score it on bio 6 too. Here the classes are of equal width on each side, so the trapezoid runs from 0 at the N boundaries to 1 at S1, and class boundaries score 1, 0.5 and 0. The cold side is frost. The science tests on CRU TS found it missing: coffee scored Bordeaux 0.35 and the Argentine Pampas 0.55 on WorldClim. The warm side is arabica's need for cool nights. Measured on 1981–2000:
 
@@ -963,7 +897,7 @@ Periods come from the data, never from assumptions: ERA5's averaging period is c
 
 **Units.** The engine works on any numbers, whatever their source, provided their units are unambiguous. Threshold variable names end in their unit (`_c` degrees Celsius, `_mm`, `_m`, `_months`, `_index` for a ratio from 0 to 1, and `_fraction` for a share from 0 to 1, such as relative humidity), and the profile loader refuses any other name, any temperature above 60 (almost certainly Fahrenheit), negative rainfall and an index or fraction outside 0–1. The temperature check is a backstop only: a cold crop's limits written in Fahrenheit below 60 cannot be told apart from Celsius, so the name's unit is what counts.
 
-**Defaults.** Users can choose models, sources and profiles; defaults follow a stated rule rather than "newest" or "most alarming": standard, openly published sources used by bodies such as FAO (Ecocrop, WorldClim, the GAEZ v5 climate models), overridden only by a quotable crop-specific source. A source's age is recorded in its citation, not used as a verdict.
+**Defaults.** Users can choose models, sources and profiles; defaults follow a stated rule rather than "newest" or "most alarming": standard, openly published sources used by bodies such as FAO (GAEZ v4's crop tables where it models the crop, Ecocrop otherwise, WorldClim, the GAEZ v5 climate models), overridden only by a quotable crop-specific source. A source's age is recorded in its citation, not used as a verdict.
 
 ---
 
@@ -983,7 +917,7 @@ Implementations:
 | Implementation | Data | Variable | Status |
 |---|---|---|---|
 | `Sentinel2Source` | Pre-computed NDVI composite GeoTIFF | `"ndvi"` | ✓ Complete |
-| `LandsatSource` | Pre-computed OLS trend slope GeoTIFF (1985–present) | `"ndvi_trend"` | ✓ Complete |
+| `LandsatSource` | Pre-computed OLS trend slope GeoTIFF (1985 to the download's end year, 2023 by default) | `"ndvi_trend"` | ✓ Complete |
 
 ### Divergence
 
@@ -1011,11 +945,13 @@ The divergence surface is the most scientifically valuable output of the Describ
 @dataclass
 class DescribeResult:
     suitability: SuitabilityResult
-    divergence: DivergenceResult | None  # None when no imagery source is provided
-    trend: TrendResult | None            # None when no Landsat source is provided
+    divergence: DivergenceResult | None = None                    # Sentinel-2 (imagery_source)
+    trend: TrendResult | None = None                              # Landsat (landsat_source)
+    gaez_comparison: GaezComparisonResult | None = None           # GAEZ v5 suitability index (--gaez)
+    gaez_climate_comparison: GaezComparisonResult | None = None   # GAEZ v5 climate-only fc0 (--gaez)
 ```
 
-The runner accepts `imagery_source: ImagerySource | None = None`. When absent, both `divergence` and `trend` are `None` and the output is identical to a pure climate-envelope run.
+The runner takes `imagery_source` (Sentinel-2) and `landsat_source`, each optional: `divergence` is None without the first, and `trend` without the second. Without either, the output is a pure climate-envelope run.
 
 ---
 
@@ -1039,7 +975,7 @@ def compare_with_gaez(suitability: SuitabilityResult, gaez: xr.DataArray) -> Gae
 
 **Statistics.** `DescribeResult` carries one `GaezComparisonResult` per layer (`gaez_comparison`, `gaez_climate_comparison`). Each holds the signed surface (Groundshift − GAEZ) and, over cells where both have a value, the Pearson r, mean difference, and mean absolute difference. The indices measure different things (climate-envelope fit vs. share of attainable yield), so r — whether they rank places the same way — is the main agreement measure.
 
-**Known differences to keep in mind.** By default both describe 1981–2000, but from different data (WorldClim's CRU-based monthly weather vs. GAEZ's AgERA5); with another `--baseline`, part of any difference is climate change between the periods. GAEZ's coffee suitability index is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica, so the climate-only comparison uses GAEZ's arabica (`COFA`). In Central America the two give r = −0.14 and 0.55. AgERA5 can be warmer too: around Krasnoyarsk it runs 0.35 °C above WorldClim, and on WorldClim spring wheat's temperature factor there is 0.71, held down by its need for days at 15–30 °C (two-thirds of the cycle for the optimum), where GAEZ v5's is 0.99. The colder AgERA5 also changes which wheat GAEZ grows: in the Karacadağ lowland it is 0.7 °C colder than WorldClim, so GAEZ v5 finds days below 5 °C there and grows winter wheat, where Groundshift, with none, grows sub-tropical wheat. GAEZ v5 also gives a crop type nothing where it finds no calendar: its fc1, fc2, fc3 and fc0 layers are then 0 together. In dry places that is drought. In the per-humid lowlands it happens where GAEZ's documented tables do not lead there: in the western Amazon GAEZ v5 rates maize 0 and its temperature factor (fc1) is 0 too, while Appendix 5-1 leaves lowland maize at least 0.175 even in the "365+" class and Table A4-3.3's profile allows those temperatures. In Colombia such cells are 48% of the comparison and add +0.20 to maize's +0.27 mean difference; they hold 28% of Colombia's maize area (Monfreda et al. 2008), where Groundshift scores 0.27. Where GAEZ v5 grows maize in every part of the cell, the mean difference is +0.08.
+**Known differences to keep in mind.** By default both describe 1981–2000, but from different data (WorldClim's CRU-based monthly weather vs. GAEZ's AgERA5); with another `--baseline`, part of any difference is climate change between the periods. GAEZ's coffee suitability index is "best type" (the better of arabica and robusta per cell); Groundshift's coffee profiles are arabica, so the climate-only comparison uses GAEZ's arabica (`COFA`). In Central America the two gave r = −0.14 and 0.55 with Hargreaves ET0 (the climate-only r is 0.57 with Penman-Monteith; see **ET0**). AgERA5 can be warmer too: around Krasnoyarsk it runs 0.35 °C above WorldClim, and on WorldClim spring wheat's temperature factor there is 0.71, held down by its need for days at 15–30 °C (two-thirds of the cycle for the optimum), where GAEZ v5's is 0.99. The colder AgERA5 also changes which wheat GAEZ grows: in the Karacadağ lowland it is 0.7 °C colder than WorldClim, so GAEZ v5 finds days below 5 °C there and grows winter wheat, where Groundshift, with none, grows sub-tropical wheat. GAEZ v5 also gives a crop type nothing where it finds no calendar: its fc1, fc2, fc3 and fc0 layers are then 0 together. In dry places that is drought. In the per-humid lowlands it happens where GAEZ's documented tables do not lead there: in the western Amazon GAEZ v5 rates maize 0 and its temperature factor (fc1) is 0 too, while Appendix 5-1 leaves lowland maize at least 0.175 even in the "365+" class and Table A4-3.3's profile allows those temperatures. Measured with Hargreaves ET0, such cells were 48% of Colombia's comparison and added +0.20 to maize's +0.27 mean difference; they hold 28% of Colombia's maize area (Monfreda et al. 2008), where Groundshift scored 0.27. Where GAEZ v5 grows maize in every part of the cell, the mean difference was +0.08. With Penman-Monteith, maize's whole mean difference in Colombia is +0.146.
 
 **Invariant if GAEZ ever feeds the score.** The design keeps a GAEZ scoring plugin cheap to add: a thin `GroundshiftPlugin` whose `fetch_data` wraps `GaezSource.fetch`. If that is ever built, the score passed to `compare_with_gaez` must be computed *without* that plugin, or the comparison partly measures GAEZ against itself. The guard belongs in the same change that adds the plugin.
 
@@ -1068,7 +1004,7 @@ None. The cooperative access plugin was retired too: its OpenStreetMap query mos
 
 ### Auto-Registration
 
-Plugins register themselves automatically. `build_plugin_registry(plugin_data_dir)` in `auto_registry.py` globs for each plugin's sentinel file pattern and registers only the plugins whose data files are present:
+Plugins are meant to register themselves when their data is present: `build_plugin_registry(plugin_data_dir)` in `auto_registry.py` is where each plugin's file pattern goes. No plugin ships today, so it returns an empty registry. Once a plugin is added there, it registers only the plugins whose data files are present:
 
 ```python
 from groundshift.plugins.auto_registry import build_plugin_registry
@@ -1077,7 +1013,7 @@ registry = build_plugin_registry(Path("data/plugin_data"))
 # → empty today; a new plugin adds its file pattern here
 ```
 
-All CLI phase runners and `create_app()` call `build_plugin_registry(_PLUGIN_DATA_DIR)` automatically — no configuration change is needed to activate a plugin once its data files land in `data/plugin_data/`.
+The CLI's phase runners call `build_plugin_registry(_PLUGIN_DATA_DIR)`, so a plugin needs no configuration change once its data files are in `data/plugin_data/`. The API runs no pipeline; its plugins endpoint lists the plugins in `_KNOWN_PLUGINS` (`api/routes/plugins.py`), which a new plugin joins too.
 
 ### Plugin Interface Contract
 
@@ -1168,35 +1104,31 @@ def aggregate_modifiers(
 
 | Decision | Choice | Rationale |
 |---|---|---|
-| Spatial database | PostGIS | 20+ year production track record; native support for complex spatial queries required by large AOI processing |
+| Spatial database (planned) | PostGIS | 20+ year production track record; native support for complex spatial queries required by large AOI processing |
 | Climate projections | CMIP6 | IPCC-standard ensemble; SSP scenarios directly comparable to policy frameworks |
 | Imagery: current | Sentinel-2 | 10m resolution, free, global, 5-day revisit — best available for crop health monitoring |
 | Imagery: historical | Landsat | 40+ year archive, free — no alternative for long-term trend analysis |
-| Raster storage | COG on S3 | Cloud-native, no egress cost via AWS Open Data, supports HTTP range requests for partial reads |
+| Raster storage (planned) | COG on S3 | Cloud-native, no egress cost via AWS Open Data, supports HTTP range requests for partial reads |
 | Language | Python 3.12 | Dominant in geospatial and data science ecosystems; GeoPandas, Rasterio, Xarray all mature |
 | API framework | FastAPI | Async-native, automatic OpenAPI docs, Pydantic validation; clean boundary between pipeline and all client types |
-| Offline formats | MBTiles + KMZ | MBTiles is SQLite-backed, renders offline in CivTAK and standard map apps; KMZ is CivTAK native for polygon overlays |
-| Infrastructure | AWS | Lambda for ingestion tasks, S3 for raster storage, RDS for PostGIS — scales with usage, manageable cost at research scale |
-| Testing | pytest + TDD | All components tested before implementation; CI runs full suite on every push |
+| Offline formats (planned; writers exist) | MBTiles + KMZ | MBTiles is SQLite-backed, renders offline in CivTAK and standard map apps; KMZ is CivTAK native for polygon overlays |
+| Infrastructure (planned) | AWS | Lambda for ingestion tasks, S3 for raster storage, RDS for PostGIS — scales with usage, manageable cost at research scale |
+| Testing | pytest + TDD | All components tested before implementation; CI runs lint, the unit and science tests and pip-audit on every push and pull request to main |
 | CI/CD | GitHub Actions | pytest, ruff, pip-audit vulnerability scanning |
 
 ---
 
 ## Coordinate Reference Systems
 
-All geometry stored in **EPSG:4326 (WGS84)**. Metric calculations (area, distance) use **EPSG:3857 (Web Mercator)** for display and **appropriate UTM zones** for precision area calculations. Reprojection is handled in PostGIS at query time using ST_Transform — source CRS is always stored in layer metadata.
+Grids, regions and anchor boxes are in **EPSG:4326 (WGS84 longitude/latitude)**, on WorldClim's 10′ grid. A layer that comes on another grid or CRS is averaged onto the score's cells: plugin layers by `on_grid` (`core/grid.py`), which takes a layer with no CRS as EPSG:4326, and an organisation's own data by `ManifestProvider`. The GIS writer stamps a CRS on any grid that has none, naming it explicitly. Metric work, and reprojection in a database, are planned.
 
 ---
 
 ## Performance Considerations
 
-**Large AOI processing:** Complex multipolygon queries (country-level or large regional AOIs) use geometry subdivision into manageable tiles with spatial index pre-filtering. This pattern is documented in `groundshift/db/spatial_store.py`.
+**Today.** Every source clips to the region as it reads, so a run holds only its region's cells: Ethiopia at 10′ is 72 × 90 cells. Projections read each model's files for the region, score them, then average. A monthly source caches the months it has read for a period, so the calculators share one read.
 
-**CMIP6 data volume:** Full global CMIP6 ensembles are large. We cache regionally-clipped subsets per crop analysis run on S3. Re-running the same region reuses the cached clip.
-
-**Imagery compositing:** Seasonal median composites are computed once per region per season and cached as COGs. Incremental updates add new scenes to a rolling composite rather than reprocessing the full archive.
-
-**API response size:** Suitability surfaces can be large. The API supports bbox-clipped responses (`?bbox=min_lon,min_lat,max_lon,max_lat`) and geometry simplification (`?simplify=0.01`) for mobile and web map use cases where full-resolution polygons are unnecessary.
+**Planned.** Splitting large areas into tiles; caching clipped CMIP6 subsets; seasonal imagery composites updated as new scenes arrive; and API responses clipped to a box and simplified for mobile and web maps.
 
 ---
 
@@ -1204,63 +1136,39 @@ All geometry stored in **EPSG:4326 (WGS84)**. Metric calculations (area, distanc
 
 ```
 tests/
-  unit/               Pure logic tests — no I/O, no database
+  unit/               Logic tests on small arrays, files written to tmp folders
                       Envelope scoring, modifier aggregation, profile parsing,
-                      API route logic (with mocked storage)
+                      API routes (on test folders), the CLI, GIS outputs
   unit/science/       The real engine on real climate, offline: CRU TS 4.10 clips
                       Crop regions score, places a crop cannot grow do not,
-                      water regimes, known gaps pinned as strict xfails
-  integration/        Real-data checks against local WorldClim/GAEZ files
-                      (skipped when the data is absent; not run in CI)
+                      water regimes; a known gap would be a strict xfail (none open)
+  unit/qgis_plugin_core/  The QGIS plugin's parts that need no QGIS
+  integration/        Real-data checks against local WorldClim, CMIP6, GAEZ,
+                      Monfreda and Prindex files (each skipped when its data is
+                      absent; not run in CI)
+  in_qgis/            The plugin inside QGIS, run with QGIS's own Python
   fixtures/cruts/     CRU TS 4.10 monthly normals (1981-2000) clipped around
                       anchors and check places; Open Database License (NOTICE.md)
   fixtures/etopo/     ETOPO1 altitude on the same 0.5° cells; free to
                       redistribute (NOTICE.md)
 ```
 
-**Real climate in CI, without outside servers.** CI must not depend on data servers being up, and WorldClim's terms do not state that its files may be redistributed, so its real-data checks stay local. CRU TS (the observations WorldClim's historical weather is downscaled from) is published under the Open Database License, so `scripts/fixtures/build_cruts_fixture.py` clips it into `tests/fixtures/cruts/` (about 420 KB) and `tests/unit/science/` runs real profiles on it in every CI run. At CRU's 0.5° the checks are qualitative (above 0.5 where a crop grows, below 0.05 where it cannot); the fixture agrees with WorldClim within about 1 °C and 10% rainfall at every place. Seasons that place a cell in GAEZ's thermal climates need altitude too, so `scripts/fixtures/build_etopo_fixture.py` averages ETOPO1 (NOAA, Amante & Eakins 2009; "may be used and redistributed for free") onto the same cells into `tests/fixtures/etopo/` (about 170 KB), the land mean of its 1′ nodes in each cell, fetched from NOAA's ERDDAP server once at build time. Against WorldClim's elevation averaged into the same cells (682 cells), the median difference is 0.9 m and 95% are within 12 m; the largest, 137 m, is a Himalayan foothill cell in the Punjab box. A known gap is a strict xfail: fixing it turns CI red until the profile's `not_scored` declaration is updated.
+**Real climate in CI, without outside servers.** CI must not depend on data servers being up, and WorldClim's terms do not state that its files may be redistributed, so its real-data checks stay local. CRU TS (the observations WorldClim's historical weather is downscaled from) is published under the Open Database License, so `scripts/fixtures/build_cruts_fixture.py` clips it into `tests/fixtures/cruts/` (about 640 KB) and `tests/unit/science/` runs real profiles on it in every CI run. At CRU's 0.5° the checks are qualitative (above 0.5 where a crop grows, below 0.05 where it cannot); the fixture agrees with WorldClim within about 1 °C and 10% rainfall at every place. Seasons that place a cell in GAEZ's thermal climates need altitude too, so `scripts/fixtures/build_etopo_fixture.py` averages ETOPO1 (NOAA, Amante & Eakins 2009; "may be used and redistributed for free") onto the same cells into `tests/fixtures/etopo/` (about 200 KB), the land mean of its 1′ nodes in each cell, fetched from NOAA's ERDDAP server once at build time. Against WorldClim's elevation averaged into the same cells (682 cells, measured before the cacao places were added), the median difference is 0.9 m and 95% are within 12 m; the largest, 137 m, is a Himalayan foothill cell in the Punjab box. A known gap is pinned as a strict xfail, so fixing it turns CI red until the profile's `not_scored` declaration is updated; none is open today.
 
 **Dependency advisories.** CI's security job installs every optional dependency group, so every package anyone installs is audited, and runs pip-audit on every push and pull request to main, and weekly, so a new advisory is found even when nothing is pushed. `scripts/check_audit.py` judges its report. Any advisory fails the build unless it is listed there with the reason it cannot reach Groundshift and the code that reason rules out. A listed one fails it again once it has a fixed release, once it is no longer reported, or once the shipped code (`groundshift/`, `scripts/`, `qgis_plugin/`) uses what it rules out, so an ignore lasts exactly as long as its reason. Tests keep the workflow honest: no workflow may pass pip-audit's own ignore flag, which would never expire, every audit must be judged by the script, and the audit must install every group in `pyproject.toml`. Listed now: CVE-2026-137940, Pillow's ImageMath crash, which no release fixes yet; Groundshift's only use of Pillow encodes its own arrays as PNG, and nothing uses `ImageMath`.
 
-Every plugin must ship with unit tests covering at minimum:
-- `validate_config` returns False for incompatible crops
-- `score` returns a modifier within the valid range [-1.0, 1.0]
-- `score` returns a confidence within the valid range [0.0, 1.0]
-- `describe` returns a non-empty string for any valid modifier
+Every plugin must ship with the tests PLUGIN.md lists ([Testing Requirements](PLUGIN.md#testing-requirements)).
 
 ---
 
 ## Configuration
 
-Runtime configuration via `.env` (local) or AWS Parameter Store (production):
+Groundshift reads no environment variables. A run is configured by:
+- its command-line options (`groundshift run --help`; `groundshift list` gives the choices);
+- the crop profile (`crop_profiles/<crop>.yaml`);
+- the run settings in `climate_variables.yaml`: the ET0 method, the wind's measurement height, and the dry-month fraction.
 
-```bash
-# Database
-GROUNDSHIFT_DB_HOST=localhost
-GROUNDSHIFT_DB_PORT=5432
-GROUNDSHIFT_DB_NAME=groundshift
-GROUNDSHIFT_DB_USER=groundshift
-GROUNDSHIFT_DB_PASSWORD=...
-
-# AWS
-AWS_DEFAULT_REGION=us-east-1
-GROUNDSHIFT_S3_BUCKET=groundshift-rasters
-
-# Data APIs
-CMIP6_ESGF_NODE=https://esgf-node.llnl.gov/esg-search
-JRC_API_KEY=...
-
-# Plugin flags (comma-separated list of active plugins)
-GROUNDSHIFT_PLUGINS=climate_envelope,imagery
-
-# Analysis defaults
-GROUNDSHIFT_DEFAULT_SCENARIOS=ssp245,ssp585
-GROUNDSHIFT_DEFAULT_HORIZONS=2040,2060,2100
-
-# API
-GROUNDSHIFT_API_HOST=0.0.0.0
-GROUNDSHIFT_API_PORT=8000
-```
+Data folders are fixed under `data/`. Downloads that need an account use that service's own key file: ERA5 uses the CDS API's `~/.cdsapirc`. The API's host and port are uvicorn's options. Environment-based settings for a deployed service are planned with the run database.
 
 ---
 
@@ -1268,9 +1176,11 @@ GROUNDSHIFT_API_PORT=8000
 
 | Phase | Scope | Status |
 |---|---|---|
-| Phase 1 — Describe | Complete. WorldClimSource + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchor monitoring, NDVI divergence surface, Landsat historical trend surface, FAO GAEZ v5 benchmark comparison, CLI `groundshift run --phase describe --source --baseline --imagery --gaez`. | ✓ Functional |
-| Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections provisional until crop profiles move to growing-season variables. | ✓ Functional |
-| Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells, opportunity zone counts, loss zone counts, and ranked transition suggestions per scenario+horizon. Land tenure context (Prindex, national, not scored) follows the suggestions; infrastructure context awaits a facility list whose coverage is known. | ✓ Functional |
-| API + delivery | All core endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Both offline formats complete: `export_mbtiles.py` (raster tiles) and `export_kmz.py` (polygon overlays). | ✓ Functional |
-\1 Cooperative access retired; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
-| Additional crops | Wine grape, olive, wheat profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |
+| Phase 1 — Describe | WorldClim baselines (published normals, any period 1960–2021, or your own data by manifest) + ERA5Source + Sentinel2Source + LandsatSource, DescribePhaseRunner, calibration anchors judged where the crop grows, NDVI divergence surface, Landsat trend surface, FAO GAEZ v5 comparison. CLI `groundshift run --phase describe --source --baseline --water --rainfall --inputs --imagery --gaez --out`. | ✓ Functional |
+| Crop science | Water regimes (rain-fed, irrigated); GAEZ v4 crop types for wheat, maize and cacao (temperature profiles and heat units, winter crops, perennials); GAEZ v4 crop water balance (fc2) and agro-climatic constraints (fc3); held humidity; ET0 by FAO-56 Penman-Monteith (Hargreaves an option). Coffee, tea, olive and wine grape still score annual or bioclim variables. | ✓ Functional |
+| Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections for coffee, tea, olive and wine grape stay provisional until those profiles move to growing-season variables; radiation, wind and humidity are held at their 1970–2000 normals. | ✓ Functional |
+| Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and transition recommendations complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `TransitionRecommender`; CLI prints gaining/losing cells and opportunity and loss zone counts per scenario and period, then ranked transition suggestions. Land tenure context (Prindex, national, not scored) follows the suggestions; infrastructure context awaits a facility list whose coverage is known. Known gaps: transitions compare `thresholds` only, so seasonal crops get 0.00; prescribe passes no imagery, so every zone is "low". | Functional, with known gaps |
+| GIS delivery | `--out` writes GeoTIFF, GeoPackage, `run.json` and `report.txt`; the QGIS plugin runs the engine and loads the layers styled, with a key. ArcGIS Pro toolbox planned. | ✓ QGIS; ArcGIS Pro planned |
+| API + delivery | Endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Offline writers `export_mbtiles.py` (zone mask tiles) and `export_kmz.py` (zone polygons) exist as library functions, not yet wired in. | API ✓; offline packages planned |
+| Plugins | Contract enforced (phases, the run's own period, data named with every score). Frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access retired December 2026; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
+| Additional crops | Wine grape, olive, wheat, maize and cacao profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

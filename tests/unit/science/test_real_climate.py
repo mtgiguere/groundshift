@@ -1,9 +1,9 @@
 """The engine on real climate, offline (CRU TS 4.10 clips; see conftest.py).
 
 Expectations are what must hold at any resolution: a crop region is suitable
-(above 0.5), a place the crop cannot grow is not (below 0.05). Known gaps are
-pinned as strict xfails, so fixing one turns CI red until its declaration in
-the profile is updated.
+(above 0.5), a place the crop cannot grow is not (below 0.05). A known gap is
+pinned as a strict xfail, so fixing it turns CI red until its declaration in
+the profile is updated; none is open today.
 """
 
 import pytest

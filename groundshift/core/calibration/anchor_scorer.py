@@ -1,3 +1,15 @@
+"""Calibration anchors scored on a run's suitability, and alerted below their role's floor.
+
+An anchor is a box around a known growing region (a crop profile's
+`calibration_anchors`). It is judged on the box's cells, or, where the crop map
+can place the crop, on the cells where it is grown, weighted by harvested area
+(crop_area.py); and within a cited elevation band where it has one.
+origin_center anchors alert below 0.70 and production_reference anchors below
+0.60 (docs/ARCHITECTURE.md, "Calibration Anchor Monitoring"); stress_reference
+anchors have no floor and never alert. An alert is reported; it does not stop
+the run.
+"""
+
 import numpy as np
 import xarray as xr
 
@@ -109,7 +121,8 @@ def score_anchors(
 
     Uses x (lon) and y (lat) coordinate names as produced by rioxarray.
     y coordinates are typically descending in rasters (N→S), so the slice
-    is written max_lat→min_lat to select correctly on either orientation.
+    is written max_lat→min_lat. On a grid with y ascending it selects no
+    cells, and the anchor's score is NaN.
 
     An anchor is judged only in runs of its own water regime: an irrigated
     production zone says nothing about rain-fed suitability, and the reverse.

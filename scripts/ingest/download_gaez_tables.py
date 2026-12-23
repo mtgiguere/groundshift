@@ -55,8 +55,10 @@ WETNESS_BINS = ("0", "1-29", "30-59", "60-89", "90-119", "120-149", "150-179", "
 FROST_BINS = ("0", "1-29", "30-59", "60-89", "90-119", "120-149", "150-179", "180-209",
               "210-239", "240-269", "270-299", "300-329", "330-365")  # fmt: skip
 _KEYS = ("crop", "cycle", "input", "constraint")
+# The frost table gives one row for all input levels together (h+i+l).
 _INPUTS = {"low": "low", "intermediate": "intermediate", "high": "high", "h+i+l": "all"}
 
+# The workbook is read as the zipped XML an .xlsx is, with the standard library only.
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 _REL_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
@@ -111,12 +113,16 @@ def read_sheets(path: Path, names) -> dict[str, list[list[str]]]:
 
 
 def _tidy(name: str) -> str:
+    """A crop name with spaces collapsed and brackets spaced: 'Maize( tropical' becomes
+    'Maize (tropical'."""
     name = re.sub(r"\s*\(\s*", " (", name)
     name = re.sub(r"\s*\)", ")", name)
     return re.sub(r"\s+", " ", name).strip()
 
 
 def _value(text: str) -> str:
+    """A loss in % written plainly ('10.0' becomes '10'); "" for n.a. or blank.
+    Any other text that is not a number raises ValueError."""
     text = text.strip()
     if text.lower() in ("n.a.", "na", ""):
         return ""
@@ -144,6 +150,7 @@ def _table_rows(rows: list[list[str]], bins) -> list[dict]:
         # GAEZ repeats a crop's name on its later rows, with the cycle left blank.
         if r[crop_col] and _tidy(r[crop_col]) != crop:
             crop, cycle = _tidy(r[crop_col]), None
+        # The cycle fills the columns between the crop's name and the input level.
         parts = "".join(r[crop_col + 1 : input_col]).replace(" ", "")
         if parts:
             cycle = parts
@@ -170,6 +177,7 @@ def frost_rows(rows: list[list[str]]) -> list[dict]:
 
 
 def _write(path: Path, fields, rows) -> None:
+    # A temporary name first, so a write cut short never looks complete.
     partial = path.with_name(path.name + ".part")
     with open(partial, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fields)

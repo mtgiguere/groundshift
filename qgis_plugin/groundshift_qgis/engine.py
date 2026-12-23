@@ -70,18 +70,23 @@ def engine_env(environ: Mapping[str, str]) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class Choices:
+    """What the window offers, as `groundshift list --json` gives it."""
+
     crops: list  # (id, name)
     regions: list  # (id, "Country, Country")
     phases: list
     water: list
     rainfall: list  # how a rain-fed run judges water; none chosen = the crop's own
-    inputs: list  # GAEZ input level for crops with agro-climatic constraints; none = low
+    # GAEZ input level for crops with agro-climatic constraints; none chosen = the
+    # profile's own, low in every shipped profile
+    inputs: list
     default_baseline: str
     default_gcms: list
 
 
 def parse_choices(text: str) -> Choices:
-    """What `groundshift list --json` printed."""
+    """The choices in what `groundshift list --json` printed. Raises ValueError if it
+    is not JSON or lacks a field (an older Groundshift)."""
     try:
         data = json.loads(text)
     except ValueError:
@@ -113,7 +118,10 @@ def run_arguments(
     rainfall: str = "",
     inputs: str = "",
 ) -> list[str]:
-    """The arguments of one run, after the command that starts Groundshift."""
+    """The arguments of one run, after the command that starts Groundshift. Empty
+    rainfall, inputs or baseline leave the run's default. Raises ValueError for a
+    rainfall method on an irrigated run, an input level with annual rainfall, or a
+    projection with no climate model."""
     args = ["run", "--crop", crop, "--region", region, "--phase", phase, "--water", water]
     if rainfall:
         if water != "rainfed":
@@ -148,6 +156,9 @@ def new_run_folder(parent: Path, crop: str, region: str, phase: str, now: dateti
 
 @dataclass(frozen=True)
 class Layer:
+    """One file a run wrote, as run.json lists it: name is the file's stem, what says
+    what it shows, kind is one of KNOWN_KINDS."""
+
     path: Path
     name: str
     what: str
@@ -157,6 +168,9 @@ class Layer:
 
 @dataclass(frozen=True)
 class Run:
+    """A finished run: its folder, its provenance (run.json's about), its layers and
+    its report as printed."""
+
     folder: Path
     about: dict
     layers: list
@@ -164,13 +178,15 @@ class Run:
 
     @property
     def group_name(self) -> str:
+        """The layer group's name: crop, region, phase and the run folder's time stamp."""
         about = self.about
         stamp = self.folder.name.rsplit("_", 1)[-1]
         return f"Groundshift: {about['crop']}, {about['region']}, {about['phase']} ({stamp})"
 
 
 def read_run(folder: Path) -> Run:
-    """The layers a finished run wrote, from its run.json."""
+    """The layers a finished run wrote, from its run.json. Raises FileNotFoundError for
+    a listed file that is missing and ValueError for a kind this plugin cannot draw."""
     folder = Path(folder)
     record = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     layers = []

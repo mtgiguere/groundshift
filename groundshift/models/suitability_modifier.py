@@ -1,3 +1,5 @@
+"""A plugin's effect on the score (GroundshiftPlugin.score)."""
+
 from dataclasses import dataclass
 
 import xarray as xr
@@ -12,6 +14,16 @@ def _validate_unit_array(array: xr.DataArray, name: str) -> None:
 
 @dataclass
 class SuitabilityModifier:
+    """One plugin's modifier: three grids, each 0-1, on the score's grid (the
+    aggregator refuses any other).
+
+    factor_value: what the score is multiplied by if the stressor occurs (0
+    eliminates viability, 1 has no effect); probability: how likely it occurs;
+    confidence: how sure the plugin is of both. metadata carries "threat_tier"
+    and, for the custom tier, "custom_weight" (core/aggregator.py). Raises
+    ValueError for any value outside 0-1.
+    """
+
     plugin_id: str
     region: BoundingBox
     factor_value: xr.DataArray

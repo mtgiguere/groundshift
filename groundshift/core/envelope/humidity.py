@@ -33,13 +33,14 @@ from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormal
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
+# The variables a profile names for GAEZ's RHavg and RHmin, fractions 0-1.
 RH_ANNUAL = "relative_humidity_fraction"
 RH_LOWEST_MONTH = "relative_humidity_lowest_month_fraction"
 HELD_VARIABLES = (RH_ANNUAL, RH_LOWEST_MONTH)
 
 
 def saturation_vapour_pressure(t_c):
-    """e°(T), kPa, FAO-56 Eq. 11."""
+    """e°(T), kPa, for T in °C (FAO-56 Eq. 11)."""
     return 0.6108 * np.exp(17.27 * t_c / (t_c + 237.3))
 
 
@@ -47,13 +48,18 @@ def monthly_relative_humidity(
     vapr_kpa: xr.DataArray, tmin_c: xr.DataArray, tmax_c: xr.DataArray
 ) -> xr.DataArray:
     """Each month's mean relative humidity (0-1) from its vapour pressure and its
-    minimum and maximum temperature (FAO-56 Eqs. 11, 12 and 19)."""
+    minimum and maximum temperature (FAO-56 Eqs. 11, 12 and 19); vapour pressure
+    in kPa, temperatures in °C. Above 1 is taken as 1 (see the module's note)."""
     es = (saturation_vapour_pressure(tmax_c) + saturation_vapour_pressure(tmin_c)) / 2
     return (vapr_kpa / es).clip(max=1.0)
 
 
 def held_humidity(variable: str, monthly_rh: xr.DataArray) -> xr.DataArray:
-    """RHavg or RHmin from twelve months of mean relative humidity."""
+    """RHavg or RHmin from twelve months of mean relative humidity.
+
+    A missing month makes the cell missing. Raises UnsupportedVariableError for any
+    other variable.
+    """
     if variable == RH_ANNUAL:
         return monthly_rh.mean("month", skipna=False)
     if variable == RH_LOWEST_MONTH:
@@ -92,7 +98,8 @@ class WorldClimHumiditySource(ClimateDataSource):
     def monthly(self, region: BoundingBox) -> xr.DataArray:
         """Each month's mean relative humidity, 0-1, over the region."""
         # RHavg, RHmin and Penman-Monteith's humidity come from the same 36 grids:
-        # read them once per region.
+        # each instance reads them once per region (et0.py's Penman-Monteith data
+        # keeps an instance of its own).
         key = (region.min_lon, region.min_lat, region.max_lon, region.max_lat)
         if self._cached is None or self._cached[0] != key:
             vapr, tmin, tmax = (self._normals.read(v, region) for v in ("vapr", "tmin", "tmax"))

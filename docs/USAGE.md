@@ -31,12 +31,12 @@ Every cell on the map has a **suitability score** between **0.0 and 1.0**.
 
 | Score range | What it means |
 |---|---|
-| **0.8 – 1.0** | Excellent conditions — temperature, rainfall, and altitude are all close to ideal |
+| **0.8 – 1.0** | Excellent conditions — every climate factor the crop is scored on is close to ideal |
 | **0.5 – 0.8** | Good conditions — one or more factors are somewhat off-optimal but the crop is viable |
 | **0.1 – 0.5** | Marginal conditions — the crop can survive but yields and quality will be limited |
 | **0.0** | Outside the viable range — this location cannot support this crop under current conditions |
 
-A score does not tell you about soil quality, pest pressure, or market access — it tells you whether the *climate* is right. Other factors matter, but climate is the gate.
+A score does not tell you about soil quality, outbreaks of pests and disease, or market access — it tells you whether the *climate* is right. (For wheat, maize and cacao, the climate includes the yield that pests, diseases and wet fields take in a long wet season, as FAO's GAEZ counts it.) Other factors matter, but climate is the gate.
 
 ---
 
@@ -70,7 +70,7 @@ Here is what each line means:
 - **cells: 6015 scored, 1430 viable** — The region was divided into a grid. Of 6,015 cells, only 1,430 currently have climate conditions that can support coffee at all.
 - **score: mean=0.117** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
 - **score: max=1.000** — Somewhere in this region the climate is as close to perfect for this crop as we can find. For Ethiopia, that's the Yirgacheffe highlands.
-- **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
+- **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center, 0.60 for a production zone; Groundshift's own floors, not taken from a published source) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
 - **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so. Some anchors are also limited to a published elevation range: Sidama is judged only at 991–2,263 m, the range of the coffee farms surveyed by Moat et al. (2017).
 - **Yirgacheffe / Sidama: 0.608 \*\*\* ALERT \*\*\*** — A real result, and a real alert.
 
@@ -86,7 +86,7 @@ Groundshift cross-checks its results against **calibration anchors** — named z
 |---|---|---|
 | **Origin center** | A historically documented zone where this crop originated or reached peak quality | Scores should stay above 0.70. A decline is a meaningful signal. |
 | **Production reference** | An active, commercially productive zone where the crop is grown at scale today | Scores should stay above 0.60. A decline warrants investigation. |
-| **Stress reference** | A zone where real-world climate stress is already documented | Scores should be *low and declining*. A *high* score here means the model is missing something. |
+| **Stress reference** | A zone where real-world climate stress is already documented | Scores should be *low and declining*. A *high* score here may mean the model is missing something; the report shows it but does not raise an alert. |
 
 When an origin or production anchor drops below its expected minimum, the report will show `*** ALERT ***`. This does not mean the model is broken — it may mean the climate in that region is genuinely changing. That distinction matters and requires agronomic judgement to interpret.
 
@@ -94,7 +94,7 @@ When an origin or production anchor drops below its expected minimum, the report
 
 ### Reading a Future Projection
 
-A Predict phase run shows suitability under future climate scenarios:
+A Predict phase run shows suitability under future climate scenarios (an excerpt: the full output gives every projection, with its minimum and maximum):
 
 ```
 Groundshift — Predict phase
@@ -110,7 +110,7 @@ Groundshift — Predict phase
 - **The `climate:` line** says which climate data and models produced these numbers. Different models give different futures. If someone shows you a projection without this line, ask for it.
 - **The difference between ssp245 and ssp585** in the same period is the estimated effect of emissions choices on this crop in this region.
 
-**Read viable cells with care.** More viable cells in the future does not mean your farm gains. In this run, many of today's coffee areas lose suitability while cooler highlands elsewhere open up; the Prescribe phase's *loss zones* show where. Not every crop profile has been revised yet (coffee, maize, wheat and cacao have, December 2026; coffee also scores its dry season): ask your technical partner whether yours has before acting on a projection.
+**Read viable cells with care.** More viable cells in the future does not mean your farm gains. In this run, many of today's coffee areas lose suitability while cooler highlands elsewhere open up; the Prescribe phase's *loss zones* show where. Not every crop profile has been revised yet (coffee, tea, wine grape, maize, wheat and cacao have, December 2026; olive's temperature limits are still uncited): ask your technical partner whether yours has before acting on a projection.
 
 ---
 
@@ -130,7 +130,9 @@ Each zone has a **confidence tier**:
 | **Medium** | Two of the three signals agree |
 | **Low** | Climate projections only — satellite data is either absent or disagrees |
 
-A low-confidence opportunity zone does not mean it is wrong — it means there is not yet enough observational evidence to confirm it. High-confidence loss zones, where the climate model, the satellite imagery, and the historical Landsat trend are all pointing in the same direction, are the ones to act on urgently.
+Today every zone is **Low**: the Prescribe phase does not yet pass satellite data to the zone check, so the Medium and High tiers are built and tested but cannot yet be reached from a run.
+
+A low-confidence opportunity zone does not mean it is wrong — it means there is not yet enough observational evidence to confirm it. High-confidence loss zones, where the climate model, the satellite imagery, and the historical Landsat trend all point in the same direction, will be the ones to act on urgently.
 
 ---
 
@@ -173,7 +175,7 @@ pip install -e ".[dev]"
 
 ### Step 1 — Download Climate Data
 
-You need at least **WorldClim** data to run the Describe phase. Everything else is optional and adds additional outputs.
+You need at least **WorldClim** data to run the Describe phase. Wheat, maize and cacao also need the GAEZ v4 tables (below). Everything else is optional and adds outputs.
 
 ```bash
 # WorldClim v2.1 — 1970–2000 climate normals, elevation, vapour pressure, solar radiation
@@ -189,7 +191,7 @@ python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 Optional additions:
 
 ```bash
-# ERA5 reanalysis — more recent (2015–present), better for current-state analysis
+# ERA5 reanalysis — recent (2015–2024 by default), annual means only, so it serves olive alone today
 # Requires a free CDS API key: https://cds.climate.copernicus.eu/how-to-api
 pip install -e ".[ingest]"
 python scripts/ingest/download_era5.py
@@ -207,7 +209,7 @@ python scripts/ingest/download_worldclim_future.py
 # FAO GAEZ v5 crop suitability — optional benchmark for the Describe phase (free, no account)
 python scripts/ingest/download_gaez.py
 
-# GAEZ v4 agro-climatic constraint tables (FAO & IIASA 2021, Appendix 5-1) — required for wheat and maize; CC BY-NC 4.0: non-commercial use only
+# GAEZ v4 agro-climatic constraint tables (FAO & IIASA 2021, Appendix 5-1) — required for wheat, maize and cacao; CC BY-NC 4.0: non-commercial use only
 python scripts/ingest/download_gaez_tables.py
 
 # Where crops are grown (Monfreda et al. 2008) — calibration anchors are judged on the crop's own cells
@@ -237,7 +239,7 @@ To keep a report, redirect it to a file: `groundshift run ... > report.txt`. On 
 groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 ```
 
-Add `--source era5` to use ERA5 reanalysis (2015–present) instead of WorldClim. ERA5 carries annual temperature, rainfall and altitude only, so it serves profiles that score just those (such as olive); every other crop needs a WorldClim or manifest baseline:
+Add `--source era5` to use ERA5 reanalysis (2015–2024 by default) instead of WorldClim. ERA5 carries annual temperature, rainfall and altitude only, so it serves profiles that score just those (such as olive); every other crop needs a WorldClim or manifest baseline:
 
 ```bash
 groundshift run --crop olive --region ethiopia --phase describe --source era5
@@ -267,7 +269,7 @@ Add `--gaez` to compare the suitability score with FAO's own model, GAEZ v5:
 groundshift run --crop coffee --region ethiopia --phase describe --gaez
 ```
 
-This prints one line: the Pearson correlation `r` between the two surfaces, the mean difference, and the mean absolute difference (difference = Groundshift − GAEZ, so positive means Groundshift is more optimistic). Read it this way:
+This prints a header and one line for each of two GAEZ v5 layers, its suitability index (soil and terrain included) and its climate-only layer (fc0): the Pearson correlation `r` between the two surfaces, the mean difference, and the mean absolute difference (difference = Groundshift − GAEZ, so positive means Groundshift is more optimistic). Read it this way:
 
 - **r is the main agreement measure.** The two indices measure different things: Groundshift scores climate-envelope fit, GAEZ scores the share of attainable yield. Their levels need not match, but where good and poor places are should.
 - **The comparison uses GAEZ's 1981–2000 baseline at low input, rain-fed**, the closest GAEZ setting to smallholder farming. GAEZ v5 publishes low-input results for the historical baseline only. Groundshift's default baseline is the same period, so both describe the same years; with another `--baseline`, part of any difference is the change in climate between the periods.
@@ -275,7 +277,7 @@ This prints one line: the Pearson correlation `r` between the two surfaces, the 
 - **`r=n/a`** means the correlation is undefined, usually because one surface is the same everywhere (e.g. GAEZ rates the whole region unsuitable for olive).
 - Crops GAEZ v5 does not model (wine grape) print "GAEZ v5 has no layer for this crop".
 
-**Interpreting Describe output:**
+**Interpreting Describe output** (a coffee run; the last two lines appear with `--imagery sentinel2` and `--imagery landsat`, and their values are from an earlier version, as no imagery was on disk for the December 2026 reruns):
 
 ```
 Groundshift — Describe phase
@@ -359,8 +361,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining= 594  losing= 345  mean_delta=+0.008
-[ssp585 / 2081-2100]  gaining= 828  losing= 568  mean_delta=+0.007
+[ssp245 / 2021-2040]  gaining= 809  losing= 369  mean_delta=+0.012
+[ssp585 / 2081-2100]  gaining= 935  losing= 692  mean_delta=+0.007
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -371,29 +373,31 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
-[ssp245 / 2021-2040]   156 cells  confidence=low
+[ssp245 / 2021-2040]   190 cells  confidence=low
 ```
 
-These are cells currently below the viable threshold but gaining meaningfully under projections. `confidence=low` means the signal comes from CMIP6 only — satellite and Landsat data either weren't provided or do not yet agree. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
+These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: the Prescribe phase does not yet pass satellite data to the zone check, so every zone is low today. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
 
 **Loss zones:**
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]   465 cells  confidence=low
+[ssp585 / 2081-2100]   530 cells  confidence=low
 ```
 
-Currently viable cells projected to decline significantly. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) indicate more urgent intervention timelines.
+Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) will indicate more urgent intervention timelines once Prescribe can use satellite data.
 
 **Transition recommendations:**
 
 ```
 transition suggestions (crops with most similar climate envelopes):
   1. Tea                   overlap=0.87
-  2. Cacao                 overlap=0.59
+  2. Olive                 overlap=0.39
 ```
 
 Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
+
+Wheat, maize and cacao come out at 0.00 against every crop for now. They are scored on GAEZ seasons, which the comparison does not read yet, so in a rain-fed or irrigated run they share no variables with other crops. (With `--rainfall annual` they are compared on annual rainfall alone.) The API's `/transitions` compares the profiles as written, on annual rainfall, so it ranks them differently from the CLI. Comparing seasons is the next fix.
 
 **Context (not scored):**
 
@@ -507,11 +511,11 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
   score:   min=0.000  mean=0.401  max=1.000
 ```
 
-An irrigated run still scores heat and frost, which irrigation does not fix. For a crop with agro-climatic constraints (wheat, maize), it also still judges a long wet season, whose pests, diseases and wet fields irrigation does not remove, as the `water:` line above says. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
+An irrigated run still scores heat and frost, which irrigation does not fix. For a crop with agro-climatic constraints (wheat, maize, cacao), it also still judges a long wet season, whose pests, diseases and wet fields irrigation does not remove, as the `water:` line above says. It does not tell you whether the water will keep coming: rivers, snowmelt and groundwater change in other ways than rain, and partly for reasons that are not climate (pumping, allocation). Calibration anchors are judged only in runs of their own regime. `--gaez` is refused with `--water irrigated`, because the GAEZ layer it compares with is rain-fed.
 
 ### How a rain-fed run judges rain
 
-Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Crops whose profile has a `water_balance` (wheat and maize, so far) are therefore judged by GAEZ v4's crop water balance: day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. Too much rain, which brings pests, diseases and waterlogging, is judged by GAEZ v4's agro-climatic constraints (below):
+Rain matters when it falls while the crop grows. Annual rainfall cannot tell: Henan, on the North China Plain, gets 650 mm a year, enough by FAO Ecocrop's annual limits for wheat, but most of it falls in the July–August monsoon, between the wheat harvest in June and sowing in October. Wheat and maize are therefore judged by GAEZ v4's crop water balance (their profile's `water_balance`): day by day through each season, the rain and the water stored in the soil against the crop's need, and the yield lost to the shortfall in each crop stage. Too much rain, which brings pests, diseases and waterlogging, is judged by GAEZ v4's agro-climatic constraints (below):
 
 ```bash
 python -m groundshift run --crop wheat --region ethiopia --phase describe
@@ -651,15 +655,16 @@ colombia
 central_america
 ```
 
-These are defined in `groundshift/regions/resolver.py`, and `groundshift list` shows them with the countries each is for. Passing any other value raises an `UnknownRegionError`. If you need a region that is not listed, open an issue on GitHub.
+These are defined in `groundshift/regions/resolver.py`, and `groundshift list` shows them with the countries each is for. Any other value stops the run with "Unknown region", pointing to that file. If you need a region that is not listed, open an issue on GitHub.
 
 ---
 
 ### Using the REST API
 
-Start the API server:
+Install the API's extras, then start the server:
 
 ```bash
+pip install -e ".[api]"
 uvicorn groundshift.api.app:app --reload
 # API is now available at http://localhost:8000
 # OpenAPI docs at http://localhost:8000/docs
@@ -670,11 +675,11 @@ Key endpoints:
 | Endpoint | What it returns |
 |---|---|
 | `GET /api/v1/crops` | All available crop profiles |
-| `GET /api/v1/crops/coffee` | Full coffee climate envelope and thresholds |
+| `GET /api/v1/crops/coffee` | Coffee's `thresholds` (for wheat, maize and cacao, only part of what is scored: their seasons, water balance and constraints are not included) |
 | `GET /api/v1/regions` | All named regions with bounding boxes |
 | `GET /api/v1/plugins` | All plugins with `available` or `unavailable` status based on data files present |
 | `GET /api/v1/crops/coffee/emerging?region=ethiopia` | Pre-computed opportunity zones for coffee in Ethiopia |
-| `GET /api/v1/crops/coffee/transitions` | Ranked alternative crops by Jaccard overlap with coffee's climate envelope |
+| `GET /api/v1/crops/coffee/transitions` | Ranked alternative crops by Jaccard overlap with coffee's thresholds, from the profiles as written (so it differs from the CLI for wheat, maize and cacao) |
 | `GET /api/v1/packages/coffee/ethiopia` | Download a pre-generated MBTiles file for offline use |
 
 The `/api/v1/plugins` endpoint is useful for checking which plugins are active before running an analysis. If a plugin shows `unavailable`, the corresponding data file is missing from `data/plugin_data/` and the plugin will not fire.
@@ -693,26 +698,9 @@ python scripts/export_emerging.py --crop coffee --region ethiopia
 # Available via GET /api/v1/crops/coffee/emerging?region=ethiopia
 ```
 
-**Export a zone mask to MBTiles (raster tile archive for CivTAK):**
+**MBTiles and KMZ (planned).** Writers for both formats exist: `scripts/export_mbtiles.py` (a zoomable tile archive, zoom 4–10, one overlay colour) and `scripts/export_kmz.py` (one polygon per zone cell, for CivTAK's polygon overlays). They are Python functions with no command line. They take a zone mask grid, not the JSON above, and nothing calls them yet. Wiring them into a run is planned.
 
-```bash
-python scripts/export_mbtiles.py \
-  --input data/results/emerging/coffee_ethiopia.json \
-  --output data/mbtiles/coffee_ethiopia.mbtiles \
-  --color 255,165,0,180
-# Produces a zoomable tile archive (zoom 4–10) with orange overlay cells
-```
-
-**Export a zone mask to KMZ (polygon overlay for CivTAK):**
-
-```bash
-python scripts/export_kmz.py \
-  --input data/results/emerging/coffee_ethiopia.json \
-  --output data/kmz/coffee_ethiopia.kmz
-# Produces a KML+ZIP file; open directly in CivTAK for polygon overlays
-```
-
-The MBTiles file can also be downloaded via the API endpoint `GET /api/v1/packages/coffee/ethiopia` once the file is placed in `data/mbtiles/`.
+An MBTiles file placed in `data/mbtiles/` as `<crop>_<region>.mbtiles` can be downloaded through `GET /api/v1/packages/<crop>/<region>`. The listing splits the name at the first underscore, so a crop id with an underscore, such as `wine_grape`, is misread (a known gap).
 
 ---
 
@@ -720,9 +708,10 @@ The MBTiles file can also be downloaded via the API endpoint `GET /api/v1/packag
 
 Adding a crop requires only a YAML file in `crop_profiles/`. Copy an existing profile and fill in:
 
-1. `crop_id`, `name`, `scientific_name`
-2. `climate_envelope.thresholds` — temperature, precipitation, altitude viable/optimal ranges
-3. `calibration_anchors` — at minimum one origin center and one production reference
+1. `crop_id`, `name`, `scientific_name` (`--crop` takes the file name)
+2. `climate_envelope.thresholds` — the variables the crop is scored on, with viable and optimal ranges (or GAEZ seasons, for a crop GAEZ models)
+3. `threshold_sources` — a citation for every threshold, or a reason under `uncited`; the loader refuses a profile that has neither
+4. `calibration_anchors` — at minimum one origin center and one production reference
 
 See the full crop profile specification in [PLUGIN.md](PLUGIN.md).
 
@@ -751,17 +740,18 @@ No plugin ships today, so the list is empty. Once one does, `unavailable` means 
 # Full test suite
 pytest
 
-# Unit tests only (no data files required)
-pytest tests/unit/
+# What CI runs: unit and science tests, no data files required
+pytest -m "not integration"
 
-# Integration smoke tests (requires WorldClim + ERA5 data on disk)
-pytest tests/integration/
+# Integration tests on real data (WorldClim, CMIP6, GAEZ, Monfreda, Prindex, ERA5);
+# each test skips when its data is not on disk
+pytest -m integration
 ```
 
 For the mutation audit (end-of-development quality check):
 
 ```bash
-python scripts/mutation_audit.py --sample 47 --seed 42
+python scripts/mutation_audit.py --sample 45 --seed 42
 ```
 
-This tests 47 randomly-sampled operator mutations across 11 core files and reports any that survive (i.e., no test caught the change). Survivors are worth investigating — they may indicate test gaps, or they may indicate the mutation doesn't change behaviour in a meaningful way.
+This runs randomly sampled operator mutations (45 candidates across 8 core files today; `--sample` defaults to 50) and reports any that survive (no test caught the change). It edits the target files in place and restores them, so run it from the repository root on a clean tree. Survivors are worth investigating — they may indicate test gaps, or they may indicate the mutation doesn't change behaviour in a meaningful way.

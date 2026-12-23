@@ -37,6 +37,10 @@ it like this, and this module follows it:
    Table A4-3.2). The year must hold the whole cycle: pre days, the dormant
    span and post days. The best cycle counts.
 
+The crop's own numbers (the 5 °C and 200 days, the -8 and -11 °C limits, the
+60 days, the cardinal temperatures, VD0, VD100 and the cycles) are read from the
+profile's winter_season block; the others are this module's constants.
+
 The score is the smaller of the vernalization and heat factors. When the
 profile judges water by GAEZ's crop water balance (crop_water.py), each cycle's
 score is multiplied by its water factor, as GAEZ multiplies yield by fc2, and
@@ -89,7 +93,11 @@ def wang_engel(t: np.ndarray, tn: float, topt: float, tx: float) -> np.ndarray:
 
 
 def cold_kill_c(seasonality: np.ndarray, oceanic: float, continental: float) -> np.ndarray:
-    """The lowest daily mean a dormant crop survives, by continentality."""
+    """The lowest daily mean a dormant crop survives, °C, by continentality.
+
+    seasonality: warmest minus coldest month, °C. The oceanic limit holds below
+    20 °C, the continental above 35 °C, linear between.
+    """
     return np.interp(seasonality, [_OCEANIC_BELOW_C, _CONTINENTAL_ABOVE_C], [oceanic, continental])
 
 
@@ -103,7 +111,8 @@ _KILL_FLOOR_C = -22.0
 def snow_balance(ta: np.ndarray, tx: np.ndarray, pr: np.ndarray, et0: np.ndarray) -> np.ndarray:
     """Snow water on the ground at the end of each day, mm (rows, days).
 
-    GAEZ v4 Ch. 3: Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow (daily.snow_day).
+    GAEZ v4 Ch. 3: Sb_j = Sb_j-1 - Sm - ks * ETm + Psnow (daily.snow_day). Each row
+    starts without snow: WinterSeason's rows start on the cell's warmest day.
     """
     sb = np.zeros(ta.shape[0])
     out = np.empty_like(ta, dtype="float64")
@@ -115,12 +124,23 @@ def snow_balance(ta: np.ndarray, tx: np.ndarray, pr: np.ndarray, et0: np.ndarray
 
 def snow_kill_c(base_c: np.ndarray, snow_water_mm: np.ndarray) -> np.ndarray:
     """The kill limit under snow: 0.11 °C lower per cm, never below -22 °C."""
+    # Snow depth, cm: water depth in cm (mm / 10) over the snow's bulk density, g/cm3.
     depth_cm = snow_water_mm / (10.0 * _SNOW_DENSITY_G_CM3)
     return np.maximum(base_c - _KILL_C_PER_SNOW_CM * depth_cm, _KILL_FLOOR_C)
 
 
 @dataclass(frozen=True)
 class WinterSeason:
+    """GAEZ's test for one hibernating crop (the module's note).
+
+    cold_kill_oceanic_c and cold_kill_continental_c: the kill limits, °C; tvn,
+    tvopt, tvx: vernalization's cardinal temperatures, °C; vd0: the vernalization
+    days at or below which there is no crop; vd100: full vernalization, days
+    (VD50 is half of it); after_days: days after the winter that still vernalize;
+    cycles: pre and post days and heat-unit limits (°C days: lowest, optimum low,
+    optimum high, highest).
+    """
+
     dormancy_below_c: float
     dormancy_max_days: int
     cold_kill_oceanic_c: float
@@ -142,6 +162,8 @@ class WinterSeason:
     def from_profile(
         cls, block: dict, water: CropWater | None = None, wetness: AgroClimatic | None = None
     ) -> WinterSeason:
+        """From the profile's winter_season block; raises ValueError unless its method
+        is 'gaez_winter'."""
         if block.get("method") != "gaez_winter":
             raise ValueError(
                 f"winter_season: method '{block.get('method')}' is unknown; "
@@ -172,6 +194,11 @@ class WinterSeason:
 
     @staticmethod
     def heat_factor(tsum: np.ndarray, limits: tuple[float, float, float, float]) -> np.ndarray:
+        """Heat units' factor (Ch. 4, "Accumulated temperature sum"): 1 in the optimum
+        range, 0.75 at the edges of the suitable range, linear between, 0 outside.
+
+        tsum and limits (lowest, optimum low, optimum high, highest) in °C days.
+        """
         lo, opt_lo, opt_hi, hi = limits
         rising = 0.75 + 0.25 * (tsum - lo) / (opt_lo - lo)
         falling = 0.75 + 0.25 * (hi - tsum) / (hi - opt_hi)
@@ -189,6 +216,8 @@ class WinterSeason:
         return tuple(f"{pre}+{post}" for pre, post, _ in self.cycles)
 
     def score(self, climate: MonthlyClimate) -> xr.DataArray:
+        """Each cell's best cycle, 0-1; NaN where a month of temperature, rainfall or
+        ET0 is missing."""
         tavg = climate.tavg.transpose(..., "month")
         dims = [d for d in tavg.dims if d != "month"]
         weather, missing = daily_weather(climate)
@@ -214,6 +243,8 @@ class WinterSeason:
         return tuple(np.take_along_axis(curves[c], doy, axis=1) for c in ("ta", "tx", "pr", "et0"))
 
     def _score_rows(self, ta, tx, pr, et0, base_kill, water=None) -> np.ndarray:
+        """Each row's score: 0 without a winter, or with more days of it than the crop
+        rests through (point 1 above)."""
         count = (ta[:, :_DAYS] < self.dormancy_below_c).sum(axis=1)
         dormant = np.flatnonzero((count > 0) & (count <= self.dormancy_max_days))
         result = np.zeros(len(ta))
@@ -231,15 +262,23 @@ class WinterSeason:
         return result
 
     def _score_dormant(self, ta, tx, pr, et0, base_kill, water=None) -> np.ndarray:
+        """Each row's best cycle, for rows that have a winter (points 2-5 above).
+
+        water: the rows' daily weather, reference balance, warmest day and wetness,
+        or None without water or wetness.
+        """
         year = ta[:, :_DAYS]
+        # The dormant span: from the first day below the dormancy limit to the last.
         cold = year < self.dormancy_below_c
         first = np.argmax(cold, axis=1)
         last = _DAYS - 1 - np.argmax(cold[:, ::-1], axis=1)
         span = last - first + 1
 
+        # Cold kill: no dormancy day below the snow-adjusted limit (point 2).
         limit = snow_kill_c(base_kill[:, None], snow_balance(ta, tx, pr, et0)[:, :_DAYS])
         ok = ~(cold & (year < limit)).any(axis=1)
 
+        # Vernalization over the dormant span and after_days beyond it (point 4).
         day = np.arange(ta.shape[1])[None, :]
         window = (day >= first[:, None]) & (day <= (last + self.after_days)[:, None])
         vd = (wang_engel(ta, self.tvn, self.tvopt, self.tvx) * window).sum(axis=1)
@@ -282,6 +321,7 @@ class WinterSeason:
         return factor
 
     def calculator(self) -> Calculator:
+        """The season as a Calculator: its score, definition and caveat."""
         cycles = ", ".join(f"{pre}+{post}" for pre, post, _ in self.cycles)
         definition = (
             "GAEZ v4 winter-crop test (FAO & IIASA 2021): days below "

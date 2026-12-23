@@ -10,8 +10,9 @@ difference does to the dry-month count and, with --crop, to a crop's scores.
 Its figures are the Hargreaves caveat's (core/envelope/et0.py).
 
 Penman-Monteith is computed as a run computes it (core/envelope/et0.py), with
-the wind read at the height climate_variables.yaml states (or --wind-height-m
-when the run's method is Hargreaves).
+the wind read at the height climate_variables.yaml states, unless
+--wind-height-m gives another; a run set to Hargreaves states none, so the
+check then needs --wind-height-m.
 
 Inputs: WorldClim 2.1 at 10 arc-minutes, 1970-2000, from
 python scripts/ingest/download_worldclim.py.
@@ -68,18 +69,22 @@ def wind_height_m(stated: float | None, settings_path: Path = DEFAULT_SETTINGS_P
 
 
 def _methods(data_dir: Path, height: float) -> dict[str, Et0Method]:
+    """Both methods by name; Penman-Monteith on WorldClim's held 1970-2000 normals."""
     data = WorldClimPenmanMonteithData(data_dir, wind_height_m=height)
     return {"Hargreaves": Hargreaves(), "Penman-Monteith": PenmanMonteith(data)}
 
 
 def _fraction() -> float:
+    """The share of ET0 below which the run's dry_months calculator counts a month dry."""
     calculators = load_calculators()
     return calculators["dry_months"].compute.keywords["fraction"]
 
 
 def region_stats(name: str, data_dir: Path, height: float) -> dict:
-    """Median annual ET0 by both methods over cells where both dry-month counts
-    are known, and how the dry-month count changes."""
+    """Median annual ET0 (mm) by both methods over cells where both dry-month counts
+    are known, and how the dry-month count changes: the share of those cells (0-1)
+    whose count differs, and the mean of Hargreaves' count minus Penman-Monteith's
+    (months)."""
     region = resolve_region(name)
     climate = WorldClimNormalsProvider(data_dir).monthly(region)
     totals = {k: m.monthly(climate, region) for k, m in _methods(data_dir, height).items()}
@@ -97,6 +102,7 @@ def region_stats(name: str, data_dir: Path, height: float) -> dict:
 
 
 def compare_region(name: str, data_dir: Path, height: float) -> list[str]:
+    """The report line for one region (region_stats)."""
     s = region_stats(name, data_dir, height)
     h, pm = s["hargreaves_mm"], s["penman_monteith_mm"]
     return [
@@ -108,6 +114,8 @@ def compare_region(name: str, data_dir: Path, height: float) -> list[str]:
 
 
 def compare_crop(crop: str, regions: list[str], data_dir: Path, height: float) -> list[str]:
+    """The crop's mean rain-fed score, 1970-2000, by each method: over each calibration
+    anchor's whole box, then over each region."""
     profile = for_water_regime(load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml"), "rainfed")
     places = {
         f"{a['name']} (whole box)": BoundingBox(

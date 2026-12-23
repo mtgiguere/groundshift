@@ -13,16 +13,18 @@ suits the crop if the water keeps coming", nothing more. FAO GAEZ keeps the
 same separation (rain-fed and irrigated water-supply settings).
 
 A rain-fed run judges water one of two ways. "balance": GAEZ v4's crop water
-balance for each season (crop_water.py), the default for a profile that has
-one. It judges too little water, so it replaces the lower side of every rainfall
-total (annual, or an Ecocrop season's), which would judge the same shortfall
-twice. Too much rain the balance cannot see: GAEZ judges it apart, by its
-agro-climatic constraints fc3 (agro_climatic.py). A profile with them has both
-sides of every rainfall total replaced, the totals dropped; one without keeps
-their upper side to judge too much rain. Other water limits stay whole: dry
-months can mean a crop's need for a dry season, not drought. "annual": the
-profile's rainfall limits as written (e.g. FAO Ecocrop's annual rainfall), the
-default for a profile without a balance; it drops the balance and fc3 alike.
+balance for each season (crop_water.py; a perennial's water factor comes from
+its growing period on the balance's soil, perennial.py), the default for a
+profile that has one. It judges too little water, so it replaces the lower
+side of every rainfall total (annual, or an Ecocrop season's), which would
+judge the same shortfall twice. Too much rain the balance cannot see: GAEZ
+judges it apart, by its agro-climatic constraints fc3 (agro_climatic.py). A
+profile with them has both sides of every rainfall total replaced, the totals
+dropped; one without keeps their upper side to judge too much rain. Other
+water limits stay whole: dry months can mean a crop's need for a dry season,
+not drought. "annual": the profile's rainfall limits as written (e.g. FAO
+Ecocrop's annual rainfall), the default for a profile without a balance; it
+drops the balance and fc3 alike.
 
 An irrigated run keeps fc3, on GAEZ's irrigated tables: a long wet season brings
 pests, disease and wet fields to irrigated land too, and its growing period
@@ -53,6 +55,7 @@ _WATER_VARIABLES = frozenset({"dry_months"})
 
 
 def is_water_variable(name: str) -> bool:
+    """Whether a threshold variable measures water: a rainfall total or dry months."""
     return name.endswith("_mm") or name in _WATER_VARIABLES
 
 
@@ -60,7 +63,11 @@ def for_water_regime(profile: dict, regime: str, rainfall: str | None = None) ->
     """The profile as scored under this water regime (a new dict).
 
     rainfall picks how a rain-fed run judges water (RAINFALL_METHODS); None
-    takes the profile's own: its water balance if it has one."""
+    takes the profile's own: its water balance if it has one.
+
+    Raises ValueError for an unknown regime or rainfall method, a rainfall
+    method on an irrigated run, "balance" for a profile without a water_balance,
+    or an irrigated run that would leave nothing to score."""
     if regime not in WATER_REGIMES:
         raise ValueError(
             f"Unknown water regime '{regime}': choose one of {', '.join(WATER_REGIMES)}."
@@ -106,6 +113,7 @@ def for_water_regime(profile: dict, regime: str, rainfall: str | None = None) ->
 
 
 def _for_rainfall(profile: dict, rainfall: str | None) -> dict:
+    """Turn the (already copied) profile into its rain-fed form, in place."""
     envelope = profile["climate_envelope"]
     if rainfall is None:
         rainfall = "balance" if envelope.get("water_balance") else "annual"

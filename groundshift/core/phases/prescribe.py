@@ -1,3 +1,11 @@
+"""Prescribe: the change in suitability from the baseline to each projection.
+
+The change is the projected score minus the baseline score, per cell, -1 to +1
+(NaN where either is missing). The opportunity and loss zones (core/opportunity),
+the alternative crops and the context (core/context) are built on it by the
+caller (cli.run_prescribe).
+"""
+
 from __future__ import annotations
 
 from groundshift.core.grid import require_same_grid
@@ -7,9 +15,13 @@ from groundshift.models.prescribe_result import ChangeProjection, PrescribeResul
 
 
 class PrescribePhaseRunner:
+    """Turns describe's and predict's scores into change surfaces."""
+
     def run(
         self, describe_result: DescribeResult, predict_result: PredictResult
     ) -> PrescribeResult:
+        """One change per projection. Raises ValueError if a projection is on another grid
+        than the baseline."""
         current = describe_result.suitability.score
         for proj in predict_result.projections:
             require_same_grid(

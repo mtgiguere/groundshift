@@ -1,4 +1,14 @@
-"""Export a boolean zone mask (xr.DataArray with lat/lon coords) to MBTiles."""
+"""Export a boolean zone mask (xr.DataArray with lat/lon coords) to MBTiles.
+
+MBTiles is a SQLite file of map tiles, for offline maps such as CivTAK; the API
+serves files placed in data/mbtiles/ (GET /api/v1/packages). Each tile is a
+256-pixel PNG in the web map (XYZ) tiling, zoom 4 to 10 by default: a pixel
+takes the colour where its nearest mask cell is above 0.5 and is transparent
+otherwise, and tiles with nothing to draw are left out. The mask is 2-D,
+(lat, lon) in that order, with coordinates named lat/lon or latitude/longitude.
+
+Called from Python (export_mbtiles); this module has no command line.
+"""
 
 import io
 import math
@@ -11,6 +21,7 @@ from PIL import Image
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).parents[1] / "data" / "mbtiles"
 _TILE_SIZE = 256
+# RGBA, alpha 180 of 255 (about 70%).
 GAIN_COLOR = (0, 200, 100, 180)
 LOSS_COLOR = (220, 50, 50, 180)
 
@@ -33,6 +44,7 @@ def _tiles_for_bounds(west: float, south: float, east: float, north: float, zoom
         return int((lon + 180) / 360 * n)
 
     def _ty(lat):
+        # Web Mercator stops at about ±85.05°, where its world map is square.
         lat_r = math.radians(max(-85.051129, min(85.051129, lat)))
         return int((1 - math.log(math.tan(lat_r) + 1 / math.cos(lat_r)) / math.pi) / 2 * n)
 
@@ -75,6 +87,7 @@ def _mask_to_rgba(
     pixel_lons = west + (np.arange(size) + 0.5) * (east - west) / size
 
     def _nearest(sorted_arr, orig_order, queries):
+        # Index (in the mask's own order) of the coordinate nearest each query.
         idx = np.searchsorted(sorted_arr, queries).clip(1, len(sorted_arr) - 1)
         left = idx - 1
         closer = np.where(
@@ -108,6 +121,7 @@ def _init_mbtiles(
     min_zoom: int,
     max_zoom: int,
 ) -> sqlite3.Connection:
+    """Open path as an MBTiles file: its metadata and tiles tables, metadata filled in."""
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE IF NOT EXISTS metadata (name TEXT, value TEXT)")
     conn.execute(
@@ -143,6 +157,8 @@ def export_mbtiles(
     min_zoom: int = 4,
     max_zoom: int = 10,
 ) -> Path:
+    """Write the mask to output_path as MBTiles, zone cells in color (RGBA 0-255);
+    returns output_path. The bounds recorded are those of the cell centres."""
     lat_name = "lat" if "lat" in mask.coords else "latitude"
     lon_name = "lon" if "lon" in mask.coords else "longitude"
 
