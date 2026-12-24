@@ -42,7 +42,7 @@ def create_app(
     app.include_router(make_regions_router(_REGISTRY), prefix="/api/v1")
     app.include_router(make_emerging_router(results_dir), prefix="/api/v1")
     app.include_router(make_runs_router(results_dir), prefix="/api/v1")
-    app.include_router(make_packages_router(mbtiles_dir), prefix="/api/v1")
+    app.include_router(make_packages_router(mbtiles_dir, profiles_dir), prefix="/api/v1")
     app.include_router(make_transitions_router(profiles_dir), prefix="/api/v1")
     app.include_router(make_plugins_router(plugin_data_dir), prefix="/api/v1")
     return app

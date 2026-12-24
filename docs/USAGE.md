@@ -729,9 +729,11 @@ python scripts/export_emerging.py --crop coffee --region ethiopia
 # Available via GET /api/v1/crops/coffee/emerging?region=ethiopia
 ```
 
+Each zone the endpoint returns carries what its file records: the climate dataset and models, the baseline, the water regime (rain-fed) and the profile's caveats. A file exported before the last three were recorded says they were not; re-run the export to record them.
+
 **MBTiles and KMZ (planned).** Writers for both formats exist: `scripts/export_mbtiles.py` (a zoomable tile archive, zoom 4–10, one overlay colour) and `scripts/export_kmz.py` (one polygon per zone cell, for CivTAK's polygon overlays). They are Python functions with no command line. They take a zone mask grid, not the JSON above, and nothing calls them yet. Wiring them into a run is planned.
 
-An MBTiles file placed in `data/mbtiles/` as `<crop>_<region>.mbtiles` can be downloaded through `GET /api/v1/packages/<crop>/<region>`. The listing splits the name at the first underscore, so a crop id with an underscore, such as `wine_grape`, is misread (a known gap).
+An MBTiles file placed in `data/mbtiles/` as `<crop>_<region>.mbtiles` can be downloaded through `GET /api/v1/packages/<crop>/<region>`. Either id may hold an underscore: the listing splits the name after a known crop (a profile in `crop_profiles/`) or before a registered region, so `wine_grape_central_america` reads as `wine_grape` and `central_america`. A name with one underscore splits only one way. One that could split more ways (an unknown crop and an unknown region, both with underscores) is not listed.
 
 ---
 

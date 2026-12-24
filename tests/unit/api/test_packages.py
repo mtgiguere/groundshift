@@ -131,3 +131,34 @@ class TestPackageDownloadEndpoint:
     def test_content_disposition_includes_filename(self, client):
         r = client.get("/api/v1/packages/coffee/ethiopia")
         assert "coffee_ethiopia.mbtiles" in r.headers.get("content-disposition", "")
+
+
+class TestNamesWithUnderscores:
+    """A package file is {crop_id}_{region_id}.mbtiles, and either id may hold an
+    underscore: splitting at the first one read wine_grape_ethiopia as crop wine."""
+
+    @pytest.fixture(scope="class")
+    def listed(self, tmp_path_factory):
+        from groundshift.api.app import create_app
+
+        profiles = tmp_path_factory.mktemp("profiles")
+        (profiles / "wine_grape.yaml").write_text("crop_id: wine_grape\n", encoding="utf-8")
+        mbtiles_dir = tmp_path_factory.mktemp("mbtiles_underscores")
+        for stem in (
+            "wine_grape_ethiopia",  # a known crop
+            "wine_grape_central_america",  # a known crop and a registered region
+            "my_crop_central_america",  # a registered region
+            "my_crop_my_region",  # neither: it could split two ways
+        ):
+            _make_mbtiles(mbtiles_dir / f"{stem}.mbtiles")
+        client = TestClient(create_app(profiles_dir=profiles, mbtiles_dir=mbtiles_dir))
+        body = client.get("/api/v1/packages").json()
+        return {(p["crop_id"], p["region_id"]) for p in body["packages"]}
+
+    def test_a_known_crop_or_region_says_where_to_split(self, listed):
+        assert ("wine_grape", "ethiopia") in listed
+        assert ("wine_grape", "central_america") in listed
+        assert ("my_crop", "central_america") in listed
+
+    def test_a_name_that_could_split_two_ways_is_not_guessed(self, listed):
+        assert len(listed) == 3

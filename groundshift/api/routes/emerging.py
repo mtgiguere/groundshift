@@ -1,10 +1,11 @@
 """GET /api/v1/crops/{crop_id}/emerging: opportunity zones precomputed by
 scripts/export_emerging.py.
 
-Reads every data/results/emerging/{crop_id}_*.json on each request; no pipeline
-runs. Each zone carries the climate dataset and models of the file it came
-from. The baseline, water regime and caveats those files also record are not
-passed on.
+Reads every data/results/emerging/{crop_id}_*.json that the file's own crop_id
+says is the crop's, on each request; no pipeline runs. Each zone carries what
+the file it came from records: the climate dataset and models, the baseline,
+the water regime and the caveats. A file from before the last three were
+recorded says they were not.
 """
 
 import json
@@ -28,6 +29,9 @@ class EmergingZone(BaseModel):
     # been computed with different climate models.
     climate_dataset: str
     climate_models: list[str]
+    baseline: str
+    water: str
+    caveats: list[str]
 
 
 class EmergingResponse(BaseModel):
@@ -37,10 +41,28 @@ class EmergingResponse(BaseModel):
     emerging_zones: list[EmergingZone]
 
 
+_NOT_RECORDED = "not recorded: re-run scripts/export_emerging.py"
+
+
 def _load_result_files(results_dir: Path, crop_id: str) -> list[dict]:
+    """The crop's files: wine_*.json also matches wine_grape's, so each file's own
+    crop_id decides."""
     if not results_dir.exists():
         return []
-    return [json.loads(p.read_text()) for p in sorted(results_dir.glob(f"{crop_id}_*.json"))]
+    files = [json.loads(p.read_text()) for p in sorted(results_dir.glob(f"{crop_id}_*.json"))]
+    return [f for f in files if f.get("crop_id") == crop_id]
+
+
+def _recorded(result_file: dict) -> dict:
+    """The baseline, water regime and caveats the file records, each said to be not
+    recorded when the file predates them: no caveats recorded is not no caveats."""
+    return {
+        "baseline": result_file.get("baseline") or f"Baseline {_NOT_RECORDED}",
+        "water": result_file.get("water") or f"Water regime {_NOT_RECORDED}",
+        "caveats": result_file["caveats"]
+        if "caveats" in result_file
+        else [f"Caveats {_NOT_RECORDED}"],
+    }
 
 
 def make_emerging_router(results_dir: Path) -> APIRouter:
@@ -61,6 +83,7 @@ def make_emerging_router(results_dir: Path) -> APIRouter:
                 region=f["region"],
                 climate_dataset=f["climate"]["dataset"],
                 climate_models=f["climate"]["models"],
+                **_recorded(f),
                 **z,
             )
             for f in result_files

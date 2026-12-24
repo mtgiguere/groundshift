@@ -491,9 +491,9 @@ The REST API serves files the pipeline wrote; it runs no pipeline itself. It is 
 | `GET /api/v1/crops/{id}` | ✓ Live | Crop detail: the profile's `thresholds` only (not its GAEZ seasons, water balance or fc3) |
 | `GET /api/v1/regions` | ✓ Live | List named regions with bounding boxes |
 | `GET /api/v1/regions/{id}` | ✓ Live | Single region detail |
-| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Passes on the climate dataset and models, but not yet the files' baseline, water regime and caveats (known gap) |
+| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Each zone carries what its file records: climate dataset and models, baseline, water regime and caveats (a file from before the last three were recorded says so) |
 | `GET /api/v1/runs` | ✓ Live | List computed results; `?crop_id=` and `?region_id=` filters supported |
-| `GET /api/v1/packages` | ✓ Live | List available MBTiles packages; `?crop_id=` and `?region_id=` filters. Splits file names at the first underscore, so `wine_grape` is misread (known gap) |
+| `GET /api/v1/packages` | ✓ Live | List available MBTiles packages; `?crop_id=` and `?region_id=` filters. Splits file names where a known crop or registered region says (`wine_grape_central_america`); a name that could split more ways is not listed |
 | `GET /api/v1/packages/{crop_id}/{region_id}` | ✓ Live | Download pre-generated MBTiles as `application/octet-stream` |
 | `GET /api/v1/crops/{id}/transitions` | ✓ Live | Other crops ranked by the Jaccard overlap of their raw profiles' `thresholds`. It has no region or climate, so it is not Prescribe's ranking (see Phase 3) |
 | `GET /api/v1/plugins` | ✓ Live | Known plugins (`_KNOWN_PLUGINS`), `available` when their data files are present; empty today, as no plugin ships |

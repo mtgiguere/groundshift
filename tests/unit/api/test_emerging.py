@@ -98,3 +98,56 @@ class TestEmergingEndpoint:
     def test_region_filter_unknown_region_returns_404(self, client):
         r = client.get("/api/v1/crops/coffee/emerging?region=no_such_region")
         assert r.status_code == 404
+
+
+class TestWhatTheFilesRecord:
+    """Each zone carries the baseline, water regime and caveats of its file, as it
+    carries the climate data and models: zones are pooled from files that may
+    differ. They were dropped before."""
+
+    @pytest.fixture(scope="class")
+    def zones(self, tmp_path_factory):
+        from groundshift.api.app import create_app
+
+        results_dir = tmp_path_factory.mktemp("emerging_recorded")
+        zone = {
+            "scenario": "ssp585",
+            "horizon_year": 2100,
+            "period": "2081-2100",
+            "cell_count": 12,
+            "confidence": "low",
+        }
+        climate = {"dataset": "WorldClim 2.1 CMIP6", "models": ["MIROC6"]}
+        recorded = {
+            "crop_id": "wine_grape",
+            "region": "ethiopia",
+            "baseline": "WorldClim 2.1, 1970-2000 normals",
+            "water": "rain-fed",
+            "caveats": ["growing_season_temp_c has no citation"],
+            "climate": climate,
+            "zones": [zone],
+        }
+        older = {"crop_id": "wine_grape", "region": "colombia", "climate": climate}
+        older["zones"] = [zone]
+        (results_dir / "wine_grape_ethiopia.json").write_text(json.dumps(recorded))
+        (results_dir / "wine_grape_colombia.json").write_text(json.dumps(older))
+        client = TestClient(create_app(results_dir=results_dir))
+        wine = client.get("/api/v1/crops/wine/emerging")
+        body = client.get("/api/v1/crops/wine_grape/emerging").json()
+        return {z["region"]: z for z in body["emerging_zones"]} | {"wine": wine}
+
+    def test_a_zone_carries_its_files_baseline_water_and_caveats(self, zones):
+        zone = zones["ethiopia"]
+        assert zone["baseline"] == "WorldClim 2.1, 1970-2000 normals"
+        assert zone["water"] == "rain-fed"
+        assert zone["caveats"] == ["growing_season_temp_c has no citation"]
+
+    def test_a_file_from_before_they_were_recorded_says_so(self, zones):
+        zone = zones["colombia"]
+        rerun = "not recorded: re-run scripts/export_emerging.py"
+        assert rerun in zone["baseline"] and rerun in zone["water"]
+        assert len(zone["caveats"]) == 1 and rerun in zone["caveats"][0]
+
+    def test_a_crop_is_not_served_another_crops_files(self, zones):
+        # wine_*.json matches wine_grape_ethiopia.json; the file says whose it is.
+        assert zones["wine"].status_code == 404
