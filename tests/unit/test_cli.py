@@ -1,4 +1,5 @@
 import math
+from collections import Counter
 from unittest.mock import patch
 
 import numpy as np
@@ -13,7 +14,6 @@ from groundshift.models.opportunity_zone import OpportunityZone, OpportunityZone
 from groundshift.models.predict_result import PredictProjection, PredictResult
 from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
 from groundshift.models.suitability_result import SuitabilityResult
-from groundshift.models.transition_result import TransitionResult, TransitionSuggestion
 
 # ---------------------------------------------------------------------------
 # Shared fake data helpers
@@ -69,15 +69,6 @@ def _fake_loss_zone_result() -> LossZoneResult:
         zones=[
             LossZone("ssp245", 2040, mask, "low"),
             LossZone("ssp585", 2100, mask, "low"),
-        ]
-    )
-
-
-def _fake_transition_result() -> TransitionResult:
-    return TransitionResult(
-        suggestions=[
-            TransitionSuggestion("tea", "Tea", 0.82),
-            TransitionSuggestion("wine_grape", "Wine Grape", 0.61),
         ]
     )
 
@@ -1021,52 +1012,6 @@ class TestInputLevel:
         assert "water_balance" not in run.call_args.args[0]["climate_envelope"]
         assert "(--rainfall annual)" in capsys.readouterr().out
 
-    def test_prescribe_compares_crops_on_rainfall_limits_when_asked(self, capsys):
-        args = TestRunPrescribe()._args()
-        args.crop = "wheat"
-        args.rainfall = "annual"
-        with (
-            patch("groundshift.cli.WorldClimFutureSource"),
-            patch(
-                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
-            ) as d,
-            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
-            patch(
-                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
-            ),
-            patch("groundshift.cli.TransitionRecommender") as recommender,
-        ):
-            run_prescribe(args)
-        assert "water_balance" not in d.call_args.args[0]["climate_envelope"]
-        candidates = recommender.call_args.args[0]
-        assert all("water_balance" not in c["climate_envelope"] for c in candidates)
-
-    def test_prescribe_scores_and_compares_crops_under_the_chosen_regime(self, capsys):
-        args = TestRunPrescribe()._args()
-        args.crop = "wheat"
-        args.water = "irrigated"
-        with (
-            patch("groundshift.cli.WorldClimFutureSource"),
-            patch(
-                "groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()
-            ) as d,
-            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
-            patch(
-                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
-            ),
-            patch("groundshift.cli.TransitionRecommender") as recommender,
-        ):
-            run_prescribe(args)
-        assert (
-            "annual_precipitation_mm" not in d.call_args.args[0]["climate_envelope"]["thresholds"]
-        )
-        candidates = recommender.call_args.args[0]
-        assert all(
-            "annual_precipitation_mm" not in c["climate_envelope"].get("thresholds", {})
-            for c in candidates
-        )
-        assert "  water:   irrigated" in capsys.readouterr().out
-
 
 class TestCaveats:
     """Every result says what might not be true: uncited limits, limits not
@@ -1447,39 +1392,171 @@ class TestRunPrescribe:
         out = capsys.readouterr().out
         assert "cells" in out
 
-    def test_transition_suggestions_header_printed(self, capsys):
-        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()):
-            with patch(
-                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
-            ):
-                with patch(
-                    "groundshift.cli.PrescribePhaseRunner.run",
-                    return_value=_fake_prescribe_result(),
-                ):
-                    with patch(
-                        "groundshift.cli.TransitionRecommender.recommend",
-                        return_value=_fake_transition_result(),
-                    ):
-                        run_prescribe(self._args())
-        assert "transition" in capsys.readouterr().out.lower()
 
-    def test_transition_suggestions_show_crop_names(self, capsys):
-        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()):
-            with patch(
-                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
-            ):
-                with patch(
-                    "groundshift.cli.PrescribePhaseRunner.run",
-                    return_value=_fake_prescribe_result(),
-                ):
-                    with patch(
-                        "groundshift.cli.TransitionRecommender.recommend",
-                        return_value=_fake_transition_result(),
-                    ):
-                        run_prescribe(self._args())
-        out = capsys.readouterr().out
-        assert "Tea" in out
-        assert "0.82" in out
+def _uniform(value: float) -> PredictResult:
+    # The same score in every cell, under both of the fakes' projections.
+    score = xr.DataArray(np.full((2, 2), value))
+    suitability = SuitabilityResult(score=score, confidence=score)
+    return PredictResult(
+        projections=[
+            PredictProjection("ssp245", 2040, suitability),
+            PredictProjection("ssp585", 2100, suitability),
+        ]
+    )
+
+
+class TestAlternatives:
+    """Prescribe scores the other crops on the run's projections and ranks them by
+    their mean score where the crop is losing (core/opportunity/alternatives.py).
+
+    With the fakes, coffee's loss zones are one cell each: under ssp245 / 2040 the
+    cell coffee scores 0.8, under ssp585 / 2100 the cell it scores 0.3."""
+
+    _OTHERS = {"cacao", "maize", "olive", "tea", "wheat", "wine_grape"}
+
+    def _run(self, capsys, scores=None, prescribe=None, **arg_changes):
+        def predict(profile, region, time_range):
+            crop = profile["crop_id"]
+            if crop == args.crop:
+                return _fake_predict_result()
+            value = (scores or {}).get(crop, 0.2)
+            if isinstance(value, Exception):
+                raise value
+            return value if isinstance(value, PredictResult) else _uniform(value)
+
+        args = TestRunPrescribe()._args()
+        for name, value in arg_changes.items():
+            setattr(args, name, value)
+        with (
+            patch("groundshift.cli.WorldClimFutureSource"),
+            patch("groundshift.cli.DescribePhaseRunner.run", return_value=_fake_describe_result()),
+            patch("groundshift.cli.PredictPhaseRunner.run", side_effect=predict) as run,
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run",
+                return_value=prescribe or _fake_prescribe_result(),
+            ),
+        ):
+            run_prescribe(args)
+        return capsys.readouterr().out, [c.args[0] for c in run.call_args_list]
+
+    def test_every_other_crop_is_scored_for_each_loss_zone(self, capsys):
+        # Coffee once, on every projection; each other crop once per zone.
+        _, profiles = self._run(capsys)
+        assert profiles[0]["crop_id"] == "coffee"
+        counts = Counter(p["crop_id"] for p in profiles[1:])
+        assert counts == dict.fromkeys(self._OTHERS, 2)
+
+    def test_other_crops_are_scored_on_each_zones_cells_alone(self, capsys):
+        from groundshift.core.envelope.cells_only import CellsOnlySource
+
+        kept = []
+
+        def spy(source, cells):
+            kept.append(cells.values.copy())
+            return CellsOnlySource(source, cells)
+
+        with patch("groundshift.cli.CellsOnlySource", side_effect=spy):
+            self._run(capsys)
+        # Zone by zone, so each projection's climate is read once for every crop.
+        ssp245, ssp585 = [[False, True], [False, False]], [[False, False], [True, False]]
+        assert [k.tolist() for k in kept] == [ssp245, ssp585]
+
+    def test_each_crop_gets_its_mean_in_each_loss_zone_best_first(self, capsys):
+        out, _ = self._run(capsys, scores={"tea": 0.9, "maize": 0.7})
+        assert "  alternatives where Coffee (Arabica) is losing" in out
+        assert "loss zone cells" in out
+        tea = next(line for line in out.splitlines() if " 1. Tea " in line)
+        assert tea.split()[2:4] == ["0.90", "0.90"] and tea.endswith("climate limits")
+        maize = next(line for line in out.splitlines() if " 2. Maize " in line)
+        assert maize.split()[2:4] == ["0.70", "0.70"] and maize.endswith("GAEZ v4 crop cycles")
+        own = next(line for line in out.splitlines() if "Coffee (Arabica) itself" in line)
+        assert own.split()[3:5] == ["0.80", "0.30"]
+
+    def test_the_columns_are_the_scenarios_and_periods(self, capsys):
+        out, _ = self._run(capsys)
+        lines = out.splitlines()
+        head = next(i for i, line in enumerate(lines) if "alternatives where" in line)
+        assert lines[head + 1].split() == ["ssp245", "ssp585"]
+        assert lines[head + 2].split() == ["2021-2040", "2081-2100"]
+        assert lines[head + 3].split() == ["loss", "zone", "cells", "1", "1"]
+
+    def test_the_ranking_says_how_it_is_made_and_that_methods_differ_in_scale(self, capsys):
+        out, _ = self._run(capsys)
+        assert "ranked by the average of the columns" in out
+        assert "not the same scale" in out
+
+    def test_two_methods_are_enough_to_warn_about_scale(self, capsys):
+        # Without cacao, the crops are scored on climate limits and GAEZ crop cycles.
+        out, _ = self._run(capsys, scores={"cacao": FileNotFoundError("no data")})
+        assert "scored different ways (climate limits, GAEZ v4 crop cycles)" in out
+
+    def test_crops_all_scored_one_way_carry_no_scale_warning(self, capsys):
+        missing = FileNotFoundError("no data")
+        out, _ = self._run(capsys, scores=dict.fromkeys(["cacao", "maize", "wheat"], missing))
+        assert "not the same scale" not in out
+
+    def test_a_crop_without_its_data_is_named_and_the_rest_are_ranked(self, capsys):
+        missing = ValueError("GAEZ v4's agro-climatic constraint tables are not in data/gaez")
+        out, _ = self._run(capsys, scores={"cacao": missing, "tea": 0.9})
+        assert (
+            "    not scored: Cacao: GAEZ v4's agro-climatic constraint tables are not in data/gaez"
+        ) in out
+        assert " 1. Tea " in out
+        assert " Cacao " not in out.split("not scored")[0].split("alternatives where")[1]
+
+    def test_a_missing_file_is_named_the_same_way(self, capsys):
+        missing = FileNotFoundError("WorldClim file not found: x.tif\nRun: python get.py")
+        out, _ = self._run(capsys, scores={"olive": missing})
+        assert "    not scored: Olive: WorldClim file not found: x.tif Run: python get.py" in out
+
+    def test_without_a_loss_zone_no_other_crop_is_scored(self, capsys):
+        gaining = xr.DataArray(np.full((2, 2), 0.2))
+        prescribe = PrescribeResult(
+            change_projections=[
+                ChangeProjection("ssp245", 2040, gaining),
+                ChangeProjection("ssp585", 2100, gaining),
+            ]
+        )
+        out, profiles = self._run(capsys, prescribe=prescribe)
+        assert [p["crop_id"] for p in profiles] == ["coffee"]
+        assert "  alternatives: no loss zone in any projection, so none to rank" in out
+
+    def test_a_crop_scored_on_part_of_a_zone_is_flagged(self, capsys):
+        # Every cell falls by 0.5, so each zone is the four cells coffee scores 0.3 or more.
+        falling = xr.DataArray(np.full((2, 2), -0.5))
+        prescribe = PrescribeResult(
+            change_projections=[
+                ChangeProjection("ssp245", 2040, falling),
+                ChangeProjection("ssp585", 2100, falling),
+            ]
+        )
+        score = xr.DataArray(np.array([[np.nan, 0.8], [0.4, 0.6]]))
+        part = SuitabilityResult(score=score, confidence=score)
+        tea = PredictResult(
+            projections=[
+                PredictProjection("ssp245", 2040, part),
+                PredictProjection("ssp585", 2100, part),
+            ]
+        )
+        out, _ = self._run(capsys, scores={"tea": tea}, prescribe=prescribe)
+        row = next(line for line in out.splitlines() if ". Tea " in line)
+        assert row.split()[2:4] == ["0.60*", "0.60*"]
+        assert "* the crop has no score for some of the zone's cells" in out
+
+    def test_with_rainfall_annual_crops_are_compared_on_rainfall_limits(self, capsys):
+        # Wheat, scored on GAEZ seasons, has a water balance to drop.
+        _, profiles = self._run(capsys, crop="wheat", rainfall="annual")
+        assert profiles[0]["crop_id"] == "wheat"
+        assert all("water_balance" not in p["climate_envelope"] for p in profiles)
+
+    def test_the_crop_and_the_others_are_scored_under_the_chosen_regime(self, capsys):
+        out, profiles = self._run(capsys, crop="wheat", water="irrigated")
+        assert profiles[0]["crop_id"] == "wheat"
+        assert all(
+            "annual_precipitation_mm" not in p["climate_envelope"].get("thresholds", {})
+            for p in profiles
+        )
+        assert "  water:   irrigated" in out
 
 
 class TestOutputsNameTheirPlugins:
@@ -1588,7 +1665,7 @@ class TestPrescribeContext:
         context = out.index("  context (not scored):\n    land tenure: adults who think it likely")
         assert "(Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)\n" in out
         assert "\n      Ethiopia: 21% (914 adults surveyed)\n" in out
-        assert context > out.index("transition suggestions")
+        assert context > out.index("alternatives where")
 
     def test_without_the_data_it_says_how_to_get_it(self, capsys, tmp_path):
         out = self._run(capsys, tmp_path)
