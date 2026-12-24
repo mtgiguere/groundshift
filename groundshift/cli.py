@@ -365,8 +365,9 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
     else:
         source, time_range = baseline_source(args.baseline)
     active_imagery = set(args.imagery or [])
-    imagery_source = Sentinel2Source(_SENTINEL2_DIR) if "sentinel2" in active_imagery else None
-    landsat_source = LandsatSource(_LANDSAT_DIR) if "landsat" in active_imagery else None
+    sentinel2, landsat = "sentinel2" in active_imagery, "landsat" in active_imagery
+    imagery_source = Sentinel2Source(_SENTINEL2_DIR, args.region) if sentinel2 else None
+    landsat_source = LandsatSource(_LANDSAT_DIR, args.region) if landsat else None
     runner = DescribePhaseRunner(
         source,
         build_plugin_registry(_PLUGIN_DATA_DIR),

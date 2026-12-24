@@ -202,7 +202,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
   - WorldClim 2.1 averaged over 1981–2000 by default (`--baseline`: any period from 1960 to 2021, or 1970–2000 for the published normals);
   - or your own monthly GeoTIFFs (a manifest);
   - or ERA5 annual means (`--source era5`).
-- Optional imagery: a Sentinel-2 NDVI composite, the median over one calendar year (2023 by default); and the Landsat NDVI trend, an OLS slope over 1985 to the end year (2023 by default).
+- Optional imagery: a Sentinel-2 NDVI composite, the median over one calendar year (2023 by default); and the Landsat NDVI trend, an OLS slope over 1985 to the end year (2023 by default), each pixel fitted on the years it was seen. Each region has its own file (`sentinel2_ndvi_{region}.tif`, `landsat_ndvi_trend_{region}.tif`). Both downloads read Earth Search's scenes at 0.1° in EPSG:4326 and rescale the bands to reflectance by the scale and offset the catalog gives (Sentinel-2's `red` and `nir`, Landsat's `red` and `nir08`), as checked against the catalog in December 2026; neither download has been run end to end since.
 - Monfreda harvested area, where the anchors are judged.
 - GAEZ v5 layers, for comparison (`--gaez`).
 - Planned: SoilGrids soil properties, JRC Global Surface Water.

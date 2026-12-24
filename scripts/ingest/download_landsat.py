@@ -69,19 +69,20 @@ def _annual_median(ndvi: xr.DataArray) -> xr.DataArray:
 
 
 def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
-    """OLS linear regression per pixel over annual NDVI values.
+    """OLS slope per pixel (NDVI/year) over the years the pixel was seen.
 
-    annual_ndvi must have a 'time' dimension of integer years.
-    Returns a DataArray of slopes (NDVI/year), same spatial shape.
-    With the years centred on their mean, the slope is
-    sum(ndvi × (year − mean)) / sum((year − mean)²).
+    annual_ndvi has a 'time' dimension of integer years; a year with no clear
+    scene is NaN. Each pixel is fitted on its own years, with its own means:
+    slope = sum((year - mean year)(ndvi - mean ndvi)) / sum((year - mean year)²).
+    A missing year is left out, not read as NDVI 0. A pixel seen in fewer than two
+    years has no slope (NaN): one point fixes no line.
     """
-    years = annual_ndvi.coords["time"].values.astype(float)
-    years_centered = xr.DataArray(years - years.mean(), dims=["time"])
-    denom = float((years_centered**2).sum().values)
-
-    slope_values = (annual_ndvi * years_centered).sum(dim="time") / denom
-    return slope_values
+    seen = annual_ndvi.notnull()
+    years = xr.DataArray(annual_ndvi.coords["time"].values.astype(float), dims=["time"]).where(seen)
+    from_mean_year = years - years.mean(dim="time")
+    from_mean_ndvi = annual_ndvi - annual_ndvi.mean(dim="time")
+    spread = (from_mean_year**2).sum(dim="time").where(seen.sum(dim="time") >= 2)
+    return (from_mean_year * from_mean_ndvi).sum(dim="time") / spread
 
 
 # ---------------------------------------------------------------------------
@@ -137,11 +138,17 @@ def download_landsat(
         )
 
     print(f"  Found {len(items)} scenes — loading NDVI bands...")
+    # The scenes are in UTM: epsg=4326 makes resolution 0.1 degrees, not metres.
+    # Their red and nir08 bands are scaled integers (raster:bands: scale 2.75e-05,
+    # offset -0.2), and an offset does not cancel in NDVI, so stackstac rescales
+    # them to reflectance first.
     stack = stackstac.stack(
         items,
         assets=["red", "nir08"],
         bounds_latlon=bbox,
+        epsg=4326,
         resolution=0.1,
+        rescale=True,
     )
 
     red = stack.sel(band="red")
@@ -156,7 +163,9 @@ def download_landsat(
     slope = _compute_trend(annual)
 
     out_path = dest_dir / _expected_filename(region)
-    slope.rio.set_spatial_dims(x_dim="x", y_dim="y").rio.to_raster(out_path)
+    slope.rio.set_spatial_dims(x_dim="x", y_dim="y").rio.write_crs("EPSG:4326").rio.to_raster(
+        out_path
+    )
     print(f"  -> {out_path}")
     print("Landsat download complete.")
 

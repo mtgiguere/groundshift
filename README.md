@@ -175,15 +175,16 @@ groundshift run --crop coffee --region ethiopia --phase describe
 # other periods need download_worldclim_historical.py --period START-END first
 groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 
-# Add Sentinel-2 imagery divergence (requires sentinel2_ndvi.tif in data/sentinel2/)
+# Add Sentinel-2 imagery divergence (reads data/sentinel2/sentinel2_ndvi_ethiopia.tif, from
+# download_sentinel2.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery sentinel2
 
 # Additional output line (its format; the values are from an earlier version, as no imagery
 # was on disk for the December 2026 reruns):
 #   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
 
-# Add Landsat historical NDVI trend (reads data/landsat/landsat_ndvi_trend.tif; download_landsat.py
-# names its file landsat_ndvi_trend_ethiopia.tif, so rename it until that mismatch is fixed)
+# Add Landsat historical NDVI trend (reads data/landsat/landsat_ndvi_trend_ethiopia.tif, from
+# download_landsat.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery landsat
 
 # Additional output line (its format; values from an earlier version, as above):

@@ -224,7 +224,7 @@ def test_cli_era5_source_runs_end_to_end(_skip_if_no_era5_data, capsys):
 
 @pytest.fixture(scope="module")
 def _skip_if_no_sentinel2_data():
-    sentinel2_tif = _SENTINEL2_DIR / "sentinel2_ndvi.tif"
+    sentinel2_tif = _SENTINEL2_DIR / "sentinel2_ndvi_ethiopia.tif"
     if not sentinel2_tif.exists():
         pytest.skip(
             f"Sentinel-2 data not found at {sentinel2_tif} — "
@@ -235,7 +235,7 @@ def _skip_if_no_sentinel2_data():
 @pytest.fixture(scope="module")
 def ethiopia_sentinel2_result(_skip_if_no_data, _skip_if_no_sentinel2_data):
     source = _worldclim_normals()
-    imagery = Sentinel2Source(_SENTINEL2_DIR)
+    imagery = Sentinel2Source(_SENTINEL2_DIR, "ethiopia")
     runner = DescribePhaseRunner(source, PluginRegistry(), imagery_source=imagery)
     profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
@@ -312,7 +312,7 @@ def _skip_if_no_landsat_data():
 @pytest.fixture(scope="module")
 def ethiopia_landsat_result(_skip_if_no_data, _skip_if_no_landsat_data):
     source = _worldclim_normals()
-    landsat = LandsatSource(_LANDSAT_DIR)
+    landsat = LandsatSource(_LANDSAT_DIR, "ethiopia")
     runner = DescribePhaseRunner(source, PluginRegistry(), landsat_source=landsat)
     profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
