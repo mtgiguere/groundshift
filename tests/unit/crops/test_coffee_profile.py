@@ -1,11 +1,12 @@
-"""The arabica coffee profile: literature optimum bands, Ecocrop viable limits.
+"""The coffee profile is GAEZ v4's arabica: a perennial, scored over the year.
 
-FAO Ecocrop's Coffea arabica entry has an optimum of 14–28 °C, so broad that
-warming barely registers: Ethiopia would lose ~1% of today's coffee area by
-2100 under SSP5-8.5. The crop-specific literature puts the optimum at 18–21 °C
-(Alègre 1959, as cited by DaMatta et al. 2007), with quality loss above 23 °C.
-Optimum bands come from that literature; viable limits, which it does not
-give, from Ecocrop.
+It carried limits from the coffee literature (mean temperature best at 18-21 °C,
+Alègre 1959 via DaMatta et al. 2007), FAO Ecocrop, and Sys et al. (1993) for the
+coldest month's minimum and the dry months. It now carries GAEZ's arabica, numbers
+written from GAEZ's tables (GAEZ v4 Model Documentation and GAEZv4_Appendices.xlsx):
+the year's temperature profile and relative humidity (Table A4-3.10), heat units
+and thermal climates (Table A4-6.1), the harvest-index adjustment for a short
+growing period (Table 4-1), and the agro-climatic constraints (Appendix 5-1).
 """
 
 from pathlib import Path
@@ -13,15 +14,12 @@ from pathlib import Path
 import pytest
 
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+from tests.unit.gaez_tables import cycle_names
 
 _PROFILES_DIR = Path(__file__).parents[3] / "crop_profiles"
 PROFILE = load_profile_from_yaml(_PROFILES_DIR / "coffee.yaml")
-THRESHOLDS = PROFILE["climate_envelope"]["thresholds"]
-
-
-def _trapezoid(variable: str) -> tuple[float, float, float, float]:
-    t = THRESHOLDS[variable]
-    return (t["viable_min"], t["optimal_min"], t["optimal_max"], t["viable_max"])
+ENVELOPE = PROFILE["climate_envelope"]
+[SEASON] = ENVELOPE["gaez_seasons"]
 
 
 def test_coffee_is_the_only_arabica_profile():
@@ -30,48 +28,100 @@ def test_coffee_is_the_only_arabica_profile():
     assert not (_PROFILES_DIR / "coffee_arabica.yaml").exists()
 
 
-def test_coffee_scores_annual_climate_the_coldest_month_and_dry_season():
-    # Arabica is a perennial of low-seasonality highlands: annual means fit,
-    # plus the coldest month's nights (frost, and the cool nights arabica
-    # needs) and the dry season that triggers flowering. Altitude was an
-    # uncited stand-in for temperature; scoring both would count it twice.
-    assert set(THRESHOLDS) == {
-        "mean_annual_temp_c",
-        "annual_precipitation_mm",
-        "coldest_month_min_temp_c",
-        "dry_months",
-    }
+def test_coffee_is_gaez_arabica_one_perennial_type():
+    assert (SEASON["name"], SEASON["method"]) == ("arabica coffee", "gaez_perennial")
 
 
-def test_temperature_optimum_from_literature_viable_limits_from_ecocrop():
-    # Optimum 18–21 °C (Alègre 1959 via DaMatta et al. 2007);
-    # viable 10–34 °C (Ecocrop Coffea arabica TMIN, TMAX).
-    assert _trapezoid("mean_annual_temp_c") == (10.0, 18.0, 21.0, 34.0)
+def test_every_number_is_cited():
+    assert not PROFILE.get("uncited")
+    assert set(ENVELOPE["thresholds"]) == {"annual_precipitation_mm"}
 
 
-def test_precipitation_optimum_from_literature_viable_limits_from_ecocrop():
-    # Optimum 1200–1800 mm (Alègre 1959 via DaMatta et al. 2007);
-    # viable 750–4200 mm (Ecocrop Coffea arabica RMIN, RMAX).
-    assert _trapezoid("annual_precipitation_mm") == (750.0, 1200.0, 1800.0, 4200.0)
+def test_the_years_temperature_profile_and_humidity_are_gaez_table_a4_3_10():
+    # "Coffee, arabica": N7-N9 0; N6 0/.167/.167; N5 .333/.5/.5; N2 .333/.5/.667; N1 0;
+    # RHmin at least .4/.3/.3 and at most .8/.9/.9 (no RHavg limit, unlike cocoa).
+    cold = [f"L{k}{t}" for k in range(7, 10) for t in "ab"]
+    assert SEASON["constraints"] == [
+        {"days_in": cold, "at_most": [0, 0, 0]},
+        {"days_in": ["L6a", "L6b"], "at_most": [0, 0.167, 0.167]},
+        {"days_in": ["L5a", "L5b"], "at_most": [0.333, 0.5, 0.5]},
+        {"days_in": ["L2a", "L2b"], "at_most": [0.333, 0.5, 0.667]},
+        {"days_in": ["L1a", "L1b"], "at_most": [0, 0, 0]},
+    ]
+    assert SEASON["humidity"] == [
+        {"variable": "relative_humidity_lowest_month_fraction", "at_least": [0.40, 0.30, 0.30]},
+        {"variable": "relative_humidity_lowest_month_fraction", "at_most": [0.80, 0.90, 0.90]},
+    ]
 
 
-def test_dry_season_follows_the_sys_classes_with_the_same_dry_month_definition():
-    # Grüter et al. 2022 (PLoS ONE), from Sys et al. 1993: dry months are
-    # months with P < ½ PET, as climate_variables.yaml computes them.
-    # S1 1-4, S2 0-1 and 4-5, S3 5-6, N > 6. Optimum = S1; the score falls one
-    # third per month, so 0 and 5 (S2) score 0.67, 6 (S3) 0.33 and 7 (N) 0.
-    assert _trapezoid("dry_months") == (-2.0, 1.0, 4.0, 7.0)
+def test_frost_is_scored_by_gaezs_cold_classes_not_listed_as_unscored():
+    # No day below 5 °C (N7-N9) and GAEZ's frost table: the cold side Sys's
+    # coldest-month minimum scored before.
+    assert "frost" not in PROFILE["not_scored"]
 
 
-def test_dry_season_citation_names_the_classes_and_the_definition():
-    citation = PROFILE["threshold_sources"]["dry_months"]
-    for text in ("Grüter", "Sys", "P < ½ PET", "S1 1-4", "Haarer"):
-        assert text in citation
+def test_heat_units_cycle_and_thermal_climates_are_gaez_table_a4_6_1():
+    from groundshift.core.envelope.gaez_profile import THERMAL_CLIMATES
+
+    assert SEASON["heat_units"] == [4800, 5500, 8000, 8500]
+    assert SEASON["cycle_days"] == 270
+    tropics = {"tropical lowland", "tropical highland"}
+    assert set(THERMAL_CLIMATES) - set(SEASON["not_in"]) == tropics
 
 
-@pytest.mark.parametrize("variable", ["mean_annual_temp_c", "annual_precipitation_mm"])
-def test_every_threshold_cites_both_its_sources(variable):
-    citation = PROFILE["threshold_sources"][variable]
-    assert "DaMatta" in citation
-    assert "Ecocrop" in citation
-    assert "Coffea arabica" in citation
+def test_water_is_gaez_table_4_1s_harvest_index_for_arabica():
+    assert SEASON["water"] == {"harvest_index": [60, 180]}
+
+
+def test_the_growing_period_is_counted_on_gaezs_reference_balance():
+    balance = ENVELOPE["water_balance"]
+    assert (balance["soil_water_mm"], balance["depletion_fraction"]) == (100.0, 0.5)
+    assert "crop_types" not in balance
+
+
+def test_arabica_names_its_rows_in_gaez_appendix_5_1():
+    assert (SEASON["agro_climatic"], SEASON["frost_cycle_days"]) == ("Coffee arabica", 365)
+    assert cycle_names(SEASON) == ("270", "365")
+
+
+def test_inputs_are_low_by_default():
+    assert ENVELOPE["agro_climatic_constraints"] == {"method": "gaez", "input_level": "low"}
+
+
+def test_annual_rainfall_stays_for_rainfall_limits():
+    # Optimum 1200-1800 mm (Alègre 1959 via DaMatta et al. 2007); viable 750-4200 mm
+    # (Ecocrop Coffea arabica RMIN, RMAX); scored only with --rainfall annual.
+    t = ENVELOPE["thresholds"]["annual_precipitation_mm"]
+    limits = (t["viable_min"], t["optimal_min"], t["optimal_max"], t["viable_max"])
+    assert limits == (750.0, 1200.0, 1800.0, 4200.0)
+
+
+@pytest.mark.parametrize(
+    ("key", "words"),
+    [
+        ("gaez_seasons", ("Table A4-3.10", "Table A4-6.1", "Table 4-1", "over the year")),
+        ("water_balance", ("100 mm", "PyAEZ")),
+        ("agro_climatic_constraints", ("Appendix 5-1", "CC BY-NC 4.0", "270", "365")),
+        ("annual_precipitation_mm", ("DaMatta", "Ecocrop", "Coffea arabica")),
+    ],
+)
+def test_every_part_cites_its_source(key, words):
+    citation = PROFILE["threshold_sources"][key]
+    for word in words:
+        assert word in citation
+
+
+def test_the_flowering_dry_season_gaez_lacks_is_named_not_scored():
+    # Matt's choice (December 2026): GAEZ's rule alone; Sys's classes are shown, not scored.
+    reason = PROFILE["not_scored"]["dry season"]
+    for text in ("Table 4-1", "Sys", "Grüter", "1-4 months", "twice"):
+        assert text in reason
+
+
+def test_huilas_anchor_is_kept_to_the_cited_coffee_elevations():
+    # Without the band the crop map spread Huila's coffee over valley floor and páramo.
+    huila = next(a for a in PROFILE["calibration_anchors"] if a["id"] == "colombia_huila")
+    assert huila["elevation_m"] == [800, 2000]
+    source = " ".join(huila["elevation_source"].split())
+    for text in ("García", "PLoS ONE 9(12):e113510", "between 800 and 2000 masl"):
+        assert text in source

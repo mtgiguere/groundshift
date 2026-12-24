@@ -28,6 +28,7 @@ import xarray as xr
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.humidity import WorldClimHumiditySource
 from groundshift.core.envelope.monthly_source import MonthlyClimateSource
+from groundshift.core.envelope.water import for_water_regime
 from groundshift.core.envelope.worldclim_monthly_provider import WorldClimNormalsProvider
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
@@ -47,6 +48,12 @@ _ERA5_DIR = Path(__file__).parents[2] / "data" / "era5"
 _SENTINEL2_DIR = Path(__file__).parents[2] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[2] / "data" / "landsat"
 _PROFILE_PATH = Path(__file__).parents[2] / "crop_profiles" / "coffee.yaml"
+
+
+def _profile() -> dict:
+    # As the CLI scores it: rain-fed, the default (core/envelope/water.py).
+    return for_water_regime(load_profile_from_yaml(_PROFILE_PATH), "rainfed")
+
 
 # WorldClim's 1970–2000 normals; time_range is required by the
 # ClimateDataSource interface but ignored by a fixed-period baseline.
@@ -83,7 +90,7 @@ def _skip_if_no_data():
 def ethiopia_result(_skip_if_no_data):
     source = _worldclim_normals()
     runner = DescribePhaseRunner(source, PluginRegistry())
-    profile = load_profile_from_yaml(_PROFILE_PATH)
+    profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
 
 
@@ -230,7 +237,7 @@ def ethiopia_sentinel2_result(_skip_if_no_data, _skip_if_no_sentinel2_data):
     source = _worldclim_normals()
     imagery = Sentinel2Source(_SENTINEL2_DIR)
     runner = DescribePhaseRunner(source, PluginRegistry(), imagery_source=imagery)
-    profile = load_profile_from_yaml(_PROFILE_PATH)
+    profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
 
 
@@ -307,7 +314,7 @@ def ethiopia_landsat_result(_skip_if_no_data, _skip_if_no_landsat_data):
     source = _worldclim_normals()
     landsat = LandsatSource(_LANDSAT_DIR)
     runner = DescribePhaseRunner(source, PluginRegistry(), landsat_source=landsat)
-    profile = load_profile_from_yaml(_PROFILE_PATH)
+    profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
 
 

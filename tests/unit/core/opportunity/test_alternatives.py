@@ -175,7 +175,7 @@ class TestScoringMethod:
     @pytest.mark.parametrize(
         ("crop", "method"),
         [
-            ("coffee", "climate limits"),
+            ("coffee", "GAEZ v4 perennial"),
             ("tea", "climate limits"),
             ("olive", "climate limits"),
             ("wine_grape", "climate limits"),

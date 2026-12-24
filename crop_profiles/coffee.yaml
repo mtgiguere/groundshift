@@ -5,80 +5,110 @@ gaez_crop_code: COF  # GAEZ v5 'best type': the better of arabica and robusta
 gaez_climate_code: COFA  # GAEZ v5 climate-only layer for arabica alone, as this profile is
 monfreda_crop: coffee  # Monfreda et al. 2008 crop map: anchors are judged where it is grown
 
-# Revised December 2026. Optimum bands come from the coffee literature; FAO
-# Ecocrop's arabica optimum (14-28 °C) is so broad that warming barely
-# registers. Viable limits, which that literature does not give, come from
-# Ecocrop. Altitude is no longer scored: it was an uncited stand-in for
-# temperature, which is scored directly.
+# Revised December 2026: coffee the FAO way. GAEZ v4 grows arabica as a perennial,
+# scored over the year (core/envelope/perennial.py): heat units, days in each 5 °C
+# class, and the driest month's relative humidity, in the tropical lowland and
+# highland only. Rain-fed water is judged by GAEZ's adjustment of a perennial's
+# harvest index for a short growing period, and too much rain by its agro-climatic
+# constraints; annual rainfall stays available (--rainfall annual). Before: limits
+# from the coffee literature (mean temperature best at 18-21 °C), FAO Ecocrop, and
+# Sys et al. (1993) for the coldest month's minimum and the dry months.
 climate_envelope:
-  thresholds:
-    mean_annual_temp_c:
-      viable_min: 10.0
-      optimal_min: 18.0
-      optimal_max: 21.0
-      viable_max: 34.0
+  water_balance:
+    method: gaez
+    soil_water_mm: 100.0  # GAEZ's reference soil; real soils hold more or less
+    depletion_fraction: 0.5  # GAEZ's reference crop (PyAEZ: crop group 0)
 
-    annual_precipitation_mm:
+  gaez_seasons:
+    - method: gaez_perennial
+      name: arabica coffee
+      cycle_days: 270
+      heat_units: [4800, 5500, 8000, 8500]  # over the year
+      not_in: [subtropics, temperate, boreal, arctic]
+      constraints:  # days a year in each class, as fractions of 365: optimum, sub-optimum, not suitable
+        - {days_in: [L7a, L7b, L8a, L8b, L9a, L9b], at_most: [0, 0, 0]}
+        - {days_in: [L6a, L6b], at_most: [0, 0.167, 0.167]}
+        - {days_in: [L5a, L5b], at_most: [0.333, 0.5, 0.5]}
+        - {days_in: [L2a, L2b], at_most: [0.333, 0.5, 0.667]}
+        - {days_in: [L1a, L1b], at_most: [0, 0, 0]}
+      humidity:  # RHmin, fractions: optimum, sub-optimum, not suitable
+        - {variable: relative_humidity_lowest_month_fraction, at_least: [0.40, 0.30, 0.30]}
+        - {variable: relative_humidity_lowest_month_fraction, at_most: [0.80, 0.90, 0.90]}
+      water: {harvest_index: [60, 180]}  # alpha, beta, in days
+      agro_climatic: Coffee arabica
+      frost_cycle_days: 365
+
+  agro_climatic_constraints:
+    method: gaez
+    input_level: low  # --inputs intermediate|high
+
+  thresholds:
+    annual_precipitation_mm:  # --rainfall annual only
       viable_min: 750.0
       optimal_min: 1200.0
       optimal_max: 1800.0
       viable_max: 4200.0
 
-    coldest_month_min_temp_c:
-      viable_min: 4.0
-      optimal_min: 10.0
-      optimal_max: 19.0
-      viable_max: 23.0
-
-    # Months with rainfall below half of ET0 (climate_variables.yaml).
-    dry_months:
-      viable_min: -2.0
-      optimal_min: 1.0
-      optimal_max: 4.0
-      viable_max: 7.0
-
 threshold_sources:
-  coldest_month_min_temp_c: >-
-    Sys, van Ranst, Debaveye & Beernaert (1993), Land Evaluation Part III, as tabled
-    in Grüter, Trachsel, Laube & Jaisli (2022), PLoS ONE 17(1):e0261976, Table 1
-    (read directly from the article PDF), "Mean minimum temperature of coldest month
-    (˚C)": S1 10-19, S2 7-10 and 19-21, S3 4-7 and 21-23, N < 4 and > 23. Optimum =
-    S1; the score reaches 0 at the N boundaries (4 and 23 °C) and falls linearly
-    between, so S2 scores 0.5-1 and S3 0-0.5. Scored on WorldClim bio 6 (the lowest
-    monthly minimum), as Grüter et al. use bio 6. The cold side is frost: before
-    this, Bordeaux scored 0.35 and the Argentine Pampas 0.55 (WorldClim 1981-2000);
-    now 0.00 and 0.01. The warm side is arabica's need for cool nights. GAEZ v5's
-    coffee layer is the better of arabica and robusta; in Colombia it rates cells
-    whose coldest-month nights stay above 21 °C higher than the cooler ones (0.29
-    against 0.19), so correlation there falls (r 0.199 -> 0.013) while Ethiopia's
-    rises (0.562 -> 0.569); the mean difference shrinks in all three regions.
-  mean_annual_temp_c: >-
-    Optimum 18-21 °C: Alègre (1959), as cited in DaMatta, Ronchi, Maestri &
-    Barros (2007), Ecophysiology of coffee growth and production, Braz. J.
-    Plant Physiol. 19(4), doi:10.1590/S1677-04202007000400014 (fruit quality
-    falls above 23 °C; growth largely depressed below 17-18 °C). Viable
-    10-34 °C: FAO Ecocrop, Coffea arabica L., TMIN and TMAX, via Recocrop 0.4-2
-    (Hijmans, CRAN 2025).
+  water_balance: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en (IIASA copy,
+    read directly), Ch. 3, "Reference length of growing period (LGP)": "an effective
+    soil depth D of 1m and a soil water holding capacity Smax of 100 mm", run
+    year-round. Here the balance gives only that growing period (for the harvest-index
+    adjustment and fc3): GAEZ publishes no crop water need (Kc, Ky) for its perennials
+    (Table A4-2.1 lists annual crops), so no coffee water balance is run. Depletion
+    fraction p 0.5, adjusted "p = pTable 22 + 0.04 (5 - ETc)", 0.1 to 0.8: GAEZ's text
+    gives p for its reference crop only as "0.3 ... to 0.7"; FAO's own implementation
+    computes the reference LGP with crop group 0, p 0.5 (PyAEZ, FAO & GIC-AIT, MIT
+    licence; github.com/gicait/PyAEZ, pyaez/LGPCalc.py psh and ClimateRegime.py getLGP,
+    v2.2).
+  gaez_seasons: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, with its
+    tables in GAEZv4_Appendices.xlsx (FAO's GAEZ v4 data repository,
+    data/documentation/; read directly). Temperature profile and humidity, Table
+    A4-3.10, "Coffee, arabica": N7-N9 days at most 0; N6 at most 0/0.167/0.167 of 365
+    days; N5 at most 0.333/0.5/0.5; N2 at most 0.333/0.5/0.667; N1 at most 0; RHmin at
+    least 0.4/0.3/0.3 and at most 0.8/0.9/0.9. "Temperature profile requirements of
+    perennial crops refer to year-round 5⁰C temperature intervals" (Appendix 4-3);
+    N1-N9 are the classes of Table A4-3.1 (N1 above 30 °C ... N9 below -5 °C). Type A
+    for humidity, Type B for class days (Figure A4-3.1). Heat units and thermal
+    climates, Table A4-6.1, "Coffee arabica": cycle 270 days, heat units
+    4800/5500/8000/8500, in the tropical lowland and tropical highland only, not the
+    subtropics, temperate, boreal or arctic zones. Ours: heat units are counted over
+    the year, not the 270-day cycle, as for cocoa (over 365 days the range is a mean of
+    13.2-23.3 °C, best 15.1-21.9; over 270 days it would be 17.8-31.5 °C, warmer than
+    arabica is grown). Water, Ch. 4, "Adjustment of LAI and HI for perennial crops",
+    Table 4-1, "Coffee (arabica)": harvest index alpha 60, beta 180 days, fpHI =
+    (CYCeff - alpha) / beta with CYCeff = min(LGP, CYCmax) rain-fed, applied when
+    CYCeff "falls below a crop-specific critical threshold" (ours: at most 1). The
+    table's leaf-area factor (alpha 0, beta 240) acts through GAEZ's biomass model, not
+    run here.
+  agro_climatic_constraints: >-
+    FAO & IIASA (2021), GAEZ v4 Model Documentation, doi:10.4060/cb4744en, Ch. 5,
+    with the loss tables of Appendix 5-1 (GAEZv4_Appendices.xlsx, Tables A5-1.1 to
+    A5-1.5; CC BY-NC 4.0, downloaded by scripts/ingest/download_gaez_tables.py, not
+    shipped): "Coffee arabica", 270 days, for wetness, and 365 days in the frost table
+    (A5-1.5). Low inputs, as GAEZ v5's layer that --gaez compares with and as most
+    smallholders farm; --inputs picks another level. Method as
+    core/envelope/agro_climatic.py describes it.
   annual_precipitation_mm: >-
-    Optimum 1200-1800 mm: Alègre (1959), as cited in DaMatta et al. (2007),
-    doi:10.1590/S1677-04202007000400014. Viable 750-4200 mm: FAO Ecocrop,
-    Coffea arabica L., RMIN and RMAX, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
-  dry_months: >-
-    Sys, van Ranst, Debaveye & Beernaert (1993), Land Evaluation Part III:
-    Crop Requirements, Agricultural Publications 7, GADC Brussels, as tabled in
-    Grüter, Trachsel, Laube & Jaisli (2022), Expected global suitability of
-    coffee, cashew and avocado due to climate change, PLoS ONE 17(1):e0261976,
-    Table 1, with dry months defined as months where P < ½ PET (the same rule
-    as climate_variables.yaml): S1 1-4, S2 0-1 and 4-5, S3 5-6, N > 6 months.
-    Optimum = S1. The source gives classes, not a curve: the score falls one
-    third per month outside the optimum, so 0 and 5 months (S2) score 0.67, 6
-    (S3) 0.33 and 7 (N) 0; viable_min -2 and viable_max 7 are that
-    interpolation, not published values. Consistent with a 2-4 month dry spell
-    stimulating flowering (Haarer 1958, as cited in DaMatta & Ramalho 2006,
-    Braz. J. Plant Physiol. 18:55-81). ET0 is the run's (climate_variables.yaml,
-    FAO-56 Penman-Monteith by default); with Hargreaves, the other option, the
-    count differs in 17-24% of cells, by under 0.3 months on average
-    (scripts/check_et0.py, 1970-2000).
+    Optimum 1200-1800 mm: Alègre (1959), as cited in DaMatta, Ronchi, Maestri &
+    Barros (2007), Ecophysiology of coffee growth and production, Braz. J. Plant
+    Physiol. 19(4), doi:10.1590/S1677-04202007000400014. Viable 750-4200 mm: FAO
+    Ecocrop, Coffea arabica L., RMIN and RMAX, via Recocrop 0.4-2 (Hijmans, CRAN 2025).
+    Scored only with --rainfall annual: by default GAEZ's growing period judges too
+    little water and its agro-climatic constraints too much.
+# Limits the crop has that are not scored, and why.
+not_scored:
+  dry season: >-
+    judged only through GAEZ v4's published rule, the growing period's harvest-index
+    adjustment (Table 4-1), which marks down a dry season that is too long. Arabica's
+    need for a short dry spell to flower is not scored: Sys, van Ranst, Debaveye &
+    Beernaert (1993), as tabled in Grüter et al. (2022), PLoS ONE 17(1):e0261976,
+    Table 1, rate 1-4 months with rainfall under half of PET best, 0 and 5 moderately
+    suitable, 6 marginal and more not suitable. GAEZ has no such rule. Scored beside
+    its growing period, the long side judged the same dryness twice: Ethiopia's mean
+    score halved (0.16 to 0.09, December 2026).
 
 
 calibration_anchors:
@@ -110,6 +140,16 @@ calibration_anchors:
     role: production_reference
     bbox: [-76.5, 1.5, -74.5, 3.0]
     notes: "Premium Colombian arabica production zone. Active export at scale."
+    elevation_m: [800, 2000]
+    elevation_source: >-
+      García, Posada-Suárez & Läderach (2014), Recommendations for the regionalizing of
+      coffee cultivation in Colombia: a methodological proposal based on agro-climatic
+      indices, PLoS ONE 9(12):e113510, doi:10.1371/journal.pone.0113510 (read
+      directly), Introduction: "Coffee plantations are found at altitudes between 800
+      and 2000 masl." A range for Colombia's coffee, not Huila's alone. Without it the
+      anchor took every cell of the box, because the crop map (Monfreda et al. 2008)
+      spreads Huila's coffee over all 108: the Magdalena valley floor (mean 24.6 °C
+      below 1000 m) and páramo above 2500 m (11.1 °C), where no coffee grows.
 
   - id: central_america_pacific_stress
     name: Central America Pacific Coast

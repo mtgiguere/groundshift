@@ -220,19 +220,19 @@ def test_export_uses_the_clis_default_baseline_and_calculators(tmp_path):
         patch("scripts.export_emerging.PrescribePhaseRunner.run", return_value=prescribe),
     ):
         describe_cls.return_value.run.return_value = DescribeResult(suitability=suitability)
-        export_emerging("coffee", "ethiopia", results_dir=tmp_path)
+        export_emerging("wine_grape", "ethiopia", results_dir=tmp_path)
 
     source = describe_cls.call_args.args[0]
     assert f"{DEFAULT_BASELINE} average" in source.provenance()
     assert "dry_months:" in source.provenance()
     time_range = describe_cls.return_value.run.call_args.args[2]
     assert f"{time_range.start.year}-{time_range.end.year}" == DEFAULT_BASELINE
-    data = json.loads((tmp_path / "coffee_ethiopia.json").read_text())
-    # Only the definitions of what coffee scores (no altitude, no growing season).
+    data = json.loads((tmp_path / "wine_grape_ethiopia.json").read_text())
+    # Only the definitions of what wine grape scores (no altitude, no dry months).
     assert data["baseline"].startswith(f"{source.provenance().split(';')[0]};")
-    assert "; dry_months:" in data["baseline"]
+    assert "; growing_season_temp_c:" in data["baseline"]
     assert "altitude" not in data["baseline"]
-    assert "growing_season_temp_c" not in data["baseline"]
+    assert "dry_months" not in data["baseline"]
 
 
 def test_result_carries_the_profiles_caveats():

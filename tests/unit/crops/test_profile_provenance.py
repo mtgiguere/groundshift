@@ -155,17 +155,6 @@ def test_sfax_olives_are_rainfed():
     assert sfax.get("water", "rainfed") == "rainfed"
 
 
-def test_coffee_scores_the_coldest_months_minimum_from_sys_via_gruter():
-    # Sys et al. 1993 via Grüter et al. 2022 Table 1: S1 10-19, S2 7-10 and
-    # 19-21, S3 4-7 and 21-23, N < 4 and > 23 °C. Optimum = S1, zero at N.
-    profile = load_profile_from_yaml(_PROFILES_DIR / "coffee.yaml")
-    bounds = profile["climate_envelope"]["thresholds"]["coldest_month_min_temp_c"]
-    assert _bounds(bounds) == [4.0, 10.0, 19.0, 23.0]
-    source = profile["threshold_sources"]["coldest_month_min_temp_c"]
-    assert "Grüter" in source and "Sys" in source
-    assert "frost" not in (profile.get("not_scored") or {})
-
-
 _RETIRED_PLUGIN_KEYS = (
     "frost_threshold_c",
     "precip_viable_min_mm",
