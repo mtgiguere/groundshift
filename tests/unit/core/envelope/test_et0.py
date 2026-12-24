@@ -412,6 +412,35 @@ def test_worldclim_inputs_are_converted_to_the_equations_units(tmp_path):
     assert np.allclose(inputs.elevation, 250.0)
 
 
+def test_threads_asking_at_once_read_the_held_inputs_once(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    for month in range(1, 13):
+        for variable, value in (("srad", 22650.0), ("wind", 3.2), ("vapr", 2.0)):
+            _write_layer(tmp_path / f"wc2.1_10m_{variable}_{month:02d}.tif", value)
+        _write_layer(tmp_path / f"wc2.1_10m_tmin_{month:02d}.tif", 20.0)
+        _write_layer(tmp_path / f"wc2.1_10m_tmax_{month:02d}.tif", 30.0)
+    _write_layer(tmp_path / "wc2.1_10m_elev.tif", 250.0)
+    region = BoundingBox(min_lon=100.0, min_lat=13.0, max_lon=101.0, max_lat=14.0)
+    data = WorldClimPenmanMonteithData(tmp_path, wind_height_m=10.0)
+    reads = []
+    original = data._normals.read
+
+    def slow(*a):
+        time.sleep(0.1)
+        reads.append(a[0])
+        return original(*a)
+
+    monkeypatch.setattr(data._normals, "read", slow)
+    threads = [threading.Thread(target=data.read, args=(region,)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(reads) == ["srad", "wind"]
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [

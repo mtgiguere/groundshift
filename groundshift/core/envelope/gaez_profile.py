@@ -343,6 +343,7 @@ class ProfileSeason:
             eligible &= ~no_rain
             cells = np.flatnonzero(eligible)
             weather = everyday.rows(cells)
+            del everyday  # the rows are copied; free the rest before the balance runs
             reference = (self.water or self.wetness).soil.reference(weather)
             if self.wetness is not None:
                 wet = measure(weather, reference)

@@ -36,6 +36,7 @@ Both methods are floored at 0.
 
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -310,6 +311,7 @@ class WorldClimPenmanMonteithData(PenmanMonteithData):
         self._wind_height_m = wind_height_m
         self._resolution = resolution
         self._cached: tuple[tuple, PenmanMonteithInputs] | None = None
+        self._lock = threading.Lock()  # the climate models ask from their own threads
 
     def provenance(self) -> str:
         return (
@@ -323,15 +325,16 @@ class WorldClimPenmanMonteithData(PenmanMonteithData):
     def read(self, region: BoundingBox) -> PenmanMonteithInputs:
         # Held inputs serve every period and climate model: read once per region.
         key = (region.min_lon, region.min_lat, region.max_lon, region.max_lat)
-        if self._cached is None or self._cached[0] != key:
-            inputs = PenmanMonteithInputs(
-                radiation=self._normals.read("srad", region) / 1000.0,  # kJ to MJ
-                wind_2m=wind_at_2m(self._normals.read("wind", region), self._wind_height_m),
-                relative_humidity=self._humidity.monthly(region),
-                elevation=self._elevation.fetch("altitude_m", region, None),
-            )
-            self._cached = (key, inputs)
-        return self._cached[1]
+        with self._lock:
+            if self._cached is None or self._cached[0] != key:
+                inputs = PenmanMonteithInputs(
+                    radiation=self._normals.read("srad", region) / 1000.0,  # kJ to MJ
+                    wind_2m=wind_at_2m(self._normals.read("wind", region), self._wind_height_m),
+                    relative_humidity=self._humidity.monthly(region),
+                    elevation=self._elevation.fetch("altitude_m", region, None),
+                )
+                self._cached = (key, inputs)
+            return self._cached[1]
 
 
 # --- The run's setting ------------------------------------------------------------

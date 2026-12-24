@@ -164,9 +164,12 @@ class SoilWater:
         zeros = np.zeros(len(weather))
         year = self.run_year(weather, zeros, zeros, kc)
         for _ in range(_MAX_YEARS - 1):
-            last = year
-            year = self.run_year(weather, last.water[:, -1], last.snow[:, -1], kc)
-            if np.abs(year.water - last.water).max(initial=0.0) < _STEADY_MM:
+            # Only last year's soil water is compared: let its snow, ETa and ETm go
+            # before the next year is run (each a (cells, 365) grid).
+            last_water, last_snow = year.water, year.snow[:, -1].copy()
+            del year
+            year = self.run_year(weather, last_water[:, -1], last_snow, kc)
+            if np.abs(year.water - last_water).max(initial=0.0) < _STEADY_MM:
                 break
         return year
 
@@ -249,14 +252,20 @@ class CropWater:
         eta_sum = np.zeros((n, STAGES))
         etm_sum = np.zeros((n, STAGES))
         index = np.arange(n)
+        # Each day's weather by flat index into (cells, 365): one gather per
+        # variable, not a two-axis fancy index. The arithmetic is unchanged.
+        daily = (weather.ta, weather.tx, weather.pr, weather.et0)
+        flat = [np.ascontiguousarray(a).reshape(-1) for a in daily]
+        row_start = np.asarray(rows) * DAYS
         for t in range(kc.shape[-1]):
-            day = (starts + t) % DAYS
-            ta, tx = weather.ta[rows, day], weather.tx[rows, day]
+            at = row_start + (starts + t) % DAYS
+            ta, tx, pr, et0 = (a.take(at) for a in flat)
             k = kc[t] if kc.ndim == 1 else kc[:, t]
-            k = np.where(np.isnan(k), cold_kc(ta, tx), k)
-            wb, sb, eta, etm = self.soil.step(
-                wb, sb, ta, tx, weather.pr[rows, day], weather.et0[rows, day], k
-            )
+            # Dormant days only: most calendars have none.
+            dormant = np.isnan(k)
+            if dormant.any():
+                k = np.where(dormant, cold_kc(ta, tx), k)
+            wb, sb, eta, etm = self.soil.step(wb, sb, ta, tx, pr, et0, k)
             s = stage[t] if stage.ndim == 1 else stage[:, t]
             if np.ndim(s) == 0:
                 if s >= 0:
