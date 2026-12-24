@@ -127,9 +127,9 @@ class TestDescribe:
         assert tags["plugins"] == "none"
         assert (tags["crop"], tags["region"], tags["phase"]) == ("coffee", "ethiopia", "describe")
 
-    def test_a_crop_scored_year_round_carries_no_season_lines(self, monkeypatch, tmp_path):
-        # The console prints none for coffee; "seasons: none" would read as "no season".
-        self._run(monkeypatch, tmp_path / "run")
+    def test_a_crop_with_no_season_carries_no_season_lines(self, monkeypatch, tmp_path):
+        # The console prints none for tea; "seasons: none" would read as "no season".
+        self._run(monkeypatch, tmp_path / "run", crop="tea")
         tags = _tags(tmp_path / "run" / "suitability.tif")
         assert not [key for key in tags if key.startswith("season")]
 

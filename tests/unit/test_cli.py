@@ -812,7 +812,7 @@ class TestWaterRegime:
         return capsys.readouterr().out, run.call_args.args[0]
 
     def test_runs_are_rainfed_by_default_and_say_so(self, capsys):
-        out, profile = self._describe("coffee", capsys)
+        out, profile = self._describe("tea", capsys)
         assert "  water:   rain-fed (default; --water irrigated for irrigated farms)" in out
         assert "annual_precipitation_mm" in profile["climate_envelope"]["thresholds"]
 
@@ -891,7 +891,7 @@ class TestInputLevel:
 
     def test_an_input_level_for_a_crop_without_the_constraints_is_refused(self, capsys):
         with pytest.raises(SystemExit, match="agro-climatic constraints"):
-            self._describe("coffee", capsys, "--inputs", "high")
+            self._describe("tea", capsys, "--inputs", "high")
 
     def test_an_input_level_with_rainfall_limits_is_refused(self, capsys):
         # --rainfall annual drops the constraints: the input level would change nothing.
@@ -922,7 +922,7 @@ class TestInputLevel:
 
     def test_the_balance_cannot_be_asked_of_a_crop_without_one(self, capsys):
         with pytest.raises(SystemExit, match="no water_balance"):
-            self._describe("coffee", capsys, "--rainfall", "balance")
+            self._describe("tea", capsys, "--rainfall", "balance")
 
     def test_an_irrigated_run_takes_no_rainfall_method(self, capsys):
         with pytest.raises(SystemExit, match="rain-fed"):
@@ -1087,12 +1087,13 @@ class TestCaveats:
             assert len(best) == (1 if len(kept) > 1 else 0)
 
     def test_provenance_names_only_the_crops_own_derived_variables(self, capsys):
-        coffee = self._describe("coffee", capsys)
-        assert "; dry_months: months with rainfall below" in coffee
-        assert "growing_season_temp_c:" not in coffee
+        wheat = self._describe("wheat", capsys)
+        assert "; frost_index: air frost index" in wheat
+        assert "growing_season_temp_c:" not in wheat
         grape = self._describe("wine_grape", capsys)
         assert "; growing_season_temp_c: mean (tmin + tmax) / 2" in grape
-        assert "dry_months:" not in grape
+        assert "frost_index:" not in grape
+        assert "dry_months:" not in grape  # no shipped profile reads it now
         assert "altitude from" not in grape
 
     def test_a_profile_without_caveats_says_none(self, capsys):
@@ -1151,11 +1152,11 @@ class TestCalculatorSettings:
 
     def test_predict_output_states_the_derived_definitions(self, capsys):
         with patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()):
-            run_predict(TestRunPredict()._args(gcm=["MIROC6"]))
+            run_predict(TestRunPredict()._args(crop="wine_grape", gcm=["MIROC6"]))
         out = capsys.readouterr().out
         assert "1 model: MIROC6; " in out
-        assert "; dry_months: months with rainfall below 0.5 × ET0" in out
-        assert "growing_season_temp_c" not in out  # coffee does not score it
+        assert "; growing_season_temp_c: mean (tmin + tmax) / 2" in out
+        assert "frost_index" not in out  # wine grape does not score it
 
 
 class TestRunPredict:
@@ -1486,13 +1487,17 @@ class TestAlternatives:
         assert "not the same scale" in out
 
     def test_two_methods_are_enough_to_warn_about_scale(self, capsys):
-        # Without cacao, the crops are scored on climate limits and GAEZ crop cycles.
-        out, _ = self._run(capsys, scores={"cacao": FileNotFoundError("no data")})
-        assert "scored different ways (climate limits, GAEZ v4 crop cycles)" in out
+        # Without maize and wheat, coffee itself and cacao are GAEZ perennials and the
+        # rest are scored on climate limits.
+        missing = FileNotFoundError("no data")
+        out, _ = self._run(capsys, scores=dict.fromkeys(["maize", "wheat"], missing))
+        assert "scored different ways (GAEZ v4 perennial, climate limits)" in out
 
     def test_crops_all_scored_one_way_carry_no_scale_warning(self, capsys):
+        # Coffee itself and cacao, both GAEZ perennials, are all that is left.
         missing = FileNotFoundError("no data")
-        out, _ = self._run(capsys, scores=dict.fromkeys(["cacao", "maize", "wheat"], missing))
+        others = ["maize", "olive", "tea", "wheat", "wine_grape"]
+        out, _ = self._run(capsys, scores=dict.fromkeys(others, missing))
         assert "not the same scale" not in out
 
     def test_a_crop_without_its_data_is_named_and_the_rest_are_ranked(self, capsys):
@@ -1502,7 +1507,7 @@ class TestAlternatives:
             "    not scored: Cacao: GAEZ v4's agro-climatic constraint tables are not in data/gaez"
         ) in out
         assert " 1. Tea " in out
-        assert " Cacao " not in out.split("not scored")[0].split("alternatives where")[1]
+        assert " Cacao " not in out.split("alternatives where")[1].split("    not scored:")[0]
 
     def test_a_missing_file_is_named_the_same_way(self, capsys):
         missing = FileNotFoundError("WorldClim file not found: x.tif\nRun: python get.py")

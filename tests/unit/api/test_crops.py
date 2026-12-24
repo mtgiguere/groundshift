@@ -66,7 +66,7 @@ class TestCropDetail:
         assert "thresholds" in envelope
 
     def test_temperature_threshold_has_four_bounds(self, client):
-        r = client.get("/api/v1/crops/coffee")
+        r = client.get("/api/v1/crops/tea")
         temp = r.json()["climate_envelope"]["thresholds"]["mean_annual_temp_c"]
         for key in ("viable_min", "optimal_min", "optimal_max", "viable_max"):
             assert key in temp
