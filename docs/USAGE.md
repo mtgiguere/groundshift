@@ -354,7 +354,7 @@ The gap between ssp245 and ssp585 at each horizon reflects projected divergence 
 
 ### Step 4 — Run the Prescribe Phase
 
-The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks the other crops where the crop is losing. Scoring the other crops takes most of the run: about 6 minutes for coffee in Ethiopia (December 23, 2026), with "Scoring 6 other crops..." shown on stderr meanwhile.
+The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks the other crops where the crop is losing. Scoring the other crops takes most of the run: about 4 minutes for coffee in Ethiopia (December 23, 2026), with "Scoring 6 other crops..." shown on stderr meanwhile.
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase prescribe
@@ -407,7 +407,7 @@ alternatives where Coffee (Arabica) is losing (each crop's mean projected suitab
   scored different ways (climate limits, GAEZ v4 crop cycles, GAEZ v4 perennial): all run 0-1 but are not the same scale, so compare crops scored the same way first
 ```
 
-Each column is one scenario and period's loss zone, and each value a crop's mean projected suitability over that zone's cells. The crops are scored on the same projections as coffee, under the same water regime and input level. In the coffee run above, maize is projected to suit coffee's loss zones best overall and in five of the six columns; wheat edges it in the ssp585 2021–2040 zone, 0.88 to 0.87. Wheat suits the near-term zones but falls away by mid-century, and cacao the reverse. For wheat in Ethiopia (December 23, 2026; 23 minutes, most of it wheat's own seasons), maize scores 0.70–0.74 in wheat's loss zones against wheat's own 0.28–0.42 there. Both are scored on GAEZ v4 crop cycles, so that comparison is like with like.
+Each column is one scenario and period's loss zone, and each value a crop's mean projected suitability over that zone's cells. The crops are scored on the same projections as coffee, under the same water regime and input level. In the coffee run above, maize is projected to suit coffee's loss zones best overall and in five of the six columns; wheat edges it in the ssp585 2021–2040 zone, 0.88 to 0.87. Wheat suits the near-term zones but falls away by mid-century, and cacao the reverse. For wheat in Ethiopia (December 23, 2026; 13 minutes, most of it wheat's own seasons), maize scores 0.70–0.74 in wheat's loss zones against wheat's own 0.28–0.42 there. Both are scored on GAEZ v4 crop cycles, so that comparison is like with like.
 
 - **The rank** is the average of a crop's columns. A projection with no loss zone shows `—` and is left out.
 - **A crop with no score for some of a zone's cells** has those cells left out of its mean, and the value is marked `*`.

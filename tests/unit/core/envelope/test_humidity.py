@@ -137,6 +137,29 @@ class TestWorldClimHumiditySource:
         source.fetch(RH_LOWEST_MONTH, REGION, None)
         assert len(reads) == 3
 
+    def test_threads_asking_at_once_read_the_normals_once(self, normals_dir, monkeypatch):
+        import threading
+        import time
+
+        source = WorldClimHumiditySource(normals_dir)
+        reads = []
+        original = source._normals.read
+
+        def slow(*a):
+            time.sleep(0.1)
+            reads.append(a)
+            return original(*a)
+
+        monkeypatch.setattr(source._normals, "read", slow)
+        threads = [
+            threading.Thread(target=source.fetch, args=(RH_ANNUAL, REGION, None)) for _ in range(4)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert len(reads) == 3
+
     def test_refuses_any_other_variable(self, normals_dir):
         with pytest.raises(UnsupportedVariableError, match="relative_humidity"):
             WorldClimHumiditySource(normals_dir).fetch("mean_annual_temp_c", REGION, None)

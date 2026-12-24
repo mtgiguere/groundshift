@@ -23,6 +23,7 @@ relative humidity". GAEZ interpolates humidity from CRU TS 3.21 (Table 2-1).
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -79,6 +80,7 @@ class WorldClimHumiditySource(ClimateDataSource):
         self._normals = WorldClimNormalsProvider(base_dir, resolution)
         self._resolution = resolution
         self._cached: tuple[tuple, xr.DataArray] | None = None
+        self._lock = threading.Lock()  # the climate models ask from their own threads
 
     def provenance(self) -> str:
         return (
@@ -101,7 +103,8 @@ class WorldClimHumiditySource(ClimateDataSource):
         # each instance reads them once per region (et0.py's Penman-Monteith data
         # keeps an instance of its own).
         key = (region.min_lon, region.min_lat, region.max_lon, region.max_lat)
-        if self._cached is None or self._cached[0] != key:
-            vapr, tmin, tmax = (self._normals.read(v, region) for v in ("vapr", "tmin", "tmax"))
-            self._cached = (key, monthly_relative_humidity(vapr, tmin, tmax))
-        return self._cached[1]
+        with self._lock:
+            if self._cached is None or self._cached[0] != key:
+                vapr, tmin, tmax = (self._normals.read(v, region) for v in ("vapr", "tmin", "tmax"))
+                self._cached = (key, monthly_relative_humidity(vapr, tmin, tmax))
+            return self._cached[1]

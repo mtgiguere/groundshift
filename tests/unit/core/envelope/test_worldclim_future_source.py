@@ -101,6 +101,39 @@ def _make_source(future: Path, baseline: Path, gcms: list[str]):
     return WorldClimFutureSource(future, baseline, gcms=gcms)
 
 
+def test_the_models_are_computed_at_the_same_time(dirs):
+    # Each model's months are scored in its own thread, then averaged in model order.
+    import threading
+
+    from groundshift.core.envelope.monthly import Calculator
+
+    gcms = ["MRI-ESM2-0", "MIROC6", "UKESM1-0-LL"]
+    for i, gcm in enumerate(gcms):
+        _write_model(dirs[0], gcm, tmin=[10.0 + i] * 12, tmax=[20.0 + i] * 12)
+    together = threading.Barrier(len(gcms), timeout=10)
+
+    def mean_once_all_are_running(climate):
+        together.wait()  # raises BrokenBarrierError if the models run one by one
+        return climate.tavg.mean("month")
+
+    calculator = Calculator(mean_once_all_are_running, "mean temperature")
+    result = _make_source(*dirs, gcms=gcms).compute(calculator, REGION, _time_range())
+    assert float(result.mean()) == pytest.approx(16.0)
+
+
+def test_the_models_are_averaged_in_their_order_whichever_finishes_first(dirs):
+    # Floating-point sums depend on their order: 1 + 1e16 - 1e16 is 0, but
+    # -1e16 + 1e16 + 1 is 1. Averaged in model order, as one at a time would.
+    from groundshift.core.envelope.monthly import Calculator
+
+    gcms = ["MRI-ESM2-0", "MIROC6", "UKESM1-0-LL"]
+    for gcm, value in zip(gcms, (1.0, 1e16, -1e16), strict=True):
+        _write_model(dirs[0], gcm, tmin=[value] * 12)
+    calculator = Calculator(lambda climate: climate.tmin.max("month"), "warmest minimum")
+    result = _make_source(*dirs, gcms=gcms).compute(calculator, REGION, _time_range())
+    assert float(result.max()) == 0.0
+
+
 def _fetch(dirs, gcms, variable, time_range=None) -> float:
     result = _make_source(*dirs, gcms=gcms).fetch(variable, REGION, time_range or _time_range())
     return float(result.mean())

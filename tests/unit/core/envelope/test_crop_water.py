@@ -250,6 +250,29 @@ def test_the_reference_balance_is_the_years_steady_cycle():
     assert again.water == pytest.approx(ref.water, abs=0.01)
 
 
+_WINTER_DAYS = (np.arange(365) < 60) | (np.arange(365) >= 335)
+
+
+@pytest.mark.parametrize(
+    ("soil", "weather"),
+    [
+        # A deep soil that gains 1 mm a day: about three years to fill.
+        (SoilWater(capacity_mm=1000.0, depletion=0.55), _weather(pr=5.0, et0=4.0)),
+        # Snow from December, lying over the new year until March.
+        (SOIL, _weather(
+            ta=np.where(_WINTER_DAYS, -8.0, 10.0), tx=np.where(_WINTER_DAYS, -3.0, 15.0),
+            pr=2.0, et0=2.0,
+        )),
+    ],
+    ids=["deep soil", "snow over the new year"],
+)  # fmt: skip
+def test_the_reference_balance_settles_however_long_it_takes_and_keeps_its_snow(soil, weather):
+    ref = soil.reference(weather)
+    again = soil.run_year(weather, ref.water[:, -1], ref.snow[:, -1])
+    assert again.water == pytest.approx(ref.water, abs=0.01)
+    assert again.snow == pytest.approx(ref.snow, abs=0.01)
+
+
 def test_seasons_are_scored_for_each_start_and_each_cell():
     pr = np.stack([np.full(365, 10.0), np.zeros(365)])
     weather = DailyWeather(
@@ -275,6 +298,31 @@ def test_only_the_calendars_asked_for_are_run_the_rest_are_left_at_one():
     some = crop.season_factor(weather, ref, cells, starts, 60, asked)
     assert some[asked].tolist() == every[asked].tolist()
     assert some[~asked].tolist() == [1.0, 1.0]
+
+
+def test_a_dormant_day_takes_the_cold_day_kc_on_shared_and_own_calendars():
+    # A NaN Kc is a dormant day (winter.py): the reference crop's cold-day Kc, from
+    # that day's temperatures. One calendar shared by every row, one per row, and
+    # the cold-day Kc written out must agree exactly.
+    rng = np.random.default_rng(3)
+    ta = rng.normal(2.0, 6.0, (4, 365))
+    weather = DailyWeather(
+        ta=ta, tx=ta + 5, pr=rng.gamma(1.0, 2.0, (4, 365)), et0=rng.gamma(4.0, 1.0, (4, 365))
+    )
+    crop = winter_wheat()
+    ref = crop.soil.reference(weather)
+    rows, starts = np.array([0, 1, 2, 3, 0, 2]), np.array([0, 40, 300, 364, 200, 90])
+    kc, stage = crop.calendar(120)
+    kc[10:50] = np.nan
+    shared = crop.run(weather, ref, rows, starts, kc, stage)
+    own = crop.run(weather, ref, rows, starts, np.tile(kc, (6, 1)), np.tile(stage, (6, 1)))
+    days = (starts[:, None] + np.arange(120)) % 365
+    cold = cold_kc(ta[rows[:, None], days], ta[rows[:, None], days] + 5)
+    written = np.where(np.isnan(kc), cold, kc)
+    explicit = crop.run(weather, ref, rows, starts, written, np.tile(stage, (6, 1)))
+    assert np.array_equal(shared, own) and np.array_equal(shared, explicit)
+    zero_kc = crop.run(weather, ref, rows, starts, np.nan_to_num(kc), stage)
+    assert not np.array_equal(shared, zero_kc)  # the dormant days were not skipped
 
 
 def test_snow_free_days_skip_the_snow_balance_and_agree_with_it():

@@ -9,6 +9,7 @@ profile reads, so its provenance can name the data and methods behind it.
 """
 
 import functools
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import xarray as xr
@@ -100,10 +101,15 @@ def compute_envelope(
     if variables:
         scorer = envelope_scorer_from_profile(profile)
         scores.append(scorer.score({v: source.fetch(v, region, time_range) for v in variables}))
-    seasons = []
-    for _, season in profile_seasons(profile):
-        seasons.append(_kept_to_its_climates(season, source, region, time_range))
+    seasons = [season for _, season in profile_seasons(profile)]
     if seasons:
+        # Each season in its own thread: they are independent, and numpy releases
+        # the interpreter while it computes. Returned in the profile's order, so the
+        # best is taken exactly as one at a time would take it.
+        with ThreadPoolExecutor(len(seasons), thread_name_prefix="season") as pool:
+            seasons = list(
+                pool.map(lambda s: _kept_to_its_climates(s, source, region, time_range), seasons)
+            )
         require_same_grid(*seasons, what="The seasons of one profile")
         # Each cell takes its best season; fmax, unlike maximum, lets a season
         # with no score in a cell (NaN) leave the others' to stand.

@@ -200,6 +200,7 @@ class PerennialSeason:
             # Water and wetness only lower a score: cells at 0 need no balance.
             cells = np.flatnonzero(~missing & (factor > 0))
             weather = everyday.rows(cells)
+            del everyday  # the rows are copied; free the rest before the balance runs
             soil = (self.water or self.wetness).soil
             reference = soil.reference(weather)
             if self.water is not None:

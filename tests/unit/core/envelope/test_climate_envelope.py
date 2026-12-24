@@ -424,6 +424,31 @@ def test_every_gaez_season_is_scored_and_the_best_counts():
     assert float(compute_envelope(profile, source, REGION, TIME_RANGE).mean()) > 0.99
 
 
+def test_the_seasons_are_scored_at_the_same_time_and_combined_in_order(monkeypatch):
+    # Each season in its own thread; the best is taken in the profile's order, as
+    # one at a time would, so the result is the same to the last bit.
+    import threading
+
+    from groundshift.core.envelope import climate_envelope
+
+    source = _SeasonalSource({"altitude_m": 400.0}, _SANLIURFA, 0.0)
+    cold = {**_SUBTROPICAL, "name": "too cold", "cycles": [
+        {"days": 105, "heat_units": [9000, 9100, 9200, 9300]}
+    ]}  # fmt: skip
+    profile = {"climate_envelope": {"gaez_seasons": [cold, _SUBTROPICAL], "thresholds": {}}}
+    one_by_one = compute_envelope(profile, source, REGION, TIME_RANGE)
+    together = threading.Barrier(2, timeout=10)
+    score = climate_envelope._kept_to_its_climates
+
+    def once_both_are_running(*args):
+        together.wait()  # raises BrokenBarrierError if the seasons run one by one
+        return score(*args)
+
+    monkeypatch.setattr(climate_envelope, "_kept_to_its_climates", once_both_are_running)
+    at_once = compute_envelope(profile, source, REGION, TIME_RANGE)
+    xr.testing.assert_identical(at_once, one_by_one)
+
+
 # --- agro_climatic_constraints: each season judged on GAEZ v4's fc3 for its crop type
 
 _AGC = {"method": "gaez", "input_level": "intermediate"}

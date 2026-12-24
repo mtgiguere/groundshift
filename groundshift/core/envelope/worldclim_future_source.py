@@ -7,6 +7,7 @@ humidity and Penman-Monteith's radiation and wind, which the projections do not
 carry, are held at WorldClim's 1970-2000 normals.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -198,7 +199,7 @@ class WorldClimFutureSource(ClimateDataSource):
         if variable not in self._calculators:
             known = sorted(self._calculators.keys() | STATIC_VARIABLES | set(HELD_VARIABLES))
             raise UnsupportedVariableError(f"'{variable}' — known variables: {known}")
-        per_model = [model.fetch(variable, region, time_range) for model in self._models.values()]
+        per_model = self._each_model(lambda model: model.fetch(variable, region, time_range))
         # skipna=False: a cell missing in any model stays NaN rather than
         # silently representing fewer models than were asked for.
         return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
@@ -207,8 +208,17 @@ class WorldClimFutureSource(ClimateDataSource):
         self, calculator: Calculator, region: BoundingBox, time_range: TimeRange
     ) -> xr.DataArray:
         # Per model, then averaged, as for named variables.
-        per_model = [m.compute(calculator, region, time_range) for m in self._models.values()]
+        per_model = self._each_model(lambda model: model.compute(calculator, region, time_range))
         return xr.concat(per_model, dim="gcm").mean(dim="gcm", skipna=False)
+
+    def _each_model(self, work) -> list:
+        """work(model) for every model at once, in threads, returned in model order.
+
+        The models are independent and numpy releases the interpreter while it
+        computes, so they share the cores; the average is taken in the same order
+        as one at a time, so the result is the same to the last bit."""
+        with ThreadPoolExecutor(len(self._models), thread_name_prefix="gcm") as pool:
+            return list(pool.map(work, self._models.values()))
 
     def filenames(self, gcm: str, scenario: str, horizon_year: int) -> list[str]:
         """WorldClim's file names for one model, scenario and period."""

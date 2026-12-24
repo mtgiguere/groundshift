@@ -137,6 +137,69 @@ def test_source_reads_the_months_once_per_region():
     assert provider.calls == 1
 
 
+def test_threads_asking_at_once_read_the_months_once():
+    # A profile's seasons are scored in threads (climate_envelope.py): the first
+    # reads the months, the others wait for them rather than reading them again.
+    import threading
+    import time
+
+    class _Slow(_FakeProvider):
+        def monthly(self, region, time_range):
+            time.sleep(0.2)
+            return super().monthly(region, time_range)
+
+    provider = _Slow(SOUTHERN)
+    source = _source(provider)
+    args = ("mean_annual_temp_c", _region(), _time_range())
+    threads = [threading.Thread(target=source.fetch, args=args) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert provider.calls == 1
+
+
+def test_season_scores_computed_at_once_are_capped(monkeypatch):
+    # Each season score holds its daily grids while it runs; across a run's threads
+    # (seasons, climate models) only so many run together.
+    import threading
+    import time
+
+    from groundshift.core.envelope import monthly_source
+    from groundshift.core.envelope.monthly import Calculator
+
+    monkeypatch.setattr(monthly_source, "_computing", threading.BoundedSemaphore(2))
+    lock, running, most = threading.Lock(), [0], [0]
+
+    def busy(climate):
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.1)
+        with lock:
+            running[0] -= 1
+        return climate.tavg
+
+    source = _source(_FakeProvider(SOUTHERN))
+    args = (Calculator(busy, "busy"), _region(), _time_range())
+    threads = [threading.Thread(target=source.compute, args=args) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most[0] == 2
+
+
+def test_the_cap_is_the_cores_up_to_eight():
+    # Measured on a maize projection over Ethiopia, 12 cores (December 23, 2026):
+    # 8 at once ran fastest; 20 at once was slower and held 6.3 GB.
+    import os
+
+    from groundshift.core.envelope.monthly_source import COMPUTE_AT_ONCE
+
+    assert COMPUTE_AT_ONCE == min(8, os.cpu_count() or 1)
+
+
 def test_source_passes_the_time_range_to_the_provider():
     # Projections choose their scenario and period from it.
     provider = _FakeProvider(SOUTHERN)
