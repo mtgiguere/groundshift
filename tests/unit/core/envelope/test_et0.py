@@ -33,6 +33,7 @@ from groundshift.core.envelope.et0 import (
 from groundshift.core.envelope.humidity import saturation_vapour_pressure
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.models.bounding_box import BoundingBox
+from tests.unit.core.envelope.climate_factory import months_on_cell
 
 _DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _REGION = BoundingBox(min_lon=100.0, min_lat=13.0, max_lon=101.0, max_lat=14.0)
@@ -87,11 +88,7 @@ def test_hargreaves_never_negative_in_extreme_cold():
 
 
 def _cell(values, latitude: float = 13.73) -> xr.DataArray:
-    return xr.DataArray(
-        np.array(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [latitude], "x": [100.5]},
-    )
+    return months_on_cell(values, y=latitude, x=100.5)
 
 
 def _grid(value, latitude: float = 13.73) -> xr.DataArray:
@@ -153,6 +150,14 @@ def test_example_2_pressure_and_psychrometric_constant_at_1800_m():
 def test_example_14_wind_at_10_m_converts_to_2_m():
     # Example 14: 3.2 m/s measured at 10 m gives 2.4 m/s at 2 m (factor 0.75, Eq. 47).
     assert wind_at_2m(3.2, 10.0) == pytest.approx(2.4, abs=0.01)
+
+
+def test_eq_47_gives_fao_56s_tabled_factors_to_three_decimals():
+    # FAO-56 Annex 2, Table 2.9 (Eq. 47): wind measured at 10 m is multiplied by
+    # 0.748 to give wind at 2 m; at 3 m by 0.921, at 5 m by 0.838.
+    assert wind_at_2m(1.0, 10.0) == pytest.approx(0.748, abs=0.0005)
+    assert wind_at_2m(1.0, 3.0) == pytest.approx(0.921, abs=0.0005)
+    assert wind_at_2m(1.0, 5.0) == pytest.approx(0.838, abs=0.0005)
 
 
 def test_wind_already_at_2_m_is_unchanged():

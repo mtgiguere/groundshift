@@ -15,6 +15,7 @@ from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.humidity import RH_ANNUAL, RH_LOWEST_MONTH
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.perennial import GrowingPeriodWater, PerennialSeason
+from tests.unit.core.envelope.climate_factory import months_on_cell
 
 _COLD = [f"L{k}{t}" for k in range(5, 10) for t in "ab"]
 COCOA = {
@@ -39,11 +40,7 @@ WET = [200.0] * 12
 
 
 def _grid(values):
-    return xr.DataArray(
-        np.asarray(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [5.0], "x": [0.0]},
-    )
+    return months_on_cell(values, y=5.0)
 
 
 def _climate(tavg, prec=WET, diurnal=8.0):

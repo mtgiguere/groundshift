@@ -10,17 +10,13 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.water_balance import dry_months
+from tests.unit.core.envelope.climate_factory import months_on_cell, one_cell_climate
 
 
 def _cell(values, latitude: float) -> xr.DataArray:
-    return xr.DataArray(
-        np.array(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [latitude], "x": [38.0]},
-    )
+    return months_on_cell(values, y=latitude, x=38.0)
 
 
 _TMIN = [10, 11, 12, 12, 12, 11, 10, 10, 10, 10, 10, 9]
@@ -28,10 +24,7 @@ _TMAX = [24, 25, 26, 25, 25, 23, 20, 20, 22, 23, 23, 23]
 
 
 def _climate(prec, latitude: float = 9.0) -> MonthlyClimate:
-    climate = MonthlyClimate(
-        tmin=_cell(_TMIN, latitude), tmax=_cell(_TMAX, latitude), prec=_cell(prec, latitude)
-    )
-    return climate.with_et0(hargreaves_monthly(climate))
+    return one_cell_climate(tmin=_TMIN, tmax=_TMAX, prec=prec, y=latitude, x=38.0, hargreaves=True)
 
 
 def _half_et0() -> np.ndarray:

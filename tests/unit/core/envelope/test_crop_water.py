@@ -309,6 +309,16 @@ def test_daily_weather_spreads_each_months_rain_over_its_days():
     assert weather.et0.min() > 0
 
 
+def test_a_cell_missing_et0_in_any_month_is_missing():
+    months = xr.DataArray(np.arange(12, dtype=float), dims="month")
+    grid = lambda v: v.expand_dims(y=[10.0], x=[20.0, 21.0]).transpose("y", "x", "month")  # noqa: E731
+    climate = MonthlyClimate(tmin=grid(months), tmax=grid(months + 10), prec=grid(months * 10))
+    et0 = hargreaves_monthly(climate).copy()
+    et0[{"x": 1, "month": 6}] = np.nan  # the second cell, in July
+    _, missing = daily_weather(climate.with_et0(et0))
+    assert missing.tolist() == [False, True]
+
+
 def test_the_balance_says_what_it_does_and_what_might_not_be_true():
     water = CropWater.from_profile(WATER_BALANCE, "winter wheat")
     described = water.describe()

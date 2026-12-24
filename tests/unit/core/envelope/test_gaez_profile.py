@@ -26,6 +26,7 @@ from groundshift.core.envelope.gaez_profile import (
 )
 from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.winter import pseudo_daily
+from tests.unit.core.envelope.climate_factory import one_cell_climate
 
 # Sub-tropical wheat, GAEZ v4 Tables A4-3.3 and A4-6.1.
 SUBTROPICAL_WHEAT = {
@@ -58,12 +59,7 @@ _CAIRO = [14, 15, 18, 21, 25, 27, 28, 28, 26, 24, 19, 15]
 def _climate(tavg, y=30.0, tmin=None):
     tavg = np.asarray(tavg, dtype="float64")
     tmin = tavg - 5 if tmin is None else np.asarray(tmin, dtype="float64")
-    grid = lambda v: xr.DataArray(  # noqa: E731
-        v.reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
-    )
-    return MonthlyClimate(tmin=grid(tmin), tmax=grid(2 * tavg - tmin), prec=grid(np.full(12, 50.0)))
+    return one_cell_climate(tmin=tmin, tmax=2 * tavg - tmin, prec=50.0, y=y)
 
 
 def _score(tavg, block=SUBTROPICAL_WHEAT):

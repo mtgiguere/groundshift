@@ -27,14 +27,11 @@ from groundshift.core.envelope.humidity import (
     saturation_vapour_pressure,
 )
 from groundshift.models.bounding_box import BoundingBox
+from tests.unit.core.envelope.climate_factory import months_on_cell
 
 
 def _months(values) -> xr.DataArray:
-    return xr.DataArray(
-        np.asarray(values, dtype="float64").reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [0.0], "x": [0.0]},
-    )
+    return months_on_cell(values)
 
 
 class TestSaturation:

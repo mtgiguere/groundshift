@@ -12,14 +12,12 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-import xarray as xr
 
 from groundshift.core.envelope.crop_water import CropWater
 from groundshift.core.envelope.ecocrop import EcocropSeason
-from groundshift.core.envelope.et0 import hargreaves_monthly
 from groundshift.core.envelope.gaez_profile import ProfileSeason, every_day
-from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.winter import WinterSeason, pseudo_daily
+from tests.unit.core.envelope.climate_factory import one_cell_climate
 from tests.unit.core.envelope.test_crop_water import WATER_BALANCE
 from tests.unit.core.envelope.test_gaez_profile import SUBTROPICAL_WHEAT
 from tests.unit.core.envelope.test_winter import WINTER_WHEAT
@@ -41,15 +39,8 @@ _WINTER_RAIN = [90, 80, 70, 50, 20, 0, 0, 0, 0, 20, 50, 80]
 
 def _climate(tavg, prec, y=37.0, spread=6.0):
     tavg = np.broadcast_to(np.asarray(tavg, dtype="float64"), 12)
-    prec = np.broadcast_to(np.asarray(prec, dtype="float64"), 12)
-    grid = lambda v: xr.DataArray(  # noqa: E731
-        np.array(v).reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
-    )
     # ET0 by Hargreaves, as the expected values were worked out on it.
-    climate = MonthlyClimate(tmin=grid(tavg - spread), tmax=grid(tavg + spread), prec=grid(prec))
-    return climate.with_et0(hargreaves_monthly(climate))
+    return one_cell_climate(tmin=tavg - spread, tmax=tavg + spread, prec=prec, y=y, hargreaves=True)
 
 
 def _value(season, climate) -> float:

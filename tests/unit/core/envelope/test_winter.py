@@ -15,10 +15,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-import xarray as xr
 
-from groundshift.core.envelope.et0 import hargreaves_monthly
-from groundshift.core.envelope.monthly import MonthlyClimate
 from groundshift.core.envelope.winter import (
     WinterSeason,
     cold_kill_c,
@@ -27,6 +24,7 @@ from groundshift.core.envelope.winter import (
     snow_kill_c,
     wang_engel,
 )
+from tests.unit.core.envelope.climate_factory import one_cell_climate
 
 WINTER_WHEAT = {
     "method": "gaez_winter",
@@ -57,18 +55,8 @@ _SIBERIA = [-25, -22, -12, -2, 7, 14, 17, 14, 6, -4, -16, -23]
 
 def _climate(tavg, y=40.0, prec=50.0, spread=5.0):
     tavg = np.asarray(tavg, dtype="float64")
-    grid = lambda v: xr.DataArray(  # noqa: E731
-        v.reshape(12, 1, 1),
-        dims=("month", "y", "x"),
-        coords={"month": np.arange(1, 13), "y": [y], "x": [0.0]},
-    )
-    climate = MonthlyClimate(
-        tmin=grid(tavg - spread),
-        tmax=grid(tavg + spread),
-        prec=grid(np.full(12, float(prec))),
-    )
     # ET0 (the snow balance's sublimation) by Hargreaves, as the expected values were.
-    return climate.with_et0(hargreaves_monthly(climate))
+    return one_cell_climate(tmin=tavg - spread, tmax=tavg + spread, prec=prec, y=y, hargreaves=True)
 
 
 def _score(tavg, block=WINTER_WHEAT, **kwargs):

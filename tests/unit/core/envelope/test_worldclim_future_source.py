@@ -406,3 +406,12 @@ def test_provenance_names_the_altitude_when_it_is_scored(dirs):
     assert source.provenance_for(["altitude_m"]).endswith(_ALTITUDE)
     assert "altitude" not in source.provenance_for(["mean_annual_temp_c"])
     assert "altitude from" in source.provenance()
+
+
+def test_provenance_names_et0_only_when_the_crop_reads_it(dirs):
+    from groundshift.core.envelope.et0 import REFERENCE_ET0, Hargreaves
+    from groundshift.core.envelope.worldclim_future_source import WorldClimFutureSource
+
+    source = WorldClimFutureSource(*dirs, gcms=["MRI-ESM2-0"], et0=Hargreaves())
+    assert "ET0 by Hargreaves" in source.provenance_for(["mean_annual_temp_c", REFERENCE_ET0])
+    assert "ET0" not in source.provenance_for(["mean_annual_temp_c"])
