@@ -248,9 +248,9 @@ class SuitabilityModifier:
 
 `factor_value`, `probability`, and `confidence` are `xr.DataArray` grids, one value per
 cell of the score's grid; each value outside 0–1 is refused. Build a modifier that is the
-same everywhere on that grid, with `xr.full_like(layer_data.data, 0.8)`. Do not use a bare
-array such as `xr.DataArray([[0.8]])`: it has no coordinates, so it passes the grid check
-and then broadcasts into extra dimensions.
+same everywhere on that grid, with `xr.full_like(layer_data.data, 0.8)`. A bare array
+such as `xr.DataArray([[0.8]])` is refused: it has no coordinates to place its cells, and
+its dimensions (`dim_0`, `dim_1`) would broadcast into extra dimensions.
 
 **The three fields are not redundant.** A plugin can be highly confident (`confidence=0.9`)
 that Coffee Leaf Rust would devastate a zone if it arrived, while the arrival probability

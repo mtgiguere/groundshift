@@ -1,10 +1,11 @@
-"""on_grid: a layer put on the suitability score's cells before combining."""
+"""on_grid puts a layer on the suitability score's cells; require_same_grid refuses
+layers that would combine cell by cell on different cells."""
 
 import numpy as np
 import pytest
 import xarray as xr
 
-from groundshift.core.grid import on_grid
+from groundshift.core.grid import on_grid, require_same_grid
 
 
 def _grid(values, y, x):
@@ -67,3 +68,43 @@ def test_the_result_takes_the_templates_coordinates_exactly():
     placed = on_grid(coarse, template)
     np.testing.assert_array_equal(placed.y.values, template.y.values)
     assert (placed + template).shape == template.shape
+
+
+def test_layers_on_one_grid_pass_the_guard():
+    score = _score_grid(0.5)
+    require_same_grid(score, score.copy(), 0.8, xr.DataArray(0.8), what="Layers")
+
+
+def test_layers_on_different_cells_are_refused():
+    with pytest.raises(ValueError, match="Layers must be on the same grid"):
+        require_same_grid(_score_grid(0.5), _score_grid(1.0), what="Layers")
+
+
+def test_a_layer_with_other_dimensions_is_refused_not_broadcast():
+    # xr.align checks only the dimensions layers share: a 1x1 array with no
+    # coordinates (dims dim_0, dim_1) passed, and multiplying it with the score
+    # made a four-dimensional result.
+    with pytest.raises(ValueError, match="dimension 'dim_0' has no coordinates"):
+        require_same_grid(_score_grid(0.5), xr.DataArray([[0.8]]), what="Layers")
+
+
+def test_a_monthly_layer_broadcasts_over_a_map_by_its_named_months():
+    score = _score_grid(0.5)
+    monthly = xr.concat([score] * 12, dim="month").assign_coords(month=np.arange(1, 13))
+    require_same_grid(monthly, score, what="Layers")
+    with pytest.raises(ValueError, match="dimension 'month' has no coordinates"):
+        require_same_grid(monthly.drop_vars("month"), score, what="Layers")
+
+
+def test_a_layer_without_the_others_coordinates_is_refused_not_placed_by_position():
+    score = _score_grid(0.5)
+    bare = xr.DataArray(np.zeros(score.shape), dims=("y", "x"))
+    with pytest.raises(ValueError, match="no '[xy]' coordinates to place their cells"):
+        require_same_grid(score, bare, what="Layers")
+
+
+def test_layers_that_all_lack_coordinates_are_compared_by_shape():
+    # Nothing places their cells, so only their shapes can be checked.
+    require_same_grid(xr.DataArray([[0.8]]), xr.DataArray([[0.5]]), what="Layers")
+    with pytest.raises(ValueError, match="Layers must be on the same grid"):
+        require_same_grid(xr.DataArray([[0.8]]), xr.DataArray([[0.5, 0.4]]), what="Layers")
