@@ -81,7 +81,7 @@ def _within_band(
             f"Anchor '{anchor.anchor_id}' is judged within an elevation band: "
             "pass the elevation on the score grid."
         )
-    clipped = elevation.sel(x=slice(*_lon(anchor)), y=slice(*_lat(anchor)))
+    clipped = _in_box(elevation, anchor)
     require_same_grid(
         score, clipped, what=f"Anchor '{anchor.anchor_id}': the score and the elevation"
     )
@@ -101,13 +101,15 @@ def _within_band(
     )
 
 
-def _lon(anchor: CalibrationAnchor) -> tuple[float, float]:
-    return anchor.region.min_lon, anchor.region.max_lon
-
-
-def _lat(anchor: CalibrationAnchor) -> tuple[float, float]:
-    # y is descending in rasters (N to S), so the slice runs max to min.
-    return anchor.region.max_lat, anchor.region.min_lat
+def _in_box(layer: xr.DataArray, anchor: CalibrationAnchor) -> xr.DataArray:
+    """The layer's cells inside the anchor's box, edges included, whichever way its
+    axes run: a label slice from north to south selects nothing on a grid whose
+    latitude ascends."""
+    box = anchor.region
+    x, y = layer.x.values, layer.y.values
+    keep_x = np.flatnonzero((x >= box.min_lon) & (x <= box.max_lon))
+    keep_y = np.flatnonzero((y >= box.min_lat) & (y <= box.max_lat))
+    return layer.isel(x=keep_x, y=keep_y)
 
 
 def score_anchors(
@@ -119,10 +121,8 @@ def score_anchors(
 ) -> list[AnchorScore]:
     """Clip the suitability surface to each anchor region and return mean scores.
 
-    Uses x (lon) and y (lat) coordinate names as produced by rioxarray.
-    y coordinates are typically descending in rasters (N→S), so the slice
-    is written max_lat→min_lat. On a grid with y ascending it selects no
-    cells, and the anchor's score is NaN.
+    Uses x (lon) and y (lat) coordinate names as produced by rioxarray, in
+    either order: y descends in rasters (N→S) and ascends in some NetCDFs.
 
     An anchor is judged only in runs of its own water regime: an irrigated
     production zone says nothing about rain-fed suitability, and the reverse.
@@ -137,8 +137,8 @@ def score_anchors(
     """
     scores = []
     for anchor in anchors:
-        clipped_score = result.score.sel(x=slice(*_lon(anchor)), y=slice(*_lat(anchor)))
-        clipped_conf = result.confidence.sel(x=slice(*_lon(anchor)), y=slice(*_lat(anchor)))
+        clipped_score = _in_box(result.score, anchor)
+        clipped_conf = _in_box(result.confidence, anchor)
         clipped_score, clipped_conf, band = _within_band(
             anchor, clipped_score, clipped_conf, elevation
         )

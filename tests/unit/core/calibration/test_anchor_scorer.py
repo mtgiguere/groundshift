@@ -375,3 +375,49 @@ class TestJudgedWithinAnElevationBand:
         values[2, 2] = np.nan  # a 1500 m cell with no score (sea, say)
         result = score_anchors(_scores(values), [_banded()], elevation=_ELEVATION)[0]
         assert result.basis == "cells at 991-2263 m only (14 cells)"
+
+
+# ---------------------------------------------------------------------------
+# Any grid orientation
+# ---------------------------------------------------------------------------
+
+
+def _south_up(layer: xr.DataArray) -> xr.DataArray:
+    """The same cells, stored with latitude ascending (as some NetCDFs are)."""
+    return layer.sortby("y")
+
+
+class TestAnyOrientation:
+    # The box was selected by slicing latitude north to south, which on a grid with
+    # latitude ascending selected nothing and scored the anchor NaN.
+    def test_an_anchor_scores_the_same_on_a_south_up_grid(self):
+        anchor = _anchor("production_reference", 33.0, 3.0, 42.0, 12.0)
+        north_up = score_anchors(_scores(_NORTH_SOUTH), [anchor])[0]
+        result = _scores(_NORTH_SOUTH)
+        flipped = SuitabilityResult(
+            score=_south_up(result.score), confidence=_south_up(result.confidence)
+        )
+        south_up = score_anchors(flipped, [anchor])[0]
+        assert north_up.score == pytest.approx((0.5 + 0.7) / 2)  # rows at 10° and 5°
+        assert south_up.score == pytest.approx(north_up.score)
+
+    def test_the_band_and_the_crop_map_work_on_a_south_up_grid(self):
+        hectares = np.zeros((5, 5))
+        hectares[1, 0], hectares[3, 0] = 100.0, 300.0  # rows at 2000 m and 1000 m: 0.3 and 0.7
+        area = _crop_area(hectares)
+        result = _scores(_NORTH_SOUTH)
+        flipped = SuitabilityResult(
+            score=_south_up(result.score), confidence=_south_up(result.confidence)
+        )
+        flipped_area = type(area)(
+            crop=area.crop,
+            hectares=_south_up(area.hectares),
+            quality=_south_up(area.quality),
+            source=area.source,
+        )
+        north_up = score_anchors(result, [_banded()], crop_area=area, elevation=_ELEVATION)[0]
+        south_up = score_anchors(
+            flipped, [_banded()], crop_area=flipped_area, elevation=_south_up(_ELEVATION)
+        )[0]
+        assert north_up.score == pytest.approx((0.3 * 100 + 0.7 * 300) / 400)
+        assert (south_up.score, south_up.basis) == (pytest.approx(north_up.score), north_up.basis)
