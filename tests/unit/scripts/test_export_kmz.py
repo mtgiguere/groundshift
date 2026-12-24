@@ -1,6 +1,8 @@
+import xml.etree.ElementTree as ET
 import zipfile
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from scripts.export_kmz import (
@@ -141,3 +143,28 @@ class TestExportKmz:
         with zipfile.ZipFile(out) as zf:
             content = zf.read("doc.kml")
         assert b"coffee_emerging" in content
+
+
+class TestTheEnginesGrids:
+    """The engine's grids are (y, x) in degrees; the writer read only lat/lon."""
+
+    def test_a_y_x_mask_draws_the_same_cells(self):
+        mask = _mask_with_coords()
+        yx = mask.rename(lat="y", lon="x")
+        assert _make_kml(yx, "z", GAIN_COLOR) == _make_kml(mask, "z", GAIN_COLOR)
+
+    def test_a_mask_with_longitude_first_draws_the_same_cells(self):
+        mask = _mask_with_coords()
+        lon_first = mask.transpose("lon", "lat")
+        assert _make_kml(lon_first, "z", GAIN_COLOR) == _make_kml(mask, "z", GAIN_COLOR)
+
+    def test_a_mask_with_nothing_to_place_it_is_refused(self):
+        bare = xr.DataArray(np.ones((2, 2)), dims=["row", "col"])
+        with pytest.raises(ValueError, match="y/x"):
+            _make_kml(bare, "z", GAIN_COLOR)
+
+
+def test_a_name_with_markup_characters_stays_valid_xml():
+    kml = _make_kml(_mask_with_coords(), "Maize & beans <2040>", GAIN_COLOR)
+    name = ET.fromstring(kml).find(".//{http://www.opengis.net/kml/2.2}name")
+    assert name.text == "Maize & beans <2040>"

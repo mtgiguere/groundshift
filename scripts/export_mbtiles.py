@@ -1,11 +1,13 @@
-"""Export a boolean zone mask (xr.DataArray with lat/lon coords) to MBTiles.
+"""Export a boolean zone mask (an xr.DataArray in degrees) to MBTiles.
 
 MBTiles is a SQLite file of map tiles, for offline maps such as CivTAK; the API
 serves files placed in data/mbtiles/ (GET /api/v1/packages). Each tile is a
-256-pixel PNG in the web map (XYZ) tiling, zoom 4 to 10 by default: a pixel
-takes the colour where its nearest mask cell is above 0.5 and is transparent
-otherwise, and tiles with nothing to draw are left out. The mask is 2-D,
-(lat, lon) in that order, with coordinates named lat/lon or latitude/longitude.
+256-pixel PNG in the web map (XYZ) tiling, its rows even in web mercator, zoom
+4 to 10 by default: a pixel inside the mask's cells takes the colour where the
+cell it falls in is above 0.5, and is transparent otherwise, as is every pixel
+beyond the cells' outer edges; tiles with nothing to draw are left out. The mask
+is 2-D, with coordinates named lat/lon, latitude/longitude or the engine's y/x,
+in either order (groundshift/outputs/zone_mask.py).
 
 Called from Python (export_mbtiles); this module has no command line.
 """
@@ -18,6 +20,8 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 from PIL import Image
+
+from groundshift.outputs.zone_mask import as_lat_lon, extent
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).parents[1] / "data" / "mbtiles"
 _TILE_SIZE = 256
@@ -66,25 +70,23 @@ def _mask_to_rgba(
 ) -> np.ndarray:
     """Render mask cells that fall within tile bounds to an RGBA array."""
     canvas = np.zeros((size, size, 4), dtype=np.uint8)
-
-    lat_name = "lat" if "lat" in mask.coords else "latitude"
-    lon_name = "lon" if "lon" in mask.coords else "longitude"
-
-    if lat_name not in mask.coords or lon_name not in mask.coords:
-        return canvas
-
-    lat_vals = mask[lat_name].values
-    lon_vals = mask[lon_name].values
+    mask = as_lat_lon(mask)
+    lat_vals = mask["lat"].values
+    lon_vals = mask["lon"].values
     mask_arr = mask.values
 
-    if east < lon_vals.min() or west > lon_vals.max():
-        return canvas
-    if north < lat_vals.min() or south > lat_vals.max():
+    m_west, m_south, m_east, m_north = extent(mask)
+    if east < m_west or west > m_east or north < m_south or south > m_north:
         return canvas
 
-    # Pixel centres in geographic coordinates (row 0 = northernmost)
-    pixel_lats = north - (np.arange(size) + 0.5) * (north - south) / size
+    # Pixel centres (row 0 northernmost): even in longitude, and even in web
+    # mercator's y, which latitude is not.
     pixel_lons = west + (np.arange(size) + 0.5) * (east - west) / size
+    top, bottom = _mercator_y(north), _mercator_y(south)
+    pixel_lats = _latitude(top - (np.arange(size) + 0.5) * (top - bottom) / size)
+    inside = ((pixel_lats >= m_south) & (pixel_lats <= m_north))[:, None] & (
+        (pixel_lons >= m_west) & (pixel_lons <= m_east)
+    )[None, :]
 
     def _nearest(sorted_arr, orig_order, queries):
         # Index (in the mask's own order) of the coordinate nearest each query.
@@ -103,8 +105,18 @@ def _mask_to_rgba(
 
     # Vectorised 2-D lookup
     pixel_values = mask_arr[row_idx[:, None], col_idx[None, :]]
-    canvas[pixel_values > 0.5] = color
+    canvas[(pixel_values > 0.5) & inside] = color
     return canvas
+
+
+def _mercator_y(lat: float) -> float:
+    """Web mercator's y for a latitude in degrees (radians of the unit sphere)."""
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def _latitude(y: np.ndarray) -> np.ndarray:
+    """The latitudes, in degrees, of web mercator y values."""
+    return np.degrees(np.arctan(np.sinh(y)))
 
 
 def _encode_png_rgba(rgba: np.ndarray) -> bytes:
@@ -158,14 +170,9 @@ def export_mbtiles(
     max_zoom: int = 10,
 ) -> Path:
     """Write the mask to output_path as MBTiles, zone cells in color (RGBA 0-255);
-    returns output_path. The bounds recorded are those of the cell centres."""
-    lat_name = "lat" if "lat" in mask.coords else "latitude"
-    lon_name = "lon" if "lon" in mask.coords else "longitude"
-
-    west = float(mask[lon_name].min())
-    east = float(mask[lon_name].max())
-    south = float(mask[lat_name].min())
-    north = float(mask[lat_name].max())
+    returns output_path. The bounds recorded are the cells' outer edges."""
+    mask = as_lat_lon(mask)
+    west, south, east, north = extent(mask)
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)

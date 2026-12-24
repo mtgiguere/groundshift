@@ -1,9 +1,10 @@
-"""Export a boolean zone mask (xr.DataArray with lat/lon coords) to KMZ.
+"""Export a boolean zone mask (an xr.DataArray in degrees) to KMZ.
 
 A KMZ is a zipped KML document (doc.kml): here, one square polygon per zone
 cell, all in one colour, for polygon overlays in CivTAK or any KML viewer. The
-mask is 2-D, (lat, lon) in that order, with coordinates named lat/lon or
-latitude/longitude; a cell is in the zone where its value is above 0.5.
+mask is 2-D, with coordinates named lat/lon, latitude/longitude or the engine's
+y/x, in either order (groundshift/outputs/zone_mask.py); a cell is in the zone
+where its value is above 0.5.
 
 Called from Python (export_kmz); this module has no command line.
 """
@@ -11,8 +12,11 @@ Called from Python (export_kmz); this module has no command line.
 import io
 import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import xarray as xr
+
+from groundshift.outputs.zone_mask import as_lat_lon, cell_size
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).parents[1] / "data" / "kmz"
 
@@ -43,17 +47,11 @@ def _make_kml(
     color: str,
 ) -> bytes:
     """The KML document, UTF-8: one polygon per cell whose value is above 0.5."""
-    lat_name = "lat" if "lat" in mask.coords else "latitude"
-    lon_name = "lon" if "lon" in mask.coords else "longitude"
-
-    lat_vals = mask[lat_name].values
-    lon_vals = mask[lon_name].values
+    mask = as_lat_lon(mask)
+    lat_vals = mask["lat"].values
+    lon_vals = mask["lon"].values
     mask_arr = mask.values
-
-    # Cell size from the first two coordinates (the grid is taken as regular);
-    # a single row or column is drawn one degree across.
-    dlat = abs(float(lat_vals[1] - lat_vals[0])) if len(lat_vals) > 1 else 1.0
-    dlon = abs(float(lon_vals[1] - lon_vals[0])) if len(lon_vals) > 1 else 1.0
+    dlat, dlon = cell_size(lat_vals), cell_size(lon_vals)
 
     placemarks = []
     for i, lat in enumerate(lat_vals):
@@ -74,7 +72,7 @@ def _make_kml(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<kml xmlns="http://www.opengis.net/kml/2.2">\n'
         "  <Document>\n"
-        f"    <name>{name}</name>\n"
+        f"    <name>{escape(name)}</name>\n"
         f'    <Style id="zone_style">\n'
         f"      <PolyStyle><color>{color}</color></PolyStyle>\n"
         f"      <LineStyle><color>{color}</color><width>0.5</width></LineStyle>\n"

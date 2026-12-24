@@ -514,8 +514,8 @@ Every endpoint returns plain JSON; the packages endpoint returns the MBTiles fil
 **Web and mobile applications** are planned: the same REST API, with map tiles and simplified geometry for low bandwidth.
 
 **Offline / CivTAK** packages are planned, downloaded in advance over any available connection. Two writers exist as library functions, but nothing calls them yet:
-- **MBTiles** (`scripts/export_mbtiles.py`): a SQLite tile archive that renders offline in CivTAK and other offline map apps. It writes a zone mask (opportunity or loss) as one colour, at zoom 4 to 10 by default.
-- **KMZ** (`scripts/export_kmz.py`): zipped KML, CivTAK's own format. It writes one square polygon per zone cell, all one colour, with no attributes.
+- **MBTiles** (`scripts/export_mbtiles.py`): a SQLite tile archive that renders offline in CivTAK and other offline map apps. It writes a zone mask (opportunity or loss) as one colour, at zoom 4 to 10 by default. Each pixel is painted from the cell it falls in, with rows even in web mercator, and nothing beyond the cells' outer edges.
+- **KMZ** (`scripts/export_kmz.py`): zipped KML, CivTAK's own format. It writes one square polygon per zone cell, all one colour, with no attributes. Both read a mask in degrees with the engine's `y`/`x` coordinates or `lat`/`lon`, in either order (`groundshift/outputs/zone_mask.py`).
 
 Both read a 2-D mask with `lat`/`lon` coordinates, while the engine's grids have `y`/`x`, so wiring them in needs that fixed first. The packages endpoint serves whatever MBTiles files are in `data/mbtiles/`.
 
