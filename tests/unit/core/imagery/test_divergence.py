@@ -86,3 +86,21 @@ def test_divergence_propagates_nan_from_suitability():
     result_with_nan = _make_result(float("nan"))
     result = compute_divergence(result_with_nan, _make_ndvi(0.5))
     assert np.all(np.isnan(result.surface.values))
+
+
+def test_ndvi_on_a_finer_grid_is_averaged_onto_the_scores_cells():
+    # Plain subtraction kept only the coordinates both grids share: a 0.5° NDVI
+    # against a 1° score shares none, and the surface came back empty.
+    from groundshift.core.imagery.divergence import compute_divergence
+
+    y = np.arange(10.25, 7.5, -0.5)  # 6 rows, two in each score row
+    x = np.arange(34.75, 37.5, 0.5)  # 6 columns, two in each score column
+    values = np.tile([[0.2, 0.6], [0.6, 0.2]], (3, 3))  # each score cell's four average 0.4
+    ndvi = xr.DataArray(values, dims=["y", "x"], coords={"y": y, "x": x})
+    result = compute_divergence(_make_result(0.9), ndvi)
+    score = _make_result(0.9).score
+    assert result.surface.shape == score.shape
+    np.testing.assert_array_equal(result.surface.y, score.y)
+    np.testing.assert_array_equal(result.surface.x, score.x)
+    # NDVI 0.4 rescales to 0.7; 0.9 - 0.7 = 0.2 in every cell.
+    np.testing.assert_allclose(result.surface.values, 0.2, atol=1e-6)

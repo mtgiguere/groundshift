@@ -3,9 +3,8 @@
 Plain xarray arithmetic keeps only the coordinates both operands share, so two
 layers on different grids combine into an empty or patchy result without any
 error. Every place that combines layers calls require_same_grid first, and a
-layer on its own grid is put on the score's cells with on_grid. One exception:
-the imagery divergence (core/imagery/divergence.py) subtracts Sentinel-2 NDVI
-from the score as the NDVI comes, without either.
+layer on its own grid is put on the score's cells with on_grid (the Sentinel-2
+NDVI for the divergence, core/imagery/divergence.py, and plugin layers).
 """
 
 import numpy as np
