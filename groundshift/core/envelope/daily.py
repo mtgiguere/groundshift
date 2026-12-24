@@ -24,8 +24,9 @@ from groundshift.core.envelope.monthly import MonthlyClimate
 
 DAYS = 365
 _DAYS_IN_MONTH = np.array((31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31), dtype="float64")
-# 0-based day of the 15th of each month in a 365-day year.
-MID_MONTH = np.array([14, 44, 73, 104, 134, 165, 195, 226, 257, 287, 318, 348])
+# 0-based day of the 15th of each month in a 365-day year: the days et0 reads its
+# months on (FAO-56's J, counted from 1).
+MID_MONTH = np.cumsum(np.concatenate([[0], _DAYS_IN_MONTH[:-1]])).astype(int) + 14
 
 # GAEZ v4 Ch. 3 snow balance (also Fischer et al. 2002): precipitation is snow
 # below a 0 °C maximum, which melts at 5.5 mm per °C of maximum above it.

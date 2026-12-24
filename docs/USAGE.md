@@ -61,7 +61,7 @@ Groundshift — Describe phase
     - ET0: solar radiation, wind and relative humidity are held at 1970-2000 normals for every period, with each period's own temperatures, so a change in sunshine, wind or humidity, past or projected, is not seen; WorldClim does not publish its wind's measurement height, read as 10 m (climate_variables.yaml)
   plugins: none
   cells:   6015 scored, 1710 viable (score > 0)
-  score:   min=0.000  mean=0.163  max=0.822
+  score:   min=0.000  mean=0.163  max=0.823
 
   calibration anchors:
     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
@@ -76,7 +76,7 @@ Here is what each line means:
 - **baseline** — The climate data behind every number below, and the years it averages. By default "current" means 1981–2000, the same period FAO's GAEZ uses, so the two can be compared; today is already warmer. Your technical partner can choose a more recent period (for example 2001–2020). If someone shows you results without this line, ask for it.
 - **cells: 6015 scored, 1710 viable** — The region was divided into a grid. Of 6,015 cells, only 1,710 currently have climate conditions that can support coffee at all.
 - **score: mean=0.163** — Averaged across the whole region (including zero-score unsuitable areas), the mean is low. This is expected — Ethiopia has a wide range of elevations and climates, most of which are not coffee country.
-- **score: max=0.822** — The best cell in this region. Coffee's scores top out near 0.82 at low inputs, as in FAO's GAEZ: even where temperature and rain suit it, a long wet season costs some yield to pests and disease, which low-input farming does not fully prevent.
+- **score: max=0.823** — The best cell in this region. Coffee's scores top out near 0.82 at low inputs, as in FAO's GAEZ: even where temperature and rain suit it, a long wet season costs some yield to pests and disease, which low-input farming does not fully prevent.
 - **calibration anchors** — An anchor is a place where the crop is known to grow well. A score above the alert threshold (0.70 for an origin center, 0.60 for a production zone; Groundshift's own floors, not taken from a published source) means no alarm. A score below it means the model disagrees with what farmers already do there: either the model is missing something, or something important is changing.
 - **cells** — Which cells an anchor is judged on. Where a crop map can say where the crop is grown inside the anchor's box, the score is weighted by harvested area, so mountains or desert inside the box don't count against it. Where the map has only national statistics, as for coffee in Ethiopia, it can't place the crop, so the whole box is judged and the line under the anchor says so. Some anchors are also limited to a published elevation range: Sidama is judged only at 991–2,263 m, the range of the coffee farms surveyed by Moat et al. (2017).
 - **Yirgacheffe / Sidama: 0.735** — A real result, above its 0.70 floor, so no alert.
@@ -106,9 +106,9 @@ A Predict phase run shows suitability under future climate scenarios (an excerpt
 ```
 Groundshift — Predict phase
   climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; altitude from WorldClim 2.1 elevation (10m); relative humidity from WorldClim 2.1 vapour pressure and minimum and maximum temperature, 1970-2000 normals (10m), by FAO-56 Eqs. 11, 12 and 19 (Allen et al. 1998), held for every period: WorldClim's historical weather and projections carry no humidity; ET0 by Penman-Monteith (FAO-56 Eq. 6; net radiation Eqs. 37-40, soil heat flux Eq. 43), each month its rate on the 15th times its days (Ra by FAO-56 Eqs. 21-25), with solar radiation, wind (read as measured at 10 m, converted to 2 m by Eq. 47) and relative humidity (Eqs. 11, 12, 19) from WorldClim 2.1 1970-2000 normals (10m), held for every period with each period's own temperatures: WorldClim's historical weather and projections carry none of them
-  [ssp245 / 2021-2040]  mean=0.151  viable=1612 cells
+  [ssp245 / 2021-2040]  mean=0.151  viable=1613 cells
   [ssp245 / 2081-2100]  mean=0.113  viable=1353 cells
-  [ssp585 / 2081-2100]  mean=0.064  viable=870 cells
+  [ssp585 / 2081-2100]  mean=0.064  viable=872 cells
 ```
 
 - **ssp245** — a moderate emissions scenario (current policies roughly maintained)
@@ -117,7 +117,7 @@ Groundshift — Predict phase
 - **The `climate:` line** says which climate data and models produced these numbers. Different models give different futures. If someone shows you a projection without this line, ask for it.
 - **The difference between ssp245 and ssp585** in the same period is the estimated effect of emissions choices on this crop in this region.
 
-**Read viable cells with care.** A count of viable cells says how much of the region could grow the crop, not whether your farm can. In this run it falls from 1,710 today to 870 by 2081–2100 under ssp585, while some places gain; the Prescribe phase's *loss zones* and *opportunity zones* show where. Not every crop profile has been revised yet (coffee, tea, wine grape, maize, wheat and cacao have, December 2026; olive's temperature limits are still uncited): ask your technical partner whether yours has before acting on a projection.
+**Read viable cells with care.** A count of viable cells says how much of the region could grow the crop, not whether your farm can. In this run it falls from 1,710 today to 872 by 2081–2100 under ssp585, while some places gain; the Prescribe phase's *loss zones* and *opportunity zones* show where. Not every crop profile has been revised yet (coffee, tea, wine grape, maize, wheat and cacao have, December 2026; olive's temperature limits are still uncited): ask your technical partner whether yours has before acting on a projection.
 
 ---
 
@@ -305,7 +305,7 @@ Groundshift — Describe phase
     - ET0: solar radiation, wind and relative humidity are held at 1970-2000 normals for every period, with each period's own temperatures, so a change in sunshine, wind or humidity, past or projected, is not seen; WorldClim does not publish its wind's measurement height, read as 10 m (climate_variables.yaml)
   plugins: none
   cells:   6015 scored, 1710 viable (score > 0)
-  score:   min=0.000  mean=0.163  max=0.822
+  score:   min=0.000  mean=0.163  max=0.823
   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
 ```
@@ -354,12 +354,12 @@ Output (real run, December 24, 2026; see the note on viable cells in Part 1):
 ```
 climate: WorldClim 2.1 CMIP6 downscaled projections, mean of 5 models: IPSL-CM6A-LR, MIROC6, MPI-ESM1-2-HR, MRI-ESM2-0, UKESM1-0-LL; altitude from WorldClim 2.1 elevation (10m); relative humidity from WorldClim 2.1 vapour pressure and minimum and maximum temperature, 1970-2000 normals (10m), by FAO-56 Eqs. 11, 12 and 19 (Allen et al. 1998), held for every period: WorldClim's historical weather and projections carry no humidity; ET0 by Penman-Monteith (FAO-56 Eq. 6; net radiation Eqs. 37-40, soil heat flux Eq. 43), each month its rate on the 15th times its days (Ra by FAO-56 Eqs. 21-25), with solar radiation, wind (read as measured at 10 m, converted to 2 m by Eq. 47) and relative humidity (Eqs. 11, 12, 19) from WorldClim 2.1 1970-2000 normals (10m), held for every period with each period's own temperatures: WorldClim's historical weather and projections carry none of them
 
-[ssp245 / 2021-2040]  min=0.000  mean=0.151  max=0.815  viable=1612 cells
+[ssp245 / 2021-2040]  min=0.000  mean=0.151  max=0.815  viable=1613 cells
 [ssp245 / 2041-2060]  min=0.000  mean=0.138  max=0.813  viable=1526 cells
 [ssp245 / 2081-2100]  min=0.000  mean=0.113  max=0.808  viable=1353 cells
 [ssp585 / 2021-2040]  min=0.000  mean=0.151  max=0.816  viable=1601 cells
-[ssp585 / 2041-2060]  min=0.000  mean=0.127  max=0.810  viable=1444 cells
-[ssp585 / 2081-2100]  min=0.000  mean=0.064  max=0.800  viable=870 cells
+[ssp585 / 2041-2060]  min=0.000  mean=0.127  max=0.810  viable=1445 cells
+[ssp585 / 2081-2100]  min=0.000  mean=0.064  max=0.800  viable=872 cells
 ```
 
 The `climate:` line is part of the result. Keep it with any number you quote: a projection from one hand-picked model can look very different from the default.
@@ -379,8 +379,8 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 **Delta surface output:**
 
 ```
-[ssp245 / 2021-2040]  gaining= 410  losing=1368  mean_delta=-0.016
-[ssp585 / 2081-2100]  gaining= 168  losing=1686  mean_delta=-0.103
+[ssp245 / 2021-2040]  gaining= 413  losing=1365  mean_delta=-0.015
+[ssp585 / 2081-2100]  gaining= 169  losing=1685  mean_delta=-0.103
 ```
 
 - **gaining** — cells improving in suitability relative to current baseline
@@ -400,10 +400,10 @@ These are cells below 0.3 now and gaining more than 0.1 under projections (cut-o
 
 ```
 loss zones (currently viable, meaningfully declining):
-[ssp585 / 2081-2100]  1174 cells  confidence=low
+[ssp585 / 2081-2100]  1173 cells  confidence=low
 ```
 
-Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) will indicate more urgent intervention timelines once Prescribe can use satellite data.
+Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree), reached when Prescribe is given satellite data (`--imagery`), indicate more urgent intervention timelines.
 
 **Alternative crops:**
 
@@ -411,11 +411,11 @@ Cells at 0.3 or more now and losing more than 0.1. These are the priority for ea
 alternatives where Coffee (Arabica) is losing (each crop's mean projected suitability over the zone's cells, 0-1):
                                 ssp245     ssp245     ssp245     ssp585     ssp585     ssp585
                              2021-2040  2041-2060  2081-2100  2021-2040  2041-2060  2081-2100
-  loss zone cells                  263        459        764        265        584       1174
+  loss zone cells                  262        455        763        265        584       1173
   Coffee (Arabica) itself         0.28       0.28       0.25       0.26       0.26       0.16  GAEZ v4 perennial
   1. Maize                        0.75       0.77       0.77       0.77       0.78       0.76  GAEZ v4 crop cycles
   2. Wheat                        0.56       0.52       0.46       0.53       0.49       0.31  GAEZ v4 crop cycles
-  3. Cacao                        0.27       0.32       0.34       0.29       0.33       0.32  GAEZ v4 perennial
+  3. Cacao                        0.26       0.32       0.34       0.29       0.33       0.32  GAEZ v4 perennial
   4. Tea                          0.14       0.19       0.22       0.15       0.21       0.22  climate limits
   5. Wine Grape                   0.17       0.10       0.07       0.15       0.08       0.01  climate limits
   6. Olive                        0.15       0.08       0.03       0.15       0.06       0.00  climate limits
@@ -423,7 +423,7 @@ alternatives where Coffee (Arabica) is losing (each crop's mean projected suitab
   scored different ways (GAEZ v4 perennial, GAEZ v4 crop cycles, climate limits): all run 0-1 but are not the same scale, so compare crops scored the same way first
 ```
 
-Each column is one scenario and period's loss zone, and each value a crop's mean projected suitability over that zone's cells. The crops are scored on the same projections as coffee, under the same water regime and input level. In the coffee run above, maize is projected to suit coffee's loss zones best in every column (0.75–0.78), against coffee's own 0.16–0.28 there. Wheat suits them less as the century goes on, down to 0.31 by 2081–2100 under ssp585. Cacao, the one crop scored the same way as coffee, scores 0.27–0.34, a little above coffee itself. For wheat in Ethiopia (December 23, 2026; 13 minutes, most of it wheat's own seasons), maize scores 0.70–0.74 in wheat's loss zones against wheat's own 0.28–0.42 there. Both are scored on GAEZ v4 crop cycles, so that comparison is like with like.
+Each column is one scenario and period's loss zone, and each value a crop's mean projected suitability over that zone's cells. The crops are scored on the same projections as coffee, under the same water regime and input level. In the coffee run above, maize is projected to suit coffee's loss zones best in every column (0.75–0.78), against coffee's own 0.16–0.28 there. Wheat suits them less as the century goes on, down to 0.31 by 2081–2100 under ssp585. Cacao, the one crop scored the same way as coffee, scores 0.26–0.34, a little above coffee itself. For wheat in Ethiopia (December 23, 2026; 13 minutes, most of it wheat's own seasons), maize scores 0.70–0.74 in wheat's loss zones against wheat's own 0.28–0.42 there. Both are scored on GAEZ v4 crop cycles, so that comparison is like with like.
 
 - **The rank** is the average of a crop's columns. A projection with no loss zone shows `—` and is left out.
 - **A crop with no score for some of a zone's cells** has those cells left out of its mean, and the value is marked `*`.
@@ -540,7 +540,7 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe --wate
   caveats:
     - water supply: not scored (irrigated run: rainfall is not scored (annual_precipitation_mm, the crop water balance); the score assumes irrigation water keeps coming. ...)
   plugins: none
-  cells:   6015 scored, 2783 viable (score > 0)
+  cells:   6015 scored, 2784 viable (score > 0)
   score:   min=0.000  mean=0.401  max=1.000
 ```
 
@@ -608,7 +608,7 @@ python -m groundshift run --crop cacao --region colombia --phase describe --gaez
   score:   min=0.000  mean=0.540  max=1.000
   GAEZ v5 (1981–2000, low input, rain-fed; diff = Groundshift - GAEZ):
     ...
-    climate only, agro-climatic constraints (fc0):  r=0.753  mean diff=+0.142  mean |diff|=0.164  (6094 cells)
+    climate only, agro-climatic constraints (fc0):  r=0.754  mean diff=+0.142  mean |diff|=0.164  (6094 cells)
 ```
 
 Groundshift rates cocoa higher than GAEZ v5 does, for reasons measured and written down in [ARCHITECTURE.md](ARCHITECTURE.md): GAEZ v5 cuts cocoa for a long dry season by a rule it has not published, and our wet season's losses come out smaller than GAEZ v5's.
