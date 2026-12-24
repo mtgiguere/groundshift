@@ -341,6 +341,8 @@ The Predict phase requires WorldClim's CMIP6 downscaled projections (`download_w
 groundshift run --crop coffee --region ethiopia --phase predict
 ```
 
+Predict scores the projections alone, so it refuses the options that choose or check today's climate (`--source era5`, `--baseline`, `--imagery`, `--gaez`) rather than run without them. Describe likewise refuses `--gcm`, and Prescribe refuses `--gaez` and `--source era5`: the CMIP6 projections are downscaled to WorldClim, so an ERA5 baseline would count the two datasets' differences as climate change.
+
 By default the climate is the mean of five CMIP6 models: four of the five FAO GAEZ v5 uses, with MIROC6 in place of GFDL-ESM4, which WorldClim does not publish in full. To use your own choice, name the models (any WorldClim publishes):
 
 ```bash
@@ -368,7 +370,7 @@ The gap between ssp245 and ssp585 at each horizon reflects projected divergence 
 
 ### Step 4 — Run the Prescribe Phase
 
-The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks the other crops where the crop is losing. Scoring the other crops takes most of the run: about 6 minutes for coffee in Ethiopia (December 24, 2026), with "Scoring 6 other crops..." shown on stderr meanwhile.
+The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict, and Describe's `--baseline` and `--imagery`. It computes change from current conditions, detects opportunity and loss zones, and ranks the other crops where the crop is losing. Scoring the other crops takes most of the run: about 6 minutes for coffee in Ethiopia (December 24, 2026), with "Scoring 6 other crops..." shown on stderr meanwhile.
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase prescribe
@@ -392,7 +394,7 @@ opportunity zones (emerging — currently low suitability, meaningfully gaining)
 [ssp245 / 2021-2040]    86 cells  confidence=low
 ```
 
-These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: the Prescribe phase does not yet pass satellite data to the zone check, so every zone is low today. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
+These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: without `--imagery`, Prescribe has no satellite data to check the zones against, so every zone is low. With `--imagery sentinel2 landsat` (the region's files downloaded first), a zone is medium where one of them agrees across the region and high where both do, and the report names the files. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
 
 **Loss zones:**
 

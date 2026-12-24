@@ -168,6 +168,14 @@ class TestRunArguments:
         )  # fmt: skip
         assert args[args.index("--baseline") + 1] == "2001-2020"
 
+    def test_a_baseline_is_not_passed_to_predict(self):
+        # Predict scores the projections alone, and refuses --baseline.
+        args = engine.run_arguments(
+            crop="coffee", region="ethiopia", phase="predict", water="rainfed",
+            baseline="2001-2020", gcms=["MIROC6"], out=Path("o"),
+        )  # fmt: skip
+        assert "--baseline" not in args
+
     def test_climate_models_are_passed_for_projections(self):
         args = engine.run_arguments(
             crop="coffee", region="ethiopia", phase="prescribe", water="rainfed",

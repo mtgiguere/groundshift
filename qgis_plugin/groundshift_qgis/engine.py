@@ -42,6 +42,8 @@ _CHOICE_FIELDS = (
     "default_gcms",
 )
 _PROJECTION_PHASES = ("predict", "prescribe")
+# Predict scores the projections alone, and refuses --baseline.
+_BASELINE_PHASES = ("describe", "prescribe")
 
 
 def engine_command(program: str) -> list[str]:
@@ -134,7 +136,7 @@ def run_arguments(
                 "rainfall limits replace."
             )
         args += ["--inputs", inputs]
-    if baseline.strip():
+    if baseline.strip() and phase in _BASELINE_PHASES:
         args += ["--baseline", baseline.strip()]
     if phase in _PROJECTION_PHASES:
         if not gcms:

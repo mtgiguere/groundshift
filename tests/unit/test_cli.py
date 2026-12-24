@@ -253,13 +253,12 @@ def test_imagery_invalid_exits_with_error():
         )
 
 
-def test_gcm_defaults_to_the_default_model_set():
-    from groundshift.core.envelope.worldclim_future_source import DEFAULT_GCMS
-
+def test_no_gcm_parses_as_none_so_describe_can_tell_one_was_given():
+    # Predict and prescribe then use DEFAULT_GCMS (TestOptionsAPhaseDoesNotRead).
     args = build_arg_parser().parse_args(
         ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "predict"]
     )
-    assert args.gcm == DEFAULT_GCMS
+    assert args.gcm is None
 
 
 def test_gcm_accepts_the_users_own_choice_of_models():
@@ -1850,3 +1849,74 @@ class TestModuleEntryPoints:
         )
         assert done.returncode == 0, done.stderr
         assert "usage:" in done.stdout and "run" in done.stdout
+
+
+class TestOptionsAPhaseDoesNotRead:
+    """A phase refused nothing it does not read: predict --gaez ran and printed no
+    comparison, prescribe --source era5 measured change from WorldClim anyway."""
+
+    @pytest.mark.parametrize(
+        "phase, extra, match",
+        [
+            ("describe", ["--gcm", "MIROC6"], "--gcm"),
+            ("predict", ["--source", "era5"], "--source"),
+            ("predict", ["--baseline", "2001-2020"], "--baseline"),
+            ("predict", ["--imagery", "landsat"], "--imagery"),
+            ("predict", ["--gaez"], "--gaez"),
+            ("prescribe", ["--source", "era5"], "ERA5"),
+            ("prescribe", ["--gaez"], "--gaez"),
+        ],
+    )
+    def test_an_option_the_phase_does_not_read_is_refused(self, phase, extra, match):
+        runners = {"describe": run_describe, "predict": run_predict, "prescribe": run_prescribe}
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", phase, *extra]
+        with patch("groundshift.cli.DescribePhaseRunner") as describe:
+            with patch("groundshift.cli.PredictPhaseRunner") as predict:
+                with pytest.raises(SystemExit, match=match):
+                    runners[phase](build_arg_parser().parse_args(argv))
+        assert not describe.called and not predict.called  # refused before any work
+
+    def test_predict_and_prescribe_still_use_the_default_models(self):
+        from groundshift.core.envelope.worldclim_future_source import DEFAULT_GCMS
+
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "predict"]
+        with patch("groundshift.cli.WorldClimFutureSource") as source_cls:
+            with patch(
+                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+            ):
+                run_predict(build_arg_parser().parse_args(argv))
+        assert source_cls.call_args.kwargs["gcms"] == DEFAULT_GCMS
+
+
+class TestPrescribeImagery:
+    """Prescribe scored the baseline without imagery, so every zone's confidence
+    counted the CMIP6 signal alone, whatever --imagery asked for."""
+
+    def _run(self, *extra):
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "prescribe"]
+        with patch("groundshift.cli.DescribePhaseRunner") as describe:
+            describe.return_value.run.return_value = _fake_describe_result()
+            with patch(
+                "groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()
+            ):
+                with patch(
+                    "groundshift.cli.PrescribePhaseRunner.run",
+                    return_value=_fake_prescribe_result(),
+                ):
+                    run_prescribe(build_arg_parser().parse_args([*argv, *extra]))
+        return describe.call_args.kwargs
+
+    def test_the_baseline_is_scored_with_the_imagery_asked_for(self, capsys):
+        from groundshift.core.imagery.landsat_source import LandsatSource
+        from groundshift.core.imagery.sentinel2_source import Sentinel2Source
+
+        kwargs = self._run("--imagery", "sentinel2", "landsat")
+        assert isinstance(kwargs["imagery_source"], Sentinel2Source)
+        assert isinstance(kwargs["landsat_source"], LandsatSource)
+        out = capsys.readouterr().out
+        assert "sentinel2_ndvi_ethiopia.tif" in out and "landsat_ndvi_trend_ethiopia.tif" in out
+
+    def test_without_imagery_the_baseline_has_none(self, capsys):
+        kwargs = self._run()
+        assert kwargs.get("imagery_source") is None and kwargs.get("landsat_source") is None
+        assert "imagery:" not in capsys.readouterr().out
