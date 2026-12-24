@@ -24,7 +24,7 @@ For any supported crop and region, Groundshift produces a three-phase analysis:
 
 **Predict** — Where are we heading? CMIP6 climate projections at two emission scenarios (SSP2-4.5 and SSP5-8.5) mapped against crop climate envelopes through 2100. Every output names its models and data and says what it cannot see.
 
-**Prescribe** — What should happen next? Opportunity zones where suitability is emerging, loss zones where it is declining, alternative crops with similar climate needs, and context that helps decide whether an opportunity is real or theoretical: land tenure today, infrastructure and market access planned.
+**Prescribe** — What should happen next? Opportunity zones where suitability is emerging, loss zones where it is declining, the other crops ranked by how well they are projected to suit the land a crop is losing, and context that helps decide whether an opportunity is real or theoretical: land tenure today, infrastructure and market access planned.
 
 ---
 
@@ -54,8 +54,8 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Landsat historical NDVI trend** — per-pixel OLS slope of annual NDVI from 1985 to the download's end year (2023 by default); add `--imagery landsat`
 - **Loss zone detection** — cells at 0.3 or more now and losing more than 0.1 under projected scenarios; appended to every Prescribe run alongside opportunity zones
 - **Confidence tiers** — zone confidence is `"low"` (projections only), `"medium"` (Landsat or Sentinel-2 agrees), or `"high"` (both agree). Prescribe passes no imagery yet, so its zones are all `"low"` today
-- **Transition recommendations** — ranks alternative crops by Jaccard overlap of their viable climate ranges; the higher the score, the more similar the climate requirements. Seasons are not compared yet, so wheat, maize and cacao come out at 0.00 (see Known Limitations)
-- **Transition recommendations API** — `GET /api/v1/crops/{id}/transitions` ranks the profiles as written, so its ranking differs from the CLI's for those three crops
+- **Alternative crops** — every Prescribe run scores the other crops on the same projections, under the same water regime and input level, and ranks them by their mean projected suitability in the crop's loss zones, one column per scenario and period. Each crop is named with its method, as scores from different methods are not the same scale (see Known Limitations)
+- **Transition recommendations API** — `GET /api/v1/crops/{id}/transitions` has no region or climate to score crops on, so it ranks them by the Jaccard overlap of their profiles' `thresholds` instead; wheat, maize and cacao are compared there on annual rainfall alone
 - **REST API** — FastAPI service; crops, regions, emerging, runs, packages, transitions and plugins endpoints all live; `GET /api/v1/packages/{crop_id}/{region_id}` streams an MBTiles file from `data/mbtiles/` for offline download
 - **MBTiles and KMZ writers** (not wired in yet) — `scripts/export_mbtiles.py` writes a zone mask as a CivTAK-compatible MBTiles tile archive (zoom 4–10, TMS y-flip, one RGBA overlay colour) and `scripts/export_kmz.py` as KMZ (one polygon per zone cell); both are library functions that nothing calls yet, and they read `lat`/`lon` grids where the engine's are `y`/`x`
 - **QGIS plugin** — runs Groundshift from inside QGIS and loads each run as a group of styled layers (suitability, change, opportunity and loss zones, anchors), each carrying its provenance in its metadata; crops and regions come from Groundshift itself (`groundshift list --json`). Groundshift runs as its own program, so nothing is installed into QGIS (docs/USAGE.md, "The QGIS plugin")
@@ -223,7 +223,8 @@ groundshift run --crop coffee --region ethiopia --phase predict
 # (requires WorldClim baseline and download_worldclim_future.py)
 groundshift run --crop coffee --region ethiopia --phase prescribe
 
-# Output (real run, December 2026):
+# Output (real run, December 23, 2026; about 6 minutes, most of it scoring the
+# other crops, while "Scoring 6 other crops..." shows on stderr):
 # Groundshift — Prescribe phase
 #   crop:    coffee
 #   region:  ethiopia
@@ -257,13 +258,19 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   [ssp585 / 2041-2060]   273 cells  confidence=low
 #   [ssp585 / 2081-2100]   530 cells  confidence=low
 #
-#   transition suggestions (crops with most similar climate envelopes):
-#     1. Tea                   overlap=0.87
-#     2. Olive                 overlap=0.39
-#     3. Wine Grape            overlap=0.12
-#     4. Cacao                 overlap=0.00
-#     5. Maize                 overlap=0.00
-#     6. Wheat                 overlap=0.00
+#   alternatives where Coffee (Arabica) is losing (each crop's mean projected suitability over the zone's cells, 0-1):
+#                                   ssp245     ssp245     ssp245     ssp585     ssp585     ssp585
+#                                2021-2040  2041-2060  2081-2100  2021-2040  2041-2060  2081-2100
+#     loss zone cells                   46        244        337         36        273        530
+#     Coffee (Arabica) itself         0.32       0.62       0.58       0.29       0.63       0.37  climate limits
+#     1. Maize                        0.89       0.79       0.78       0.87       0.77       0.77  GAEZ v4 crop cycles
+#     2. Wheat                        0.85       0.26       0.20       0.88       0.25       0.09  GAEZ v4 crop cycles
+#     3. Cacao                        0.06       0.56       0.52       0.04       0.57       0.39  GAEZ v4 perennial
+#     4. Tea                          0.47       0.27       0.22       0.46       0.29       0.11  climate limits
+#     5. Wine Grape                   0.15       0.01       0.00       0.16       0.01       0.00  climate limits
+#     6. Olive                        0.01       0.00       0.00       0.00       0.00       0.00  climate limits
+#     ranked by the average of the columns; — marks a projection with no loss zone, n/a a crop with no score in the zone
+#     scored different ways (climate limits, GAEZ v4 crop cycles, GAEZ v4 perennial): all run 0-1 but are not the same scale, so compare crops scored the same way first
 #
 #   context (not scored):
 #     land tenure: adults who think it likely they could lose the right to use their home or other property against their will in the next five years (Prindex round two (2023-2024), CC BY-NC 4.0; national, not farmland only)
@@ -336,7 +343,7 @@ Groundshift's outputs are only as good as its crop profiles, and the current pro
 
 - **Some crops still score annual averages.** Coffee, tea and olive score annual mean temperature and annual rainfall (coffee also the coldest month's nights and dry months, tea the warmest month's maximum, olive altitude), and wine grape the growing-season temperature and annual rainfall. That works for crops grown year-round with little seasonality, and poorly for crops grown in one season of a strongly seasonal climate. Wheat, maize and cacao are scored GAEZ v4's way: each crop type on its temperature profile and heat units through its season (cacao's over the year), its water by GAEZ's crop water balance (cacao's by the growing period of the reference balance), and the yield lost to too much rain and to frost by GAEZ's agro-climatic constraints. How each profile got there, with the measurements at each step, is under [How the crop profiles were revised](#how-the-crop-profiles-were-revised).
 - **Irrigated runs do not assess water supply.** `--water irrigated` scores heat and frost and drops rainfall; whether rivers, snowmelt or groundwater will keep supplying the water is a separate question (a groundwater check for irrigated runs is a plugin idea; the GRACE plugin was retired). Runs are rain-fed by default, and calibration anchors are judged only in runs of their own water regime: Punjab wheat (irrigated) scored 0.99 in an irrigated run (December 21, 2026, before Penman-Monteith) and is not judged in rain-fed ones. Mendoza's box reaches into the high Andes, so even irrigated it averaged 0.53 over the whole box; judged where grapes are grown it scores 0.79 (December 19, 2026).
-- **Transition suggestions do not compare seasons yet.** They compare the variables two crops' `thresholds` share. Wheat, maize and cacao are scored on GAEZ seasons, so in a rain-fed (balance) or irrigated run they share nothing with other crops and come out at 0.00; with `--rainfall annual` they are compared on annual rainfall alone. The API compares the profiles as written, on annual rainfall, so its ranking differs from the CLI's (coffee to cacao: 0.48 in the API, 0.00 in the CLI). Comparing seasons is the next fix.
+- **Alternative crops are ranked across methods whose scores are not the same scale.** Prescribe ranks the other crops by their mean projected suitability where the crop is losing. Coffee, tea, olive and wine grape are scored on their cited climate limits, wheat and maize on GAEZ v4 crop cycles, and cacao as a GAEZ v4 perennial. All run 0 to 1, but a 0.6 from one method is not the same suitability as a 0.6 from another, so the report names each crop's method; compare crops scored the same way first. Scoring maize's and wheat's daily water balance is most of a Prescribe run's time (about 6 minutes for coffee in Ethiopia, against 26.5 seconds before alternatives were scored; December 23, 2026), even with each crop scored on the loss zone's cells alone. The API's `/transitions` has no climate to score crops on and still ranks them by the overlap of their limits.
 - **Averaged rainfall misses drought timing.** Wheat and maize are judged by a crop water balance through their seasons, and cacao by the growing period of the reference balance; coffee, tea, wine grape and olive still score annual rainfall, and the same balance can serve them once their GAEZ parameters are written into their profiles. The balance spreads each month's rain evenly over its days, so it sees the season's water but not single dry spells or a failed year. Maize's semi-arid stress reference (Brazil's Nordeste) shows it: its real limit is erratic, short rains, yet it scored 0.94 where maize is grown (0.99 on annual rainfall; December 21, 2026, before Penman-Monteith), as its average rains suffice for a short cycle. GAEZ v5's climate-only layer gives the same box 0.90 against Groundshift's 0.89. GAEZ's rule for rain that varies from year to year (its constraint 'a') is for exactly this case, but GAEZ v4 does not apply it, and neither does Groundshift.
 - **"Current" means 1981–2000 by default.** That is FAO GAEZ v5's historical period, chosen so results compare directly with GAEZ. The climate has moved since then, so some of the change Predict projects may already have happened. In Ethiopia, 2001–2020 is 0.5 °C warmer and 47 mm wetter than 1981–2000 on average. With its dry season scored, coffee suitability changed little on average (−0.002 above 2000 m), while 27% of the cells suitable in 1981–2000 scored lower (December 19, 2026, before Penman-Monteith). Every output prints its baseline so this is never hidden; `--baseline 2001-2020` (or any period up to 2021) gives the more recent picture.
 - **No CO₂ effect.** The climate envelope scores temperature and rainfall only. Higher CO₂ (about 425 ppm in 2026) can change how crops respond to heat and drought; some experiments suggest it helps coffee tolerate heat. Groundshift does not model this.
@@ -404,7 +411,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low/medium/high by agreement between the projections, Landsat and Sentinel-2; prescribe passes no imagery yet, so they are "low"), and ranks alternative crops by climate overlap (seasons not compared yet). The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low/medium/high by agreement between the projections, Landsat and Sentinel-2; prescribe passes no imagery yet, so they are "low"), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -448,7 +455,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | PrescribePhaseRunner (delta surfaces from DescribeResult + PredictResult) | ✓ Complete |
 | GainZoneDetector (below 0.3 now, gaining more than 0.1; confidence tiers) | ✓ Complete (prescribe passes no imagery yet) |
 | LossZoneDetector (0.3 or more now, losing more than 0.1; confidence tiers) | ✓ Complete (prescribe passes no imagery yet) |
-| TransitionRecommender (Jaccard overlap of the profiles' `thresholds`) | Known gap: seasons not compared |
+| Alternative crops (each crop's projected suitability in the loss zones; `core/opportunity/alternatives.py`) | ✓ Complete (scores from different methods are not the same scale; the report says so) |
+| TransitionRecommender (Jaccard overlap of the profiles' `thresholds`; the API's `/transitions` only) | ✓ Complete |
 | LandsatSource (file-backed ImagerySource, OLS trend slope GeoTIFF) | ✓ Complete |
 | CLI (`groundshift run --crop --region --phase --source --baseline --gcm --water --rainfall --inputs --imagery --gaez --out`; `groundshift list`) | ✓ Complete |
 | GIS files (`--out`: GeoTIFF grids and GeoPackage anchors carrying the run's provenance; opened in QGIS 3.20, not yet tested in ArcGIS Pro) | ✓ Complete |
@@ -467,7 +475,7 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | REST API — GET /api/v1/runs (?crop_id= and ?region_id= filters) | ✓ Complete |
 | MBTiles writer (`scripts/export_mbtiles.py` — CivTAK offline delivery, TMS y-flip; a library function) | Written, not wired in |
 | REST API — GET /api/v1/packages, GET /api/v1/packages/{crop_id}/{region_id} (streams MBTiles) | ✓ Complete |
-| REST API — GET /api/v1/crops/{id}/transitions (Jaccard envelope overlap ranking) | ✓ Complete |
+| REST API — GET /api/v1/crops/{id}/transitions (Jaccard overlap of the profiles' `thresholds`; no climate to score on) | ✓ Complete |
 | KMZ writer (`scripts/export_kmz.py` — CivTAK polygon overlay, stdlib only; a library function) | Written, not wired in |
 | Plugin contract enforced: phases, the run's own period and scenario, data named with every score (`plugins:`) | ✓ Complete |
 | Frost, drought, heat, phenology, coffee leaf rust and groundwater plugins | Retired December 2026 (docs/PLUGIN.md) |

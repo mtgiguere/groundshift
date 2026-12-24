@@ -19,7 +19,7 @@ Think of it as a set of three questions asked for a specific crop in a specific 
 
 2. **Where are we heading?** — Under two different scenarios for future greenhouse gas emissions, how will suitability change by 2040, 2060, and 2100?
 
-3. **What should we do?** — Which areas are emerging as opportunities? Which are declining and need support? And for farmers who need to transition, which other crops have the most similar requirements?
+3. **What should we do?** — Which areas are emerging as opportunities? Which are declining and need support? And for farmers who need to transition, which other crops are projected to suit the land they are losing?
 
 Groundshift does not tell farmers what to do. It surfaces the information that NGOs, cooperatives, and extension officers need to support better decisions.
 
@@ -136,11 +136,13 @@ A low-confidence opportunity zone does not mean it is wrong — it means there i
 
 ---
 
-### Transition Recommendations
+### Alternative Crops
 
-When a region is identified as a loss zone, Groundshift ranks alternative crops by how similar their climate requirements are to the current crop. A score of **1.0** means the alternative needs nearly identical conditions; **0.0** means there is almost no overlap.
+Where a crop is losing suitability, Groundshift scores every other crop on the same projected climate and ranks them by how well they are projected to suit that land: each crop's mean suitability over the loss zone's cells, 0 to 1, for each scenario and period. The crop itself is shown on the same cells for comparison.
 
-This is a starting point, not a prescription. Soil conditions, markets, skills, and cultural context all matter. What the transition ranking tells you is: *given that this climate suits crop X, these are the alternatives that need the most similar conditions*, so existing farmer knowledge may transfer.
+Crops are scored in different ways (some on their cited climate limits, some on FAO GAEZ v4 crop cycles), and those scores are not on the same scale. Compare crops scored the same way first, and treat a ranking across methods as a first guide.
+
+This is a starting point, not a prescription. Soil conditions, markets, skills, seed and cultural context all matter. What the ranking tells you is: *where crop X is projected to lose, these crops are projected to suit the climate best.*
 
 ---
 
@@ -152,7 +154,7 @@ If your organization is using Groundshift, here are useful questions to ask when
 - **"Are any of our calibration anchors below threshold or trending downward?"** — This is the early warning system.
 - **"How many cells are projected to become loss zones by 2040 under ssp245?"** — This gives you the urgency framing for medium-term planning.
 - **"What is the confidence tier on the opportunity zones?"** — Low-confidence zones need ground verification before investment decisions.
-- **"For our loss zones, what does the transition recommender show?"** — This opens the conversation about viable alternatives with similar climate requirements.
+- **"For our loss zones, which other crops are projected to suit them, and how was each scored?"** — This opens the conversation about viable alternatives, with each crop's method in view.
 
 ---
 
@@ -352,7 +354,7 @@ The gap between ssp245 and ssp585 at each horizon reflects projected divergence 
 
 ### Step 4 — Run the Prescribe Phase
 
-The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks transition alternatives.
+The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 projections, and accepts the same `--gcm` choice as Predict. It computes change from current conditions, detects opportunity and loss zones, and ranks the other crops where the crop is losing. Scoring the other crops takes most of the run: about 6 minutes for coffee in Ethiopia (December 23, 2026), with "Scoring 6 other crops..." shown on stderr meanwhile.
 
 ```bash
 groundshift run --crop coffee --region ethiopia --phase prescribe
@@ -387,17 +389,32 @@ loss zones (currently viable, meaningfully declining):
 
 Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree) will indicate more urgent intervention timelines once Prescribe can use satellite data.
 
-**Transition recommendations:**
+**Alternative crops:**
 
 ```
-transition suggestions (crops with most similar climate envelopes):
-  1. Tea                   overlap=0.87
-  2. Olive                 overlap=0.39
+alternatives where Coffee (Arabica) is losing (each crop's mean projected suitability over the zone's cells, 0-1):
+                                ssp245     ssp245     ssp245     ssp585     ssp585     ssp585
+                             2021-2040  2041-2060  2081-2100  2021-2040  2041-2060  2081-2100
+  loss zone cells                   46        244        337         36        273        530
+  Coffee (Arabica) itself         0.32       0.62       0.58       0.29       0.63       0.37  climate limits
+  1. Maize                        0.89       0.79       0.78       0.87       0.77       0.77  GAEZ v4 crop cycles
+  2. Wheat                        0.85       0.26       0.20       0.88       0.25       0.09  GAEZ v4 crop cycles
+  3. Cacao                        0.06       0.56       0.52       0.04       0.57       0.39  GAEZ v4 perennial
+  4. Tea                          0.47       0.27       0.22       0.46       0.29       0.11  climate limits
+  5. Wine Grape                   0.15       0.01       0.00       0.16       0.01       0.00  climate limits
+  6. Olive                        0.01       0.00       0.00       0.00       0.00       0.00  climate limits
+  ranked by the average of the columns; — marks a projection with no loss zone, n/a a crop with no score in the zone
+  scored different ways (climate limits, GAEZ v4 crop cycles, GAEZ v4 perennial): all run 0-1 but are not the same scale, so compare crops scored the same way first
 ```
 
-Overlap scores use Jaccard similarity on the viable climate ranges for each variable averaged across all shared variables. An overlap of 0.87 means tea's viable climate ranges and coffee's overlap by about 87%, over the variables both profiles bound on both sides (a one-sided limit, such as tea's heat limit, is not compared). This is a starting point for discussions — soil type, market access, and farmer skills all require separate assessment.
+Each column is one scenario and period's loss zone, and each value a crop's mean projected suitability over that zone's cells. The crops are scored on the same projections as coffee, under the same water regime and input level. In the coffee run above, maize is projected to suit coffee's loss zones best overall and in five of the six columns; wheat edges it in the ssp585 2021–2040 zone, 0.88 to 0.87. Wheat suits the near-term zones but falls away by mid-century, and cacao the reverse. For wheat in Ethiopia (December 23, 2026; 23 minutes, most of it wheat's own seasons), maize scores 0.70–0.74 in wheat's loss zones against wheat's own 0.28–0.42 there. Both are scored on GAEZ v4 crop cycles, so that comparison is like with like.
 
-Wheat, maize and cacao come out at 0.00 against every crop for now. They are scored on GAEZ seasons, which the comparison does not read yet, so in a rain-fed or irrigated run they share no variables with other crops. (With `--rainfall annual` they are compared on annual rainfall alone.) The API's `/transitions` compares the profiles as written, on annual rainfall, so it ranks them differently from the CLI. Comparing seasons is the next fix.
+- **The rank** is the average of a crop's columns. A projection with no loss zone shows `—` and is left out.
+- **A crop with no score for some of a zone's cells** has those cells left out of its mean, and the value is marked `*`.
+- **A crop whose data is missing** is listed as `not scored`, with the reason and how to get the data, and the rest are still ranked. For example, cacao, maize and wheat need GAEZ's tables from `python scripts/ingest/download_gaez_tables.py`.
+- **Method**, at the end of each row: coffee, tea, wine grape and olive are scored on their cited climate limits, wheat and maize on GAEZ v4 crop cycles, and cacao as a GAEZ v4 perennial. These scales differ, so compare crops of the same method first.
+
+Soil type, market access, seed and farmer skills all need their own assessment. The API's `/transitions` has no region or climate to score crops on, so it ranks them by how far their climate limits overlap instead.
 
 **Context (not scored):**
 
@@ -679,7 +696,7 @@ Key endpoints:
 | `GET /api/v1/regions` | All named regions with bounding boxes |
 | `GET /api/v1/plugins` | All plugins with `available` or `unavailable` status based on data files present |
 | `GET /api/v1/crops/coffee/emerging?region=ethiopia` | Pre-computed opportunity zones for coffee in Ethiopia |
-| `GET /api/v1/crops/coffee/transitions` | Ranked alternative crops by Jaccard overlap with coffee's thresholds, from the profiles as written (so it differs from the CLI for wheat, maize and cacao) |
+| `GET /api/v1/crops/coffee/transitions` | Other crops ranked by the Jaccard overlap of their `thresholds` with coffee's, from the profiles as written. It has no region or climate, so it is not Prescribe's ranking, and it compares wheat, maize and cacao on annual rainfall alone |
 | `GET /api/v1/packages/coffee/ethiopia` | Download a pre-generated MBTiles file for offline use |
 
 The `/api/v1/plugins` endpoint is useful for checking which plugins are active before running an analysis. If a plugin shows `unavailable`, the corresponding data file is missing from `data/plugin_data/` and the plugin will not fire.

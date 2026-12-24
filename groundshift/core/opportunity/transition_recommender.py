@@ -9,13 +9,13 @@ it is 0.
 Only the `thresholds` block is compared, not seasons (growing_season,
 winter_season, gaez_seasons), water balances or agro-climatic constraints.
 Maize, wheat and cacao are scored on GAEZ seasons and keep only annual rainfall
-(and, for wheat, the frost index) as thresholds. Prescribe compares profiles as
-adjusted for the run's water regime (core/envelope/water.py): in a rain-fed run
-judged by the water balance (the default) or an irrigated run their rainfall
-totals are dropped, so they share no variable with another crop and every
-overlap with them is 0. With --rainfall annual, and in the API, which compares
-the profiles as written, they are compared on annual rainfall (and wheat's
-frost index) alone.
+(and, for wheat, the frost index) as thresholds, so they are compared on those
+alone.
+
+This is the ranking the API's /transitions endpoint serves, on the profiles as
+written: it has no region or climate to score crops on. The CLI's prescribe
+ranks alternatives by their projected suitability where the crop is losing
+instead (alternatives.py).
 """
 
 from __future__ import annotations

@@ -3,9 +3,12 @@ climate limits overlap the crop's.
 
 The ranking is TransitionRecommender's (core/opportunity/transition_recommender.py)
 on the profiles as written in crop_profiles/, read as plain YAML: not adjusted
-for a water regime, as the CLI's prescribe adjusts them. It compares only each
-profile's `thresholds` block, so maize, wheat and cacao, scored on GAEZ seasons,
-are compared on their annual rainfall limits (and wheat's frost index) alone.
+for a water regime. It compares only each profile's `thresholds` block, so
+maize, wheat and cacao, scored on GAEZ seasons, are compared on their annual
+rainfall limits (and wheat's frost index) alone. The CLI's prescribe ranks
+alternatives differently, by each crop's projected suitability where the crop
+is losing (core/opportunity/alternatives.py); this endpoint has no region or
+climate to score them on.
 """
 
 from pathlib import Path

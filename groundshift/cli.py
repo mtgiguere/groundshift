@@ -42,6 +42,7 @@ from groundshift.core.context.land_tenure import INGEST_COMMAND, LandTenureConte
 from groundshift.core.envelope.agro_climatic import INPUT_LEVELS, with_input_level
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
+from groundshift.core.envelope.cells_only import CellsOnlySource
 from groundshift.core.envelope.climate_envelope import profile_seasons, scored_variables
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
 from groundshift.core.envelope.era5_source import ERA5Source
@@ -64,9 +65,14 @@ from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
+from groundshift.core.opportunity.alternatives import (
+    AlternativesResult,
+    Candidate,
+    rank_alternatives,
+    scoring_method,
+)
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
-from groundshift.core.opportunity.transition_recommender import TransitionRecommender
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
@@ -77,6 +83,8 @@ from groundshift.core.reference.gaez_source import (
 )
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.gaez_comparison_result import GaezComparisonResult
+from groundshift.models.loss_zone import LossZoneResult
+from groundshift.models.predict_result import PredictResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.outputs.gis import GisOutput
@@ -752,9 +760,9 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     add their layers.
 
     The baseline is scored here without imagery, so every zone's confidence
-    counts the CMIP6 signal alone: "low". Alternatives are ranked on each
-    profile's `thresholds` block only, as adjusted for this run's water regime
-    (core/opportunity/transition_recommender.py says what that leaves out).
+    counts the CMIP6 signal alone: "low". The other crops are scored on the same
+    projections, under this run's water regime and input level, and ranked by
+    their mean score in each loss zone (core/opportunity/alternatives.py).
     """
     try:
         region = resolve_region(args.region)
@@ -792,13 +800,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     gain_detector, loss_detector = GainZoneDetector(), LossZoneDetector()
     opportunity = gain_detector.detect(describe_result, result)
     loss = loss_detector.detect(describe_result, result)
-
-    candidates = [
-        _candidate(load_profile_from_yaml(p), args)
-        for p in sorted(_PROFILES_DIR.glob("*.yaml"))
-        if p.stem != args.crop
-    ]
-    transition = TransitionRecommender(candidates).recommend(profile)
+    alternatives, not_scored = _alternatives(args, profile, region, future, predict_result, loss)
 
     print("Groundshift — Prescribe phase")
     print(f"  crop:    {args.crop}")
@@ -841,10 +843,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
         label = f"[{zone.scenario} / {period_label(zone.horizon_year)}]"
         print(f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}")
 
-    print()
-    print("  transition suggestions (crops with most similar climate envelopes):")
-    for i, s in enumerate(transition.suggestions, 1):
-        print(f"    {i}. {s.crop_name:<20}  overlap={s.overlap_score:.2f}")
+    _print_alternatives(profile["name"], alternatives, not_scored)
 
     context = _context_lines(args.region)
     _print_context(context)
@@ -881,6 +880,120 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
                     f"{kind} zone, {when}: 1 = {detector.definition}; 0 = not; blank = no data",
                     kind=kind,
                 )
+
+
+def _alternatives(
+    args: argparse.Namespace,
+    profile: dict,
+    region,
+    future: ClimateDataSource,
+    predict_result: PredictResult,
+    loss: LossZoneResult,
+) -> tuple[AlternativesResult | None, list[tuple[str, str]]]:
+    # Every other crop scored under its water regime and input level and ranked where
+    # this crop is losing; None when no projection has a loss zone. Each is scored on
+    # a zone's cells alone (core/envelope/cells_only.py): the same scores there, at
+    # a fraction of the time. A crop whose data or settings fail is named with why.
+    zones = [zone for zone in loss.zones if zone.mask.values.any()]
+    if not zones:
+        return None, []
+    paths = sorted(_PROFILES_DIR.glob("*.yaml"))
+    others = [load_profile_from_yaml(p) for p in paths if p.stem != args.crop]
+    print(
+        f"Scoring {len(others)} other crops on the cells of {len(zones)} loss zones, to rank "
+        f"them where {args.crop} is losing...",
+        file=sys.stderr,
+        flush=True,
+    )
+
+    def failure(exc: Exception) -> str:
+        # A message may name its fix on a second line: keep it, on one line.
+        return " ".join(str(exc).split("\n"))
+
+    prepared, failed = {}, {}
+    for other in others:
+        try:
+            prepared[other["crop_id"]] = _candidate(other, args)
+        except ValueError as exc:
+            failed[other["crop_id"]] = failure(exc)
+    scored = {crop_id: [] for crop_id in prepared}
+    registry = build_plugin_registry(_PLUGIN_DATA_DIR)
+    # Zone by zone, so each projection's climate is read once for every crop.
+    for zone in zones:
+        runner = PredictPhaseRunner(
+            CellsOnlySource(future, zone.mask),
+            registry,
+            scenarios=[zone.scenario],
+            horizons=[zone.horizon_year],
+        )
+        for crop_id, other in prepared.items():
+            if crop_id in failed:
+                continue
+            try:
+                result = runner.run(other, region, _CMIP6_TIME_RANGE)
+            except (FileNotFoundError, ValueError) as exc:
+                failed[crop_id] = failure(exc)
+                continue
+            # The runner scores this zone's scenario and period alone.
+            scored[crop_id] += result.projections
+    candidates = [
+        Candidate(crop_id, other["name"], scoring_method(other), PredictResult(scored[crop_id]))
+        for crop_id, other in prepared.items()
+        if crop_id not in failed
+    ]
+    not_scored = [(o["name"], failed[o["crop_id"]]) for o in others if o["crop_id"] in failed]
+    current = Candidate(
+        profile["crop_id"], profile["name"], scoring_method(profile), predict_result
+    )
+    return rank_alternatives(loss, candidates, current=current), not_scored
+
+
+def _mean_text(mean: float | None, partial: bool) -> str:
+    if mean is None:
+        return "—"  # no loss zone in this projection
+    if math.isnan(mean):
+        return "n/a"
+    return f"{mean:.2f}{'*' if partial else ''}"
+
+
+def _print_alternatives(
+    crop_name: str, result: AlternativesResult | None, not_scored: list[tuple[str, str]]
+) -> None:
+    print()
+    if result is None:
+        print("  alternatives: no loss zone in any projection, so none to rank")
+        return
+    print(
+        f"  alternatives where {crop_name} is losing "
+        "(each crop's mean projected suitability over the zone's cells, 0-1):"
+    )
+    rows = [(f"    {result.current.crop_name} itself", result.current)]
+    rows += [(f"    {i}. {row.crop_name}", row) for i, row in enumerate(result.ranked, 1)]
+    width = max(len(label) for label, _ in rows + [("    loss zone cells", None)]) + 2
+    column = 11
+    print(" " * width + "".join(f"{s:>{column}}" for s, _ in result.columns))
+    print(" " * width + "".join(f"{period_label(h):>{column}}" for _, h in result.columns))
+    cells = "".join(f"{n:>{column}}" for n in result.zone_cells)
+    print(f"{'    loss zone cells':<{width}}{cells}")
+    for label, row in rows:
+        cells = "".join(
+            f"{_mean_text(m, p):>{column}}" for m, p in zip(row.means, row.partial, strict=True)
+        )
+        print(f"{label:<{width}}{cells}  {row.method}")
+    for name, reason in not_scored:
+        print(f"    not scored: {name}: {reason}")
+    if any(any(row.partial) for _, row in rows):
+        print("    * the crop has no score for some of the zone's cells, which its mean leaves out")
+    print(
+        "    ranked by the average of the columns; — marks a projection with no loss zone, "
+        "n/a a crop with no score in the zone"
+    )
+    methods = list(dict.fromkeys(row.method for _, row in rows))
+    if len(methods) > 1:
+        print(
+            f"    scored different ways ({', '.join(methods)}): all run 0-1 but are not the "
+            "same scale, so compare crops scored the same way first"
+        )
 
 
 def _context_lines(region_id: str) -> list[str]:
