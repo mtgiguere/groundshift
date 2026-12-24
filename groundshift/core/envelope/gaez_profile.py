@@ -358,7 +358,10 @@ class ProfileSeason:
                 )
             result[cells[part]] = self._score_curves(ta[cells[part]], context, cool[cells[part]])
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
-        return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
+        # Only the coordinates the climate has: tavg[d] would invent 0..n-1 for the rest.
+        return xr.DataArray(
+            result, dims=dims, coords={d: tavg[d] for d in dims if d in tavg.coords}
+        )
 
     def _cool_factor(self, tmin: np.ndarray) -> np.ndarray:
         """Type B on the days a year with a minimum below the type's limit."""

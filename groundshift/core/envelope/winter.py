@@ -230,7 +230,10 @@ class WinterSeason:
             water = (weather, curves["ta"].argmax(axis=1))
         result = self._score_rows(*self._rows(curves), base_kill, water)
         result = np.where(missing, np.nan, result).reshape(tavg.shape[:-1])
-        return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
+        # Only the coordinates the climate has: tavg[d] would invent 0..n-1 for the rest.
+        return xr.DataArray(
+            result, dims=dims, coords={d: tavg[d] for d in dims if d in tavg.coords}
+        )
 
     def _rows(self, curves: dict) -> tuple[np.ndarray, ...]:
         """Daily ta, tx, pr, et0 for each cell, (cells, days).

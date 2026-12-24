@@ -131,3 +131,31 @@ def test_provenance_says_so_when_the_period_was_not_recorded(era5_dir):
     assert _make_source(era5_dir).provenance() == (
         "ERA5 reanalysis, period not recorded (re-run download_era5.py)"
     )
+
+
+def test_longitudes_from_0_to_360_are_read_as_west_and_east(tmp_path):
+    # A global ERA5 download runs 0 to 360 degrees east; a slice from -79 to -67
+    # (Colombia) selected nothing there.
+    lons = np.arange(0.0, 360.0, 0.5)
+    lats = np.linspace(15.0, -5.0, 41)
+    values = np.broadcast_to(lons, (lats.size, lons.size)).astype("float32")  # value = longitude
+    xr.DataArray(
+        values, dims=["latitude", "longitude"], coords={"latitude": lats, "longitude": lons}
+    ).to_netcdf(tmp_path / "era5_mean_annual_temp_c.nc")
+    colombia = BoundingBox(min_lon=-79.0, min_lat=-4.0, max_lon=-67.0, max_lat=13.0)
+    result = _make_source(tmp_path).fetch("mean_annual_temp_c", colombia, TIME_RANGE)
+    assert result.sizes["x"] == 25 and result.sizes["y"] == 35
+    assert float(result.x.min()) == -79.0 and float(result.x.max()) == -67.0
+    assert float(result.sel(x=-70.0).isel(y=0)) == 290.0
+    assert bool((result.x.diff("x") > 0).all())
+
+
+def test_a_grid_with_latitude_ascending_is_clipped_too(tmp_path):
+    lats = np.linspace(-5.0, 20.0, 51)  # ascending, unlike ERA5's own files
+    data = np.full((lats.size, _LONS.size), 7.0, dtype="float32")
+    xr.DataArray(
+        data, dims=["latitude", "longitude"], coords={"latitude": lats, "longitude": _LONS}
+    ).to_netcdf(tmp_path / "era5_mean_annual_temp_c.nc")
+    result = _make_source(tmp_path).fetch("mean_annual_temp_c", REGION, TIME_RANGE)
+    assert result.sizes["y"] == 25
+    assert float(result.y.min()) == REGION.min_lat and float(result.y.max()) == REGION.max_lat

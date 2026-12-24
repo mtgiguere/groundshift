@@ -199,6 +199,7 @@ class GroundshiftDialog(QDialog):
 
     def _phase_changed(self, phase: str) -> None:
         self.gcms.setEnabled(phase in ("predict", "prescribe"))
+        self.baseline.setEnabled(phase in ("describe", "prescribe"))
 
     def _water_changed(self, water: str) -> None:
         # An irrigated run scores no rainfall, so there is nothing to judge it by.

@@ -211,7 +211,10 @@ class PerennialSeason:
                     measure(weather, reference), self.cycle_names[0]
                 )
         result = np.where(missing, np.nan, factor).reshape(tavg.shape[:-1])
-        return xr.DataArray(result, dims=dims, coords={d: tavg[d] for d in dims})
+        # Only the coordinates the climate has: tavg[d] would invent 0..n-1 for the rest.
+        return xr.DataArray(
+            result, dims=dims, coords={d: tavg[d] for d in dims if d in tavg.coords}
+        )
 
     def _temperature(self, ta: np.ndarray) -> np.ndarray:
         """The lowest of the heat-unit and temperature-profile factors, per cell, from

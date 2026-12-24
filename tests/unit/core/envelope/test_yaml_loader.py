@@ -638,9 +638,14 @@ def test_a_cited_perennial_loads_with_a_balance_that_needs_no_crop_types(tmp_pat
         ("days_in: [L4a, L4b]", "days_in: [N4]", "N4"),
         ("at_most: [0, 0.167, 0.167]", "at_most: [0, 0.167, 1.5]", "0 to 1"),
         ("at_most: [0, 0.167, 0.167]", "at_most: [0.167, 0, 0]", "optimum"),
+        # A null optimum raised TypeError from float(None); only not suitable may be null.
+        ("at_most: [0, 0.167, 0.167]", "at_most: [null, 0.167, 0.167]", "must be numbers"),
+        ("at_most: [0, 0.167, 0.167]", "at_most: [0, true, 0.167]", "must be numbers"),
         ("variable: relative_humidity_fraction", "variable: dew_point_c", "dew_point_c"),
         ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.6, 0.7, 0.7]", "optimum"),
         ("at_least: [0.7, 0.6, 0.6]", "at_least: [70, 60, 60]", "0 to 1"),
+        # A null optimum was called a percentage.
+        ("at_least: [0.7, 0.6, 0.6]", "at_least: [null, 0.6, 0.6]", "must be numbers"),
         ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.7, 0.6, null]", "not suitable"),
         ("at_least: [0.7, 0.6, 0.6]", "at_least: [0.7, 0.6, 0.65]", "not suitable"),
         ("at_most: [0.8, 0.85, 0.85]", "at_most: [0.8, 0.85]", "three"),
@@ -682,3 +687,15 @@ def test_a_humidity_threshold_is_a_fraction(tmp_path):
     path = _profile_file(tmp_path, "relative_humidity_fraction", ("50", "70", "85", "90"))
     with pytest.raises(ValueError, match="0 to 1"):
         load_profile_from_yaml(path)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [("-.inf", "1200", "1800", "4200"), ("750", "1200", "1800", ".inf")],
+    ids=["lower", "upper"],
+)
+def test_a_side_half_open_is_refused_by_name(tmp_path, bounds):
+    # A viable limit at infinity with a finite optimum on its side scored inf/inf,
+    # NaN, between them. A side is left open with both its limits infinite.
+    with pytest.raises(ValueError, match="annual_precipitation_mm.*both"):
+        load_profile_from_yaml(_profile_file(tmp_path, "annual_precipitation_mm", bounds))

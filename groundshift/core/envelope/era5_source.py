@@ -8,6 +8,7 @@ chosen at download and read back from the files, never assumed.
 
 from pathlib import Path
 
+import numpy as np
 import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource, UnsupportedVariableError
@@ -38,7 +39,8 @@ class ERA5Source(ClimateDataSource):
 
     ERA5 NetCDF coordinates (latitude/longitude) are renamed to y/x on output
     so all pipeline components receive consistent coordinate names regardless
-    of which ClimateDataSource is active.
+    of which ClimateDataSource is active. Longitudes from 0 to 360 degrees east,
+    as a global download gives them, are read as -180 to 180.
     """
 
     def __init__(self, base_dir: Path) -> None:
@@ -73,8 +75,13 @@ class ERA5Source(ClimateDataSource):
             if "latitude" in da.coords:
                 da = da.rename({"latitude": "y", "longitude": "x"})
 
-            # ERA5's latitude runs north to south, so the y slice does too.
-            return da.sel(
-                x=slice(region.min_lon, region.max_lon),
-                y=slice(region.max_lat, region.min_lat),
+            # A global ERA5 download runs 0 to 360 degrees east: read it as -180 to
+            # 180, as every box is given, or a box in the west selects nothing.
+            if float(da.x.max()) > 180.0:
+                da = da.assign_coords(x=((da.x + 180.0) % 360.0) - 180.0).sortby("x")
+            # Chosen by comparing coordinates, so latitude may run either way.
+            x, y = da.x.values, da.y.values
+            return da.isel(
+                x=np.flatnonzero((x >= region.min_lon) & (x <= region.max_lon)),
+                y=np.flatnonzero((y >= region.min_lat) & (y <= region.max_lat)),
             ).load()

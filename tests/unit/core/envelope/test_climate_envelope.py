@@ -586,6 +586,19 @@ def test_a_perennial_is_kept_out_of_the_thermal_climates_it_names():
     assert float(compute_envelope(kept_out, source, REGION, TIME_RANGE).max()) == 0.0
 
 
+def test_a_season_scored_on_a_grid_without_coordinates_invents_none():
+    # A season once gave its score coordinates 0..n-1 where the climate had none,
+    # so the grid guard could no longer tell it from a placed grid.
+    winter = {"climate_envelope": {"winter_season": {**_WINTER, "not_in": ["tropical lowland"]}}}
+    cases = [
+        (winter, _SeasonalSource({"altitude_m": 400.0}, _KANSAS, 50.0)),
+        (_subtropical_profile(), _SeasonalSource({"altitude_m": 400.0}, _SANLIURFA, 0.0)),
+        (_perennial(), _SeasonalSource(_HUMID, [25.0] * 12, 200.0)),
+    ]
+    for profile, source in cases:
+        assert dict(compute_envelope(profile, source, REGION, TIME_RANGE).coords) == {}
+
+
 def test_a_perennials_humidity_is_named_among_the_scored_variables():
     from groundshift.core.envelope.climate_envelope import scored_variables
 

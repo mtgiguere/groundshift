@@ -351,9 +351,10 @@ def test_daily_weather_spreads_each_months_rain_over_its_days():
     weather, missing = daily_weather(climate.with_et0(hargreaves_monthly(climate)))
     assert weather.ta.shape == (1, 365)
     assert not missing.any()
-    # 310 mm in a 31-day month is 10 mm a day; February, 310 / 28.
+    # 310 mm in a 31-day month is 10 mm a day; February, 310 / 28. Each on its
+    # 15th: days 14 and 45, counted from 0.
     assert weather.pr[0, 14] == pytest.approx(10.0)
-    assert weather.pr[0, 44] == pytest.approx(310 / 28)
+    assert weather.pr[0, 45] == pytest.approx(310 / 28)
     assert weather.et0.min() > 0
 
 

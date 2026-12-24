@@ -45,6 +45,14 @@ class ClimateThreshold:
         return (self.viable_max - value) / (self.viable_max - self.optimal_max)
 
     def __post_init__(self) -> None:
+        # Half open, the ramp from an infinite limit to a finite one scores inf/inf.
+        if math.isinf(self.viable_min) != math.isinf(self.optimal_min) or math.isinf(
+            self.viable_max
+        ) != math.isinf(self.optimal_max):
+            raise ValueError(
+                "A side is left open only with both its limits infinite: viable_min and "
+                "optimal_min at -inf, or optimal_max and viable_max at inf."
+            )
         if self.viable_min > self.optimal_min:
             raise ValueError(
                 f"viable_min ({self.viable_min}) must not exceed optimal_min ({self.optimal_min})"

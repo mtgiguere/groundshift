@@ -57,7 +57,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Alternative crops** — every Prescribe run scores the other crops on the same projections, under the same water regime and input level, and ranks them by their mean projected suitability in the crop's loss zones, one column per scenario and period. Each crop is named with its method, as scores from different methods are not the same scale (see Known Limitations)
 - **Transition recommendations API** — `GET /api/v1/crops/{id}/transitions` has no region or climate to score crops on, so it ranks them by the Jaccard overlap of their profiles' `thresholds` instead; wheat, maize, cacao and coffee are compared there on annual rainfall alone
 - **REST API** — FastAPI service; crops, regions, emerging, runs, packages, transitions and plugins endpoints all live; `GET /api/v1/packages/{crop_id}/{region_id}` streams an MBTiles file from `data/mbtiles/` for offline download
-- **MBTiles and KMZ writers** (not wired in yet) — `scripts/export_mbtiles.py` writes a zone mask as a CivTAK-compatible MBTiles tile archive (zoom 4–10, TMS y-flip, one RGBA overlay colour) and `scripts/export_kmz.py` as KMZ (one polygon per zone cell); both are library functions that nothing calls yet, and they read `lat`/`lon` grids where the engine's are `y`/`x`
+- **MBTiles and KMZ writers** (not wired in yet) — `scripts/export_mbtiles.py` writes a zone mask as a CivTAK-compatible MBTiles tile archive (zoom 4–10, TMS y-flip, one RGBA overlay colour) and `scripts/export_kmz.py` as KMZ (one polygon per zone cell); both are library functions that nothing calls yet. They read the engine's `y`/`x` grids as well as `lat`/`lon`
 - **QGIS plugin** — runs Groundshift from inside QGIS and loads each run as a group of styled layers (suitability, change, opportunity and loss zones, anchors), each carrying its provenance in its metadata; crops and regions come from Groundshift itself (`groundshift list --json`). Groundshift runs as its own program, so nothing is installed into QGIS (docs/USAGE.md, "The QGIS plugin")
 - **GIS files for QGIS and ArcGIS Pro** — `--out folder` writes a run's grids as GeoTIFF (suitability, change, opportunity and loss zones, imagery) and its calibration anchors as a GeoPackage, with `run.json` and the printed report; every layer carries the run's data, caveats and plugins in its metadata, so it still says what it rests on when opened elsewhere (docs/USAGE.md, "Using the results in QGIS or ArcGIS Pro")
 - **Infrastructure and market-access context** (planned) — needs a facility list whose coverage is known (the cooperative access plugin's OpenStreetMap query was retired)
@@ -162,7 +162,7 @@ groundshift run --crop coffee --region ethiopia --phase describe
 #     - ET0: solar radiation, wind and relative humidity are held at 1970-2000 normals for every period, with each period's own temperatures, so a change in sunshine, wind or humidity, past or projected, is not seen; WorldClim does not publish its wind's measurement height, read as 10 m (climate_variables.yaml)
 #   plugins: none
 #   cells:   6015 scored, 1710 viable (score > 0)
-#   score:   min=0.000  mean=0.163  max=0.822
+#   score:   min=0.000  mean=0.163  max=0.823
 #
 #   calibration anchors:
 #     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
@@ -175,15 +175,16 @@ groundshift run --crop coffee --region ethiopia --phase describe
 # other periods need download_worldclim_historical.py --period START-END first
 groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001-2020
 
-# Add Sentinel-2 imagery divergence (requires sentinel2_ndvi.tif in data/sentinel2/)
+# Add Sentinel-2 imagery divergence (reads data/sentinel2/sentinel2_ndvi_ethiopia.tif, from
+# download_sentinel2.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery sentinel2
 
 # Additional output line (its format; the values are from an earlier version, as no imagery
 # was on disk for the December 2026 reruns):
 #   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
 
-# Add Landsat historical NDVI trend (reads data/landsat/landsat_ndvi_trend.tif; download_landsat.py
-# names its file landsat_ndvi_trend_ethiopia.tif, so rename it until that mismatch is fixed)
+# Add Landsat historical NDVI trend (reads data/landsat/landsat_ndvi_trend_ethiopia.tif, from
+# download_landsat.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery landsat
 
 # Additional output line (its format; values from an earlier version, as above):
@@ -224,14 +225,14 @@ groundshift run --crop coffee --region ethiopia --phase predict
 #     - ET0: solar radiation, wind and relative humidity are held at 1970-2000 normals for every period, with each period's own temperatures, so a change in sunshine, wind or humidity, past or projected, is not seen; WorldClim does not publish its wind's measurement height, read as 10 m (climate_variables.yaml)
 #   plugins: none
 #
-#   [ssp245 / 2021-2040]  min=0.000  mean=0.151  max=0.815  viable=1612 cells
+#   [ssp245 / 2021-2040]  min=0.000  mean=0.151  max=0.815  viable=1613 cells
 #   [ssp245 / 2041-2060]  min=0.000  mean=0.138  max=0.813  viable=1526 cells
 #   [ssp245 / 2081-2100]  min=0.000  mean=0.113  max=0.808  viable=1353 cells
 #   [ssp585 / 2021-2040]  min=0.000  mean=0.151  max=0.816  viable=1601 cells
-#   [ssp585 / 2041-2060]  min=0.000  mean=0.127  max=0.810  viable=1444 cells
-#   [ssp585 / 2081-2100]  min=0.000  mean=0.064  max=0.800  viable=870 cells
+#   [ssp585 / 2041-2060]  min=0.000  mean=0.127  max=0.810  viable=1445 cells
+#   [ssp585 / 2081-2100]  min=0.000  mean=0.064  max=0.800  viable=872 cells
 #
-# Fewer cells stay viable: 1710 today (Describe above), 870 by 2081-2100 under
+# Fewer cells stay viable: 1710 today (Describe above), 872 by 2081-2100 under
 # SSP5-8.5. Prescribe shows where coffee loses and gains.
 
 # Prescribe — change surfaces (projected minus current), opportunity and loss zones
@@ -257,12 +258,12 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #     - ET0: solar radiation, wind and relative humidity are held at 1970-2000 normals for every period, with each period's own temperatures, so a change in sunshine, wind or humidity, past or projected, is not seen; WorldClim does not publish its wind's measurement height, read as 10 m (climate_variables.yaml)
 #   plugins: none
 #
-#   [ssp245 / 2021-2040]  gaining= 410  losing=1368  mean_delta=-0.016
-#   [ssp245 / 2041-2060]  gaining= 303  losing=1529  mean_delta=-0.029
+#   [ssp245 / 2021-2040]  gaining= 413  losing=1365  mean_delta=-0.015
+#   [ssp245 / 2041-2060]  gaining= 303  losing=1529  mean_delta=-0.028
 #   [ssp245 / 2081-2100]  gaining= 224  losing=1626  mean_delta=-0.054
-#   [ssp585 / 2021-2040]  gaining= 425  losing=1356  mean_delta=-0.016
+#   [ssp585 / 2021-2040]  gaining= 426  losing=1354  mean_delta=-0.016
 #   [ssp585 / 2041-2060]  gaining= 293  losing=1558  mean_delta=-0.039
-#   [ssp585 / 2081-2100]  gaining= 168  losing=1686  mean_delta=-0.103
+#   [ssp585 / 2081-2100]  gaining= 169  losing=1685  mean_delta=-0.103
 #
 #   opportunity zones (emerging — currently low suitability, meaningfully gaining):
 #   [ssp245 / 2021-2040]    86 cells  confidence=low
@@ -273,21 +274,21 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 #   [ssp585 / 2081-2100]   139 cells  confidence=low
 #
 #   loss zones (currently viable, meaningfully declining):
-#   [ssp245 / 2021-2040]   263 cells  confidence=low
-#   [ssp245 / 2041-2060]   459 cells  confidence=low
-#   [ssp245 / 2081-2100]   764 cells  confidence=low
+#   [ssp245 / 2021-2040]   262 cells  confidence=low
+#   [ssp245 / 2041-2060]   455 cells  confidence=low
+#   [ssp245 / 2081-2100]   763 cells  confidence=low
 #   [ssp585 / 2021-2040]   265 cells  confidence=low
 #   [ssp585 / 2041-2060]   584 cells  confidence=low
-#   [ssp585 / 2081-2100]  1174 cells  confidence=low
+#   [ssp585 / 2081-2100]  1173 cells  confidence=low
 #
 #   alternatives where Coffee (Arabica) is losing (each crop's mean projected suitability over the zone's cells, 0-1):
 #                                   ssp245     ssp245     ssp245     ssp585     ssp585     ssp585
 #                                2021-2040  2041-2060  2081-2100  2021-2040  2041-2060  2081-2100
-#     loss zone cells                  263        459        764        265        584       1174
+#     loss zone cells                  262        455        763        265        584       1173
 #     Coffee (Arabica) itself         0.28       0.28       0.25       0.26       0.26       0.16  GAEZ v4 perennial
 #     1. Maize                        0.75       0.77       0.77       0.77       0.78       0.76  GAEZ v4 crop cycles
 #     2. Wheat                        0.56       0.52       0.46       0.53       0.49       0.31  GAEZ v4 crop cycles
-#     3. Cacao                        0.27       0.32       0.34       0.29       0.33       0.32  GAEZ v4 perennial
+#     3. Cacao                        0.26       0.32       0.34       0.29       0.33       0.32  GAEZ v4 perennial
 #     4. Tea                          0.14       0.19       0.22       0.15       0.21       0.22  climate limits
 #     5. Wine Grape                   0.17       0.10       0.07       0.15       0.08       0.01  climate limits
 #     6. Olive                        0.15       0.08       0.03       0.15       0.06       0.00  climate limits

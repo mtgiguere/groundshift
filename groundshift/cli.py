@@ -14,9 +14,9 @@ scripts/ingest (docs/USAGE.md).
 - prescribe: the change between the two, opportunity and loss zones,
   alternative crops, and land tenure as context (not scored).
 
---source, --imagery and --gaez are read by describe only, --baseline by
-describe and prescribe, and --gcm by predict and prescribe; a phase that does
-not read an option accepts it without using it or saying so.
+--source and --gaez are read by describe only (prescribe takes --source
+worldclim, the default), --imagery and --baseline by describe and prescribe, and
+--gcm by predict and prescribe. A phase refuses an option it does not read.
 """
 
 import argparse
@@ -169,7 +169,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--gcm",
         nargs="+",
-        default=DEFAULT_GCMS,
+        default=None,
         help=(
             "CMIP6 climate model(s) for predict/prescribe; several are averaged. "
             f"Default: {' '.join(DEFAULT_GCMS)}."
@@ -333,9 +333,10 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
     layers.
 
     Exits with a message (SystemExit) for an unknown region or crop, missing
-    data, --gaez with --water irrigated, --baseline with --source era5, or a
-    source that lacks a variable the profile scores.
+    data, --gaez with --water irrigated, --baseline with --source era5, --gcm,
+    or a source that lacks a variable the profile scores.
     """
+    _refuse_options_not_read(args)
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -364,9 +365,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
         time_range = _ERA5_TIME_RANGE
     else:
         source, time_range = baseline_source(args.baseline)
-    active_imagery = set(args.imagery or [])
-    imagery_source = Sentinel2Source(_SENTINEL2_DIR) if "sentinel2" in active_imagery else None
-    landsat_source = LandsatSource(_LANDSAT_DIR) if "landsat" in active_imagery else None
+    imagery_source, landsat_source = _imagery_sources(args)
     runner = DescribePhaseRunner(
         source,
         build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -688,9 +687,51 @@ def _comparison_text(comparison: GaezComparisonResult | None) -> str:
     )
 
 
+def _refuse_options_not_read(args: argparse.Namespace) -> None:
+    """Exit with the reason (SystemExit) for an option the phase would not read,
+    rather than run as if it had."""
+    if args.phase == "describe" and args.gcm is not None:
+        raise SystemExit(
+            "--gcm chooses the climate models predict and prescribe project with; "
+            "describe scores today's climate. Run describe without --gcm."
+        )
+    if args.phase in ("predict", "prescribe") and args.gaez:
+        raise SystemExit(
+            "--gaez compares today's suitability with FAO GAEZ v5 (1981-2000): run it "
+            "with --phase describe."
+        )
+    if args.phase == "prescribe" and args.source == "era5":
+        raise SystemExit(
+            "Prescribe measures change from WorldClim's baseline to its CMIP6 "
+            "projections, which are downscaled to WorldClim: an ERA5 baseline would count "
+            "the two datasets' differences as climate change. Run prescribe without "
+            "--source era5."
+        )
+    if args.phase == "predict":
+        for option, given, what in (
+            ("--source", args.source == "era5", "chooses the climate describe scores"),
+            ("--baseline", args.baseline is not None, "sets the period change is measured from"),
+            ("--imagery", bool(args.imagery), "adds observed vegetation to describe and prescribe"),
+        ):
+            if given:
+                raise SystemExit(
+                    f"{option} {what}; predict scores WorldClim's CMIP6 projections alone. "
+                    f"Run predict without {option}."
+                )
+
+
+def _imagery_sources(args) -> tuple[Sentinel2Source | None, LandsatSource | None]:
+    """The region's Sentinel-2 NDVI and Landsat trend, each if --imagery asks for it."""
+    active = set(args.imagery or [])
+    sentinel2 = Sentinel2Source(_SENTINEL2_DIR, args.region) if "sentinel2" in active else None
+    landsat = LandsatSource(_LANDSAT_DIR, args.region) if "landsat" in active else None
+    return sentinel2, landsat
+
+
 def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     """Score the crop under each CMIP6 scenario and period (the --gcm models averaged)
     and print the report; with gis, add a layer for each."""
+    _refuse_options_not_read(args)
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -704,7 +745,7 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
         raise SystemExit(f"Crop profile not found: {profile_path}")
 
     profile = _for_water(load_profile_from_yaml(profile_path), args)
-    future = future_source(args.gcm)
+    future = future_source(args.gcm or DEFAULT_GCMS)
     runner = PredictPhaseRunner(
         future,
         build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -759,11 +800,13 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     and loss zones, the alternative crops and the land tenure context; with gis,
     add their layers.
 
-    The baseline is scored here without imagery, so every zone's confidence
-    counts the CMIP6 signal alone: "low". The other crops are scored on the same
+    The baseline is scored with the imagery --imagery asks for: without any, every
+    zone's confidence counts the CMIP6 signal alone, "low". The other crops are
+    scored on the same
     projections, under this run's water regime and input level, and ranked by
     their mean score in each loss zone (core/opportunity/alternatives.py).
     """
+    _refuse_options_not_read(args)
     try:
         region = resolve_region(args.region)
     except UnknownRegionError:
@@ -778,11 +821,15 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
 
     profile = _for_water(load_profile_from_yaml(profile_path), args)
     baseline, baseline_range = baseline_source(args.baseline)
-    future = future_source(args.gcm)
+    future = future_source(args.gcm or DEFAULT_GCMS)
+    imagery_source, landsat_source = _imagery_sources(args)
 
     try:
         describe_result = DescribePhaseRunner(
-            baseline, build_plugin_registry(_PLUGIN_DATA_DIR)
+            baseline,
+            build_plugin_registry(_PLUGIN_DATA_DIR),
+            imagery_source=imagery_source,
+            landsat_source=landsat_source,
         ).run(profile, region, baseline_range)
         predict_result = PredictPhaseRunner(
             future,
@@ -807,6 +854,11 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance_for(scored_variables(profile))}")
     print(_climate_provenance(future, profile))
+    imagery = [
+        s.path(v).name for s, v in ((imagery_source, "ndvi"), (landsat_source, "ndvi_trend")) if s
+    ]
+    if imagery:
+        print(f"  imagery: {', '.join(imagery)} (zone confidence counts their region-wide signals)")
     _print_water(args, profile)
     _print_caveats(profile)
     plugins = _plugins_of(

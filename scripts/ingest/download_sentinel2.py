@@ -4,8 +4,8 @@ Queries the AWS Element 84 Earth Search STAC catalog (free, no account required)
 for Sentinel-2 L2A scenes of one year over a named region, under a cloud-cover
 limit (20% by default), takes each pixel's median of bands B04 (Red) and B08
 (NIR) over those scenes, computes NDVI from the two medians, and saves the
-result as a GeoTIFF to data/sentinel2/sentinel2_ndvi.tif. The file name does not
-name the region: one region's file stands until it is deleted.
+result as a GeoTIFF to data/sentinel2/sentinel2_ndvi_{region}.tif. A region's file
+stands until it is deleted, whatever --year asks for.
 
 Usage:
     python scripts/ingest/download_sentinel2.py [--region ethiopia] [--year 2023]
@@ -45,12 +45,13 @@ def _ndvi_from_bands(b4: xr.DataArray, b8: xr.DataArray) -> xr.DataArray:
     return (b8 - b4) / (b8 + b4)
 
 
-def _expected_filenames() -> list[str]:
-    return ["sentinel2_ndvi.tif"]
+def _expected_filename(region: str) -> str:
+    """The file Sentinel2Source reads for the region."""
+    return f"sentinel2_ndvi_{region}.tif"
 
 
-def _all_files_present(dest_dir: Path) -> bool:
-    return all((dest_dir / name).exists() for name in _expected_filenames())
+def _all_files_present(dest_dir: Path, region: str) -> bool:
+    return (dest_dir / _expected_filename(region)).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +67,7 @@ def download_sentinel2(
 ) -> None:
     """Download a Sentinel-2 NDVI composite for the named region.
 
-    Skips download if sentinel2_ndvi.tif already exists.
+    Skips download if the region's sentinel2_ndvi_{region}.tif already exists.
     Requires pystac-client and stackstac: pip install groundshift[ingest]
     """
     try:
@@ -78,7 +79,7 @@ def download_sentinel2(
             "Install them with: pip install groundshift[ingest]"
         ) from exc
 
-    if _all_files_present(dest_dir):
+    if _all_files_present(dest_dir, region):
         print(f"Sentinel-2 data already present at {dest_dir} — skipping download.")
         return
 
@@ -106,19 +107,25 @@ def download_sentinel2(
         )
 
     print(f"  Found {len(items)} scenes — compositing...")
+    # Earth Search v1 names bands B04 and B08 red and nir. The scenes are in UTM:
+    # epsg=4326 makes resolution 0.1 degrees (about 10 km), not metres. The bands
+    # are scaled integers (raster:bands: scale 0.0001, offset -0.1), and an offset
+    # does not cancel in NDVI, so stackstac rescales them to reflectance first.
     stack = stackstac.stack(
         items,
-        assets=["B04", "B08"],
+        assets=["red", "nir"],
         bounds_latlon=bbox,
-        resolution=0.1,  # ~10km — coarse enough to be fast, fine enough for regional analysis
+        epsg=4326,
+        resolution=0.1,
+        rescale=True,
     )
 
-    b4 = stack.sel(band="B04").median(dim="time", skipna=True)
-    b8 = stack.sel(band="B08").median(dim="time", skipna=True)
+    b4 = stack.sel(band="red").median(dim="time", skipna=True)
+    b8 = stack.sel(band="nir").median(dim="time", skipna=True)
     ndvi = _ndvi_from_bands(b4, b8)
 
-    out_path = dest_dir / "sentinel2_ndvi.tif"
-    ndvi.rio.to_raster(out_path)
+    out_path = dest_dir / _expected_filename(region)
+    ndvi.rio.write_crs("EPSG:4326").rio.to_raster(out_path)
     print(f"  -> {out_path}")
     print("Sentinel-2 download complete.")
 

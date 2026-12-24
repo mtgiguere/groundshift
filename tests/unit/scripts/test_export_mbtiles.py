@@ -5,6 +5,7 @@ import pytest
 import xarray as xr
 
 from scripts.export_mbtiles import (
+    GAIN_COLOR,
     _encode_png_rgba,
     _mask_to_rgba,
     _tile_bounds,
@@ -216,3 +217,75 @@ class TestExportMbtiles:
         deep_path = tmp_path / "a" / "b" / "out.mbtiles"
         export_mbtiles(_mask_with_coords(), deep_path, min_zoom=0, max_zoom=1)
         assert deep_path.exists()
+
+
+class TestTheEnginesGrids:
+    """The engine's grids are (y, x) in degrees; the writer read only lat/lon, and
+    drew nothing for a y/x mask."""
+
+    _BOUNDS = (-10.0, -5.0, 5.0, 10.0)  # around the zone cell at 3.3 N, 2.9 W
+
+    def test_a_y_x_mask_renders_the_same_tile(self):
+        mask = _mask_with_coords()
+        expected = _mask_to_rgba(mask, *self._BOUNDS, GAIN_COLOR)
+        assert expected.any()
+        yx = mask.rename(lat="y", lon="x")
+        np.testing.assert_array_equal(_mask_to_rgba(yx, *self._BOUNDS, GAIN_COLOR), expected)
+
+    def test_a_mask_with_longitude_first_renders_the_same_tile(self):
+        mask = _mask_with_coords()
+        lon_first = mask.transpose("lon", "lat")
+        np.testing.assert_array_equal(
+            _mask_to_rgba(lon_first, *self._BOUNDS, GAIN_COLOR),
+            _mask_to_rgba(mask, *self._BOUNDS, GAIN_COLOR),
+        )
+
+    def test_export_writes_the_same_tiles_for_a_y_x_mask(self, tmp_path):
+        mask = _mask_with_coords()
+        a = export_mbtiles(mask, tmp_path / "a.mbtiles", max_zoom=5)
+        b = export_mbtiles(mask.rename(lat="y", lon="x"), tmp_path / "b.mbtiles", max_zoom=5)
+        query = "SELECT zoom_level, tile_column, tile_row, tile_data FROM tiles ORDER BY 1, 2, 3"
+        tiles = [sqlite3.connect(p).execute(query).fetchall() for p in (a, b)]
+        assert tiles[0] and tiles[0] == tiles[1]
+
+    def test_a_mask_with_nothing_to_place_it_is_refused(self):
+        bare = xr.DataArray(np.ones((2, 2)), dims=["row", "col"])
+        with pytest.raises(ValueError, match="y/x"):
+            _mask_to_rgba(bare, *self._BOUNDS, GAIN_COLOR)
+
+
+class TestOnlyTheCellsArePainted:
+    def test_nothing_is_painted_beyond_the_grids_edge(self):
+        # Each pixel took its nearest cell, so the grid's edge cells were smeared
+        # out to the tile's edge. These four 1-degree cells reach 34.5-36.5 E and
+        # 8.5-10.5 N; the tile, at 0.1 degree a pixel, reaches 30-40 E, 5-15 N.
+        mask = xr.DataArray(
+            np.ones((2, 2)), dims=["y", "x"], coords={"y": [10.0, 9.0], "x": [35.0, 36.0]}
+        )
+        painted = _mask_to_rgba(mask, 30.0, 5.0, 40.0, 15.0, GAIN_COLOR, size=100)[..., 3] > 0
+        columns = np.flatnonzero(painted.any(axis=0))
+        np.testing.assert_array_equal(columns, np.arange(45, 65))  # 34.55 ... 36.45 E
+        rows = np.flatnonzero(painted.any(axis=1))
+        assert 19 <= rows.size <= 21 and rows[0] > 40 and rows[-1] < 70
+
+    def test_pixel_rows_follow_web_mercator(self):
+        # Zoom 1's north-west tile runs from 85.05 N to the equator. Its rows are
+        # even in web mercator, not in latitude: 60 N lies about 58% of the way
+        # down, not 29%.
+        lats = np.arange(84.75, 0.0, -0.5)
+        lons = np.arange(-179.5, 0.0, 1.0)
+        zone = np.broadcast_to((lats >= 60.0)[:, None], (lats.size, lons.size)).astype(float)
+        mask = xr.DataArray(zone, dims=["lat", "lon"], coords={"lat": lats, "lon": lons})
+        rgba = _mask_to_rgba(mask, *_tile_bounds(1, 0, 0), GAIN_COLOR)
+        centres = np.degrees(np.arctan(np.sinh(np.pi * (1 - (np.arange(256) + 0.5) / 256))))
+        expected = np.flatnonzero((centres >= 60.0) & (centres <= 85.0))  # the cells' edges
+        np.testing.assert_array_equal(np.flatnonzero(rgba[:, 128, 3] > 0), expected)
+
+
+def test_the_bounds_recorded_are_the_cells_outer_edges(tmp_path):
+    path = export_mbtiles(_mask_with_coords(), tmp_path / "z.mbtiles", max_zoom=4)
+    row = sqlite3.connect(path).execute("SELECT value FROM metadata WHERE name='bounds'")
+    west, south, east, north = (float(v) for v in row.fetchone()[0].split(","))
+    # Cells 40/7 degrees wide and 20/3 tall, centred from 20 W to 20 E, 10 S to 10 N.
+    assert (west, east) == pytest.approx((-20 - 20 / 7, 20 + 20 / 7))
+    assert (south, north) == pytest.approx((-10 - 10 / 3, 10 + 10 / 3))

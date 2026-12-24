@@ -7,6 +7,7 @@ over the region is one of the zone detectors' confidence signals
 
 import xarray as xr
 
+from groundshift.core.grid import on_grid, require_same_grid
 from groundshift.models.divergence_result import DivergenceResult
 from groundshift.models.suitability_result import SuitabilityResult
 
@@ -22,10 +23,11 @@ def compute_divergence(suitability: SuitabilityResult, ndvi: xr.DataArray) -> Di
     Positive values: climate model predicts viability but satellite sees weak vegetation.
     Negative values: satellite sees strong vegetation the climate model underestimates.
 
-    The NDVI is not put on the score's grid first: plain xarray subtraction keeps
-    only the coordinates both share (core/grid.py), so NDVI on another grid
-    leaves an empty or patchy surface.
+    The NDVI is put on the score's cells first, each the area average of the NDVI
+    cells it covers (core/grid.py): plain subtraction would keep only the
+    coordinates both grids share and leave an empty or patchy surface.
     """
-    normalized = _normalize_ndvi(ndvi)
+    normalized = _normalize_ndvi(on_grid(ndvi, suitability.score))
+    require_same_grid(suitability.score, normalized, what="The score and the NDVI")
     surface = suitability.score - normalized
     return DivergenceResult(surface=surface)

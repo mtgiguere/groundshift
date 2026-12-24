@@ -155,3 +155,19 @@ class TestNoData:
         assert np.isnan(scored.values[0, 0]) and np.isnan(scored.values[1, 1])
         assert scored.values[0, 1] == 1.0
         assert scored.values[1, 0] == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [(-np.inf, 10.0, 20.0, 30.0), (0.0, 10.0, 20.0, np.inf)],
+    ids=["lower", "upper"],
+)
+def test_a_side_is_open_only_with_both_its_limits_infinite(limits):
+    with pytest.raises(ValueError, match="both"):
+        ClimateThreshold(*limits)
+
+
+def test_an_open_side_scores_as_optimal():
+    threshold = ClimateThreshold(-np.inf, -np.inf, 30.0, 35.0)
+    assert threshold.score(-40.0) == 1.0
+    assert threshold.score(32.5) == pytest.approx(0.5)

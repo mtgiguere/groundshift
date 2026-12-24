@@ -8,6 +8,7 @@ from scripts.ingest.download_landsat import (
     _compute_ndvi,
     _compute_trend,
     _expected_filename,
+    download_landsat,
 )
 
 
@@ -123,3 +124,85 @@ class TestComputeTrend:
         ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
         slope = _compute_trend(ndvi)
         assert float(slope.values[0, 0]) == pytest.approx(0.01, abs=1e-6)
+
+
+def _fake_catalog(monkeypatch):
+    """pystac_client and stackstac stand-ins: the catalog finds one scene and
+    stack() records how it was called, then stops the download there."""
+    import sys
+    import types
+
+    class StopDownloadError(Exception):
+        pass
+
+    calls = {}
+
+    def stack(items, **kwargs):
+        calls.update(kwargs)
+        raise StopDownloadError
+
+    search = types.SimpleNamespace(items=lambda: [object()])
+    catalog = types.SimpleNamespace(search=lambda **kwargs: search)
+    monkeypatch.setitem(
+        sys.modules,
+        "pystac_client",
+        types.SimpleNamespace(Client=types.SimpleNamespace(open=lambda url: catalog)),
+    )
+    monkeypatch.setitem(sys.modules, "stackstac", types.SimpleNamespace(stack=stack))
+    return StopDownloadError, calls
+
+
+class TestComputeTrendWithMissingYears:
+    # The slope summed ndvi x (year - mean year) over all years: a year with no
+    # clear scene counted as NDVI 0, and the years were centred on all of them.
+    def test_a_missing_year_is_left_out_not_counted_as_zero(self):
+        years = np.array([2010, 2011, 2012, 2013, 2014])
+        values = np.array([0.40, np.nan, 0.42, 0.43, 0.44])
+        ndvi = xr.DataArray(
+            values.reshape(5, 1, 1), dims=["time", "y", "x"], coords={"time": years}
+        )
+        seen = np.isfinite(values)
+        expected = np.polyfit(years[seen], values[seen], 1)[0]
+        assert float(_compute_trend(ndvi).values[0, 0]) == pytest.approx(expected)
+
+    def test_each_pixel_is_fitted_on_its_own_years(self):
+        years = np.array([2010, 2011, 2012, 2013, 2014, 2015])
+        a = np.array([0.30, 0.35, np.nan, 0.31, np.nan, 0.40])
+        b = np.array([np.nan, 0.60, 0.58, 0.55, 0.57, np.nan])
+        ndvi = xr.DataArray(
+            np.stack([a, b], axis=1).reshape(6, 1, 2),
+            dims=["time", "y", "x"],
+            coords={"time": years},
+        )
+        slope = _compute_trend(ndvi).values[0]
+        for got, values in zip(slope, (a, b), strict=True):
+            seen = np.isfinite(values)
+            assert got == pytest.approx(np.polyfit(years[seen], values[seen], 1)[0])
+
+    def test_a_pixel_seen_in_fewer_than_two_years_has_no_trend(self):
+        years = np.array([2010, 2011, 2012])
+        values = np.array([np.nan, 0.5, np.nan])
+        ndvi = xr.DataArray(
+            values.reshape(3, 1, 1), dims=["time", "y", "x"], coords={"time": years}
+        )
+        assert np.isnan(_compute_trend(ndvi).values[0, 0])
+
+
+def test_the_source_reads_the_file_the_download_writes(tmp_path):
+    # The download wrote landsat_ndvi_trend_{region}.tif and the source read
+    # landsat_ndvi_trend.tif, so a downloaded trend was never found.
+    from groundshift.core.imagery.landsat_source import LandsatSource
+
+    source = LandsatSource(tmp_path, "ethiopia")
+    assert source.path("ndvi_trend") == tmp_path / _expected_filename("ethiopia")
+
+
+def test_scenes_are_stacked_at_a_tenth_of_a_degree_as_reflectance(monkeypatch, tmp_path):
+    # Earth Search's Landsat scenes are in UTM, so resolution=0.1 without an EPSG
+    # code meant 0.1 m. Their red and nir08 bands carry scale 2.75e-05 and offset
+    # -0.2 (raster:bands); an offset does not cancel in NDVI, so they are rescaled.
+    stop, calls = _fake_catalog(monkeypatch)
+    with pytest.raises(stop):
+        download_landsat("ethiopia", dest_dir=tmp_path)
+    assert calls["assets"] == ["red", "nir08"]
+    assert (calls["epsg"], calls["resolution"], calls["rescale"]) == (4326, 0.1, True)

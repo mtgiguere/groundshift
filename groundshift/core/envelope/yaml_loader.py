@@ -280,6 +280,13 @@ def _check_class_constraints(constraints: list, key: str) -> None:
                 f"{key}: each constraint needs three thresholds: optimum, sub-optimum, "
                 "not suitable (null for none)."
             )
+        if _numbers(list(values[:2]), 2) is None or (
+            values[2] is not None and _numbers([values[2]], 1) is None
+        ):
+            raise ValueError(
+                f"{key}: the optimum and sub-optimum thresholds must be numbers; only not "
+                "suitable may be null (none)."
+            )
         if any(v is not None and not 0 <= float(v) <= 1 for v in values):
             raise ValueError(
                 f"{key}: constraint thresholds are fractions of the cycle (the year, for a "
@@ -323,7 +330,9 @@ def _check_humidity_limit(limit: dict, key: str) -> None:
             f"{key}: a humidity limit needs its not suitable threshold: GAEZ's Type A "
             "function falls to 0 there."
         )
-    if _numbers(values, 3) is None or any(not 0 <= float(v) <= 1 for v in values):
+    if _numbers(values, 3) is None:
+        raise ValueError(f"{key}: humidity thresholds must be numbers.")
+    if any(not 0 <= float(v) <= 1 for v in values):
         raise ValueError(f"{key}: relative humidity runs 0 to 1 (a percentage?).")
     _check_three(values, at_most, key)
 
@@ -569,6 +578,15 @@ def _check_units(profile: dict) -> None:
             raise ValueError(
                 f"Threshold variable '{variable}' must end in its unit: "
                 f"{', '.join(_UNIT_SUFFIXES)}."
+            )
+        sides = [(bounds.get("viable_min"), bounds.get("optimal_min"))]
+        sides.append((bounds.get("optimal_max"), bounds.get("viable_max")))
+        sides = [(float(a), float(b)) for a, b in sides if None not in (a, b)]
+        if any(math.isinf(a) != math.isinf(b) for a, b in sides):
+            raise ValueError(
+                f"'{variable}' leaves a side half open: a side is left open only with both "
+                "its limits infinite (viable_min and optimal_min at -.inf, or optimal_max "
+                "and viable_max at .inf), or the ramp between them has no score."
             )
         finite = [float(v) for v in bounds.values() if math.isfinite(float(v))]
         if variable.endswith("_c") and any(abs(v) > _MAX_PLAUSIBLE_CELSIUS for v in finite):

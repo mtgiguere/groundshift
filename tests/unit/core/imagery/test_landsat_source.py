@@ -34,14 +34,14 @@ def _write_tif(path: Path, fill_value: float) -> None:
 
 @pytest.fixture
 def landsat_dir(tmp_path: Path) -> Path:
-    _write_tif(tmp_path / "landsat_ndvi_trend.tif", fill_value=-0.003)
+    _write_tif(tmp_path / "landsat_ndvi_trend_ethiopia.tif", fill_value=-0.003)
     return tmp_path
 
 
 def _make_source(base_dir: Path):
     from groundshift.core.imagery.landsat_source import LandsatSource
 
-    return LandsatSource(base_dir)
+    return LandsatSource(base_dir, "ethiopia")
 
 
 def test_fetch_returns_dataarray(landsat_dir):
@@ -82,3 +82,15 @@ def test_landsat_source_is_imagery_source(landsat_dir):
     from groundshift.core.imagery.landsat_source import LandsatSource
 
     assert issubclass(LandsatSource, ImagerySource)
+
+
+def test_a_missing_file_says_how_to_get_it_and_ignores_another_regions(tmp_path):
+    # A file from before December 2026, named for no region, is not read as
+    # this region's: it may be any region's.
+    _write_tif(tmp_path / "landsat_ndvi_trend.tif", fill_value=0.5)
+    with pytest.raises(FileNotFoundError) as raised:
+        _make_source(tmp_path).fetch("ndvi_trend", REGION, TIME_RANGE)
+    message = str(raised.value)
+    assert "landsat_ndvi_trend_ethiopia.tif" in message
+    assert "python scripts/ingest/download_landsat.py --region ethiopia" in message
+    assert "landsat_ndvi_trend.tif" in message

@@ -3,9 +3,8 @@
 Plain xarray arithmetic keeps only the coordinates both operands share, so two
 layers on different grids combine into an empty or patchy result without any
 error. Every place that combines layers calls require_same_grid first, and a
-layer on its own grid is put on the score's cells with on_grid. One exception:
-the imagery divergence (core/imagery/divergence.py) subtracts Sentinel-2 NDVI
-from the score as the NDVI comes, without either.
+layer on its own grid is put on the score's cells with on_grid (the Sentinel-2
+NDVI for the divergence, core/imagery/divergence.py, and plugin layers).
 """
 
 import numpy as np
@@ -15,9 +14,27 @@ from rasterio.enums import Resampling
 
 
 def _same_grid(arrays: list[xr.DataArray]) -> str | None:
-    """xarray's message saying how the grids differ, or None when they are the same."""
+    """How the grids differ, or None when they are the same.
+
+    xr.align checks only the dimensions arrays share, so two more rules come first.
+    A dimension only some arrays have is a broadcast, which is meant only when it
+    is named by coordinates (a monthly layer's month against a map); one without
+    them, like a 1x1 array's dim_0, would add dimensions to the result. And a
+    dimension all arrays share must carry coordinates in all of them or in none,
+    or the bare ones would be placed by position; arrays that all lack them can be
+    compared only by shape.
+    """
+    shaped = [array for array in arrays if array.ndim]
+    shared = set.intersection(*(set(array.dims) for array in shaped)) if shaped else set()
+    for array in shaped:
+        for dim in array.dims:
+            if dim not in shared and dim not in array.indexes:
+                return f"dimension '{dim}' has no coordinates and is not in every layer"
+    for dim in sorted(shared):
+        if 0 < sum(dim in array.indexes for array in shaped) < len(shaped):
+            return f"some have no '{dim}' coordinates to place their cells"
     try:
-        xr.align(*arrays, join="exact")
+        xr.align(*shaped, join="exact")
     except ValueError as exc:
         return str(exc)
     return None

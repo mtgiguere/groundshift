@@ -34,14 +34,14 @@ def _write_tif(path: Path, fill_value: float) -> None:
 
 @pytest.fixture
 def sentinel2_dir(tmp_path: Path) -> Path:
-    _write_tif(tmp_path / "sentinel2_ndvi.tif", fill_value=0.72)
+    _write_tif(tmp_path / "sentinel2_ndvi_ethiopia.tif", fill_value=0.72)
     return tmp_path
 
 
 def _make_source(base_dir: Path):
     from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 
-    return Sentinel2Source(base_dir)
+    return Sentinel2Source(base_dir, "ethiopia")
 
 
 def test_fetch_returns_dataarray(sentinel2_dir):
@@ -82,3 +82,15 @@ def test_sentinel2_source_is_imagery_source(sentinel2_dir):
     from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 
     assert issubclass(Sentinel2Source, ImagerySource)
+
+
+def test_a_missing_file_says_how_to_get_it_and_ignores_another_regions(tmp_path):
+    # A file from before December 2026, named for no region, is not read as
+    # this region's: it may be any region's.
+    _write_tif(tmp_path / "sentinel2_ndvi.tif", fill_value=0.5)
+    with pytest.raises(FileNotFoundError) as raised:
+        _make_source(tmp_path).fetch("ndvi", REGION, TIME_RANGE)
+    message = str(raised.value)
+    assert "sentinel2_ndvi_ethiopia.tif" in message
+    assert "python scripts/ingest/download_sentinel2.py --region ethiopia" in message
+    assert "sentinel2_ndvi.tif" in message
