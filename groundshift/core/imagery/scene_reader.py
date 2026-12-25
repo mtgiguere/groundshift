@@ -18,6 +18,7 @@ against full-resolution masking, cited where they are set.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -41,6 +42,10 @@ _DECIMALS = 6
 # scene's cells nowhere, so scenes are read in threads and warped one at a time:
 # a warp onto the cells takes milliseconds, a read most of a second.
 _WARP_LOCK = threading.Lock()
+
+# GDAL's words for a file the server says is not there (its curl reader writes
+# "HTTP response code: %d"): a scene the catalog lists but the store does not hold.
+_NOT_FOUND = re.compile(r"HTTP response code: 404\b")
 
 # Remote reads: no directory listing per file, and GDAL retries a busy server. A
 # file's header (one directory per overview) is fetched in one 64 KB request, not
@@ -164,8 +169,19 @@ def https_only(
 
 def describe_set_aside(scene_ids: Sequence[str], listed: int = 20) -> str:
     """A file tag naming the scenes https_only set aside (the first listed of them)."""
+    return _describe(scene_ids, "whose links were not https", listed)
+
+
+def describe_missing(scene_ids: Sequence[str], listed: int = 20) -> str:
+    """A file tag naming the scenes read_scenes found missing (the first listed)."""
+    return _describe(
+        scene_ids, "the catalog lists but its store answered 404 Not Found for", listed
+    )
+
+
+def _describe(scene_ids: Sequence[str], what: str, listed: int) -> str:
     count = len(scene_ids)
-    text = f"{count} scene{'' if count == 1 else 's'} whose links were not https"
+    text = f"{count} scene{'' if count == 1 else 's'} {what}"
     if count:
         names = ", ".join(scene_ids[:listed])
         more = f" and {count - listed} more" if count > listed else ""
@@ -182,16 +198,18 @@ def read_scenes(
     sign: Callable[[str], str] = lambda href: href,
     workers: int = 8,
     attempts: int = 3,
-) -> tuple[np.ndarray, dict[str, np.ndarray], int]:
+) -> tuple[np.ndarray, dict[str, np.ndarray], np.ndarray, list[str]]:
     """Read (id, {asset key: link}) scenes onto the grid, workers at a time.
 
     Returns the flat cell index of every scene's cell where all bands have a value,
-    the bands' values there, and the position in scenes of the scene each came
-    from. Links pass through sign
-    as they are read (a token may expire during a long run). A read that fails on
-    the network is tried again, attempts times in all; then the run stops naming
-    the scene, rather than leave it out unsaid. A ValueError (a wrong setting) is
-    not tried again.
+    the bands' values there, the position in scenes of the scene each came from,
+    and the ids of scenes the store does not hold. Links pass through sign as they
+    are read (a token may expire during a long run). A scene whose file the server
+    answers 404 Not Found for is listed by the catalog but not held by the store:
+    trying again cannot help, so it is set aside, not tried again, and returned
+    for the caller to name. Any other read that fails on the network is tried
+    again, attempts times in all; then the run stops naming the scene, rather than
+    leave it out unsaid. A ValueError (a wrong setting) is not tried again.
     """
 
     def one(position):
@@ -202,6 +220,8 @@ def read_scenes(
                 bands = read_scene(signed, product, transform, shape)
                 break
             except OSError as exc:
+                if _NOT_FOUND.search(str(exc)):
+                    return None
                 if attempt == attempts:
                     raise RuntimeError(
                         f"Scene {scene_id} could not be read in {attempts} attempts: {exc}"
@@ -211,30 +231,37 @@ def read_scenes(
         values = {name: np.asarray(v).ravel()[cells] for name, v in bands.items()}
         return cells, values, np.full(cells.size, position, dtype=np.int32)
 
-    cells, values, origin = [], {name: [] for name in product.bands}, []
+    cells, values, origin, missing = [], {name: [] for name in product.bands}, [], []
     started, step = time.monotonic(), max(1, len(scenes) // 20)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(one, position) for position in range(len(scenes))]
+        positions = {future: position for position, future in enumerate(futures)}
         try:
             for done, future in enumerate(as_completed(futures), start=1):
-                scene_cells, scene_values, scene_origin = future.result()
-                cells.append(scene_cells)
-                origin.append(scene_origin)
-                for name in values:
-                    values[name].append(scene_values[name])
+                result = future.result()
+                if result is None:
+                    missing.append(scenes[positions[future]][0])
+                else:
+                    scene_cells, scene_values, scene_origin = result
+                    cells.append(scene_cells)
+                    origin.append(scene_origin)
+                    for name in values:
+                        values[name].append(scene_values[name])
                 if done % step == 0 or done == len(scenes):
                     print(f"    {done}/{len(scenes)} scenes ({time.monotonic() - started:.0f} s)")
         except BaseException:
             for future in futures:
                 future.cancel()
             raise
+    missing.sort()
     if not cells:
         empty = np.empty(0, dtype=np.int32)
-        return empty, {name: np.empty(0) for name in values}, empty
+        return empty, {name: np.empty(0) for name in values}, empty, missing
     return (
         np.concatenate(cells),
         {name: np.concatenate(v) for name, v in values.items()},
         np.concatenate(origin),
+        missing,
     )
 
 

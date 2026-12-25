@@ -73,16 +73,17 @@ class _Catalog:
     """Earth Search and the scene reader stood in: the search finds the scenes
     given, and reading a scene returns its red and nir, {(row, col): (red, nir)},
     on Ethiopia's cells. Scenes named in elsewhere link to the requester-pays JP2
-    bucket, as a few re-catalogued ones do."""
+    bucket, as a few re-catalogued ones do; reading a scene named in missing gets
+    a 404, as from a file the store does not hold."""
 
-    def __init__(self, monkeypatch, scenes, elsewhere=()):
+    def __init__(self, monkeypatch, scenes, elsewhere=(), missing=()):
         import sys
         import types
 
         from groundshift.core.imagery import scene_reader
 
         self.scenes, self.opened, self.searches, self.reads = scenes, [], [], []
-        self.elsewhere = elsewhere
+        self.elsewhere, self.missing = elsewhere, missing
         client = types.SimpleNamespace(open=self._open)
         monkeypatch.setitem(sys.modules, "pystac_client", types.SimpleNamespace(Client=client))
         monkeypatch.setattr(scene_reader, "read_scene", self._read)
@@ -116,6 +117,10 @@ class _Catalog:
     def _read(self, hrefs, product, transform, shape):
         self.reads.append((hrefs, product))
         scene = hrefs["red"].split("/")[-2]
+        if scene in self.missing:
+            import rasterio.errors
+
+            raise rasterio.errors.RasterioIOError("HTTP response code: 404")
         red, nir = np.full(shape, np.nan), np.full(shape, np.nan)
         for (row, col), (r, n) in self.scenes[scene].items():
             red[row, col], nir[row, col] = r, n
@@ -222,7 +227,18 @@ class TestTheDownload:
         assert "4, 5, 6" in tags["clear"]
         assert "median" in tags["composite"]
         assert tags["set_aside"].startswith("0 scenes")
+        assert tags["missing"].startswith("0 scenes")
         assert "Contains modified Copernicus Sentinel data 2023" in tags["attribution"]
+
+    def test_a_scene_the_store_does_not_hold_is_left_out_and_named(self, monkeypatch, tmp_path):
+        import rasterio
+
+        _Catalog(monkeypatch, {**self.SCENES, "s4": {}}, missing=("s4",))
+        download_sentinel2("ethiopia", dest_dir=tmp_path)
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert tags["scenes"] == "3"
+        assert tags["missing"].startswith("1 scene ") and "s4" in tags["missing"]
 
     def test_scenes_linked_elsewhere_than_https_are_set_aside_and_counted(
         self, monkeypatch, tmp_path

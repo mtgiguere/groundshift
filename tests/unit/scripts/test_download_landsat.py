@@ -144,9 +144,12 @@ class _Catalog:
     """Planetary Computer and the scene reader stood in. scenes maps a year to its
     scenes, {scene id: {(row, col): (red, nir)}} on Ethiopia's cells; a search for
     another year finds nothing. Scenes named in elsewhere link to an s3:// bucket;
-    platforms names a scene's satellite (else Landsat 8 after 2012, Landsat 5 before)."""
+    platforms names a scene's satellite (else Landsat 8 after 2012, Landsat 5 before);
+    reading a scene named in missing gets a 404."""
 
-    def __init__(self, monkeypatch, scenes, expires_in=3600.0, elsewhere=(), platforms=None):
+    def __init__(
+        self, monkeypatch, scenes, expires_in=3600.0, elsewhere=(), platforms=None, missing=()
+    ):
         import sys
         import time
         import types
@@ -157,6 +160,7 @@ class _Catalog:
         self.scenes, self.opened, self.searches, self.reads, self.tokens = scenes, [], [], [], 0
         self.elsewhere = elsewhere
         self.platforms = platforms or {}
+        self.missing = missing
 
         def token():
             self.tokens += 1
@@ -202,6 +206,10 @@ class _Catalog:
     def _read(self, hrefs, product, transform, shape):
         self.reads.append((hrefs, product))
         year, name = hrefs["red"].split("?")[0].split("/")[-2:]
+        if name.rsplit("_", 1)[0] in self.missing:
+            import rasterio.errors
+
+            raise rasterio.errors.RasterioIOError("HTTP response code: 404")
         cells = self.scenes[int(year)][name.rsplit("_", 1)[0]]
         red, nir = np.full(shape, np.nan), np.full(shape, np.nan)
         for (row, col), (r, n) in cells.items():
@@ -376,7 +384,41 @@ class TestTheDownload:
         assert "bits 0-5" in tags["clear"]
         assert "slope" in tags["composite"]
         assert tags["set_aside"].startswith("0 scenes")
+        assert tags["missing"].startswith("0 scenes")
         assert "U.S. Geological Survey" in tags["attribution"]
+
+    def test_a_scene_the_store_does_not_hold_is_left_out_kept_and_named(
+        self, monkeypatch, tmp_path
+    ):
+        import rasterio
+
+        # Listed first, so the scenes after it move up a place in the records.
+        scenes = {1987: {"d87": {(0, 0): (0.9, 0.1)}, **self.SCENES[1987]}}
+        _Catalog(monkeypatch, scenes, missing=("d87",))
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        with np.load(tmp_path / "years" / "landsat_scenes_ethiopia_1987.npz") as kept:
+            assert list(kept["missing"]) == ["d87"]
+            assert "d87" not in kept["scene_ids"].tolist()
+            ids = kept["scene_ids"][kept["scene"]]
+            assert sorted(set(ids.tolist())) == ["a87", "b87", "c87"]
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert tags["scenes"] == "3"
+        assert tags["missing"].startswith("1 scene ") and "d87" in tags["missing"]
+
+    def test_a_year_kept_before_missing_scenes_were_recorded_is_used(self, monkeypatch, tmp_path):
+        # Years kept before December 25, 2026 have no "missing": a missing file
+        # stopped those runs, so none of them lacks a scene.
+        _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        path = tmp_path / "years" / "landsat_scenes_ethiopia_1987.npz"
+        with np.load(path) as kept:
+            older = {key: kept[key] for key in kept.files if key != "missing"}
+        np.savez_compressed(path, **older)
+        (tmp_path / _expected_filename("ethiopia")).unlink()
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        assert [s["datetime"][:4] for s in catalog.searches] == ["1986"]
 
     def test_scenes_linked_elsewhere_than_https_are_set_aside_kept_and_counted(
         self, monkeypatch, tmp_path

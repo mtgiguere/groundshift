@@ -171,7 +171,11 @@ def download_sentinel2(
     aside = f" ({len(set_aside)} set aside: links not https)" if set_aside else ""
     print(f"  Found {len(scenes)} scenes{aside} — reading them onto 0.1 degree cells...")
     transform, shape = region_grid(bbox)
-    cells, values, _ = scene_reader.read_scenes(scenes, _PRODUCT, transform, shape, workers=workers)
+    cells, values, _, missing = scene_reader.read_scenes(
+        scenes, _PRODUCT, transform, shape, workers=workers
+    )
+    if missing:
+        print(f"  {len(missing)} scenes the store does not hold (404 Not Found): left out")
     red = median_by_cell(cells, values["red"], shape)
     nir = median_by_cell(cells, values["nir"], shape)
     ndvi = _ndvi_from_bands(red, nir)
@@ -183,8 +187,9 @@ def download_sentinel2(
         "catalog": f"{_STAC_URL} {_COLLECTION}",
         "year": str(year),
         "max_cloud_cover": str(max_cloud_cover),
-        "scenes": str(len(scenes)),
+        "scenes": str(len(scenes) - len(missing)),
         "set_aside": scene_reader.describe_set_aside(set_aside),
+        "missing": scene_reader.describe_missing(missing),
         "reflectance": "DN / 10000 (Earth Search's pixels have ESA's offset applied)",
         "clear": "ESA scene classes 4, 5, 6 (vegetation, not vegetated, water)",
         "overviews": "bands x16, scene classes x8 (160 m pixels)",

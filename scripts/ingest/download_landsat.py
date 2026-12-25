@@ -251,9 +251,17 @@ def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
     )
     items = [i for i in items if i.id not in set(set_aside)]
     transform, shape = region_grid(bbox)
-    cells, values, scene = scene_reader.read_scenes(
+    cells, values, scene, missing = scene_reader.read_scenes(
         scenes, _PRODUCT, transform, shape, sign=signer, workers=workers
     )
+    if missing:
+        # The records' scene positions count the scenes read, so a missing scene
+        # leaves scene_ids and platforms, and the positions after it close up.
+        read = [n for n, (scene_id, _) in enumerate(scenes) if scene_id not in set(missing)]
+        position = np.full(len(scenes), -1, dtype=np.int32)
+        position[read] = np.arange(len(read), dtype=np.int32)
+        scene = position[scene]
+        items = [items[n] for n in read]
     return {
         "cells": cells.astype(np.int32),
         "red": values["red"].astype(np.float32),
@@ -262,6 +270,7 @@ def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
         "scene_ids": np.array([i.id for i in items]),
         "platforms": np.array([i.properties["platform"] for i in items]),
         "set_aside": np.array(set_aside, dtype=str),
+        "missing": np.array(missing, dtype=str),
     }
 
 
@@ -351,7 +360,7 @@ def download_landsat(
     print(f"Querying Landsat C2 L2 scenes for {region}, {_FIRST_YEAR}-{end_year}...")
     catalog = pystac_client.Client.open(_STAC_URL)
     signer = _Signer()
-    kept_years, total, set_aside = [], 0, []
+    kept_years, total, set_aside, missing = [], 0, [], []
     for year in range(_FIRST_YEAR, end_year + 1):
         path = _year_path(dest_dir, region, year)
         records = _kept_year(path, settings)
@@ -362,12 +371,16 @@ def download_landsat(
             if records is None:
                 print(f"  {year}: no scenes")
                 continue
-            aside = records["set_aside"].size
+            aside, lost = records["set_aside"].size, records["missing"].size
             note = f" ({aside} set aside: links not https)" if aside else ""
+            note += f" ({lost} not held by the store: 404 Not Found)" if lost else ""
             print(f"  {year}: {records['scene_ids'].size} scenes{note}")
             path.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(path, settings=np.array(settings), year=np.array(year), **records)
         set_aside += records["set_aside"].tolist()
+        # Years kept before December 25, 2026 have no "missing": a missing file
+        # stopped those runs, so none of them lacks a scene.
+        missing += records["missing"].tolist() if "missing" in records else []
         if not records["scene_ids"].size:
             continue
         total += records["scene_ids"].size
@@ -396,6 +409,7 @@ def download_landsat(
         "max_cloud_cover": str(max_cloud_cover),
         "scenes": str(total),
         "set_aside": scene_reader.describe_set_aside(set_aside),
+        "missing": scene_reader.describe_missing(missing),
         "clear": "QA_PIXEL bits 0-5 unset (no fill, dilated cloud, cirrus, cloud, "
         "cloud shadow or snow)",
         "composite": "OLS slope of each cell's yearly NDVI (NDVI per year) over the years "

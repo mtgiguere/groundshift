@@ -188,7 +188,10 @@ class TestReadingManyScenes:
         self._reader(monkeypatch, read)
         transform, shape = region_grid(REGION)
         product = _product(bands={"red": "B04", "nir": "B08"})
-        cells, values, scene = read_scenes(self.SCENES, product, transform, shape, workers=2)
+        cells, values, scene, missing = read_scenes(
+            self.SCENES, product, transform, shape, workers=2
+        )
+        assert missing == []
         order = np.lexsort((values["red"], cells))
         np.testing.assert_array_equal(cells[order], [0, 0, 1, 2])
         np.testing.assert_allclose(values["red"][order], [0.1, 0.5, 0.5, 0.5])
@@ -218,7 +221,7 @@ class TestReadingManyScenes:
 
         self._reader(monkeypatch, read)
         transform, shape = region_grid(REGION)
-        cells, _, _ = read_scenes(self.SCENES[:1], _product(), transform, shape)
+        cells, _, _, _ = read_scenes(self.SCENES[:1], _product(), transform, shape)
         assert len(tries) == 3 and cells.size == 3
 
     def test_a_scene_that_keeps_failing_stops_the_run_by_name(self, monkeypatch):
@@ -229,6 +232,40 @@ class TestReadingManyScenes:
         transform, shape = region_grid(REGION)
         with pytest.raises(RuntimeError, match="Scene a "):
             read_scenes(self.SCENES[:1], _product(), transform, shape)
+
+    def test_a_scene_the_store_does_not_hold_is_set_aside_not_tried_again(self, monkeypatch):
+        # Planetary Computer lists LC09_L2SP_171058_20221121_02_T1 but answers 404
+        # for its files (December 2026): trying again cannot help, and one missing
+        # file should not stop a run of 80,000 scenes.
+        import rasterio.errors
+
+        tries = []
+
+        def read(hrefs, product, transform, shape):
+            tries.append(hrefs["B04"])
+            if hrefs["B04"] == "b_red":
+                raise rasterio.errors.RasterioIOError("HTTP response code: 404")
+            return {"red": np.full(shape, 0.1)}
+
+        self._reader(monkeypatch, read)
+        transform, shape = region_grid(REGION)
+        cells, _, scene, missing = read_scenes(self.SCENES, _product(), transform, shape)
+        assert missing == ["b"]
+        assert tries.count("b_red") == 1
+        assert set(scene.tolist()) == {0} and cells.size == 3
+
+    def test_other_http_errors_are_tried_again(self, monkeypatch):
+        tries = []
+
+        def read(hrefs, product, transform, shape):
+            tries.append(1)
+            raise OSError("HTTP response code: 503")
+
+        self._reader(monkeypatch, read)
+        transform, shape = region_grid(REGION)
+        with pytest.raises(RuntimeError, match="Scene a "):
+            read_scenes(self.SCENES[:1], _product(), transform, shape)
+        assert len(tries) == 3
 
     def test_a_wrong_setting_is_not_tried_again(self, monkeypatch):
         tries = []
@@ -275,7 +312,7 @@ class TestReadingManyScenes:
 
         monkeypatch.setattr(scene_reader, "reproject", counting)
         transform, shape = region_grid(REGION)
-        cells, _, _ = read_scenes(scenes, _product(), transform, shape, workers=6)
+        cells, _, _, _ = read_scenes(scenes, _product(), transform, shape, workers=6)
         assert most[0] == 1
         assert cells.size == 6
 
