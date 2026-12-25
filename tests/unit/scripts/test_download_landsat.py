@@ -143,9 +143,9 @@ ETHIOPIA = [33.0, 3.0, 48.0, 15.0]
 class _Catalog:
     """Planetary Computer and the scene reader stood in. scenes maps a year to its
     scenes, {scene id: {(row, col): (red, nir)}} on Ethiopia's cells; a search for
-    another year finds nothing."""
+    another year finds nothing. Scenes named in elsewhere link to an s3:// bucket."""
 
-    def __init__(self, monkeypatch, scenes, expires_in=3600.0):
+    def __init__(self, monkeypatch, scenes, expires_in=3600.0, elsewhere=()):
         import sys
         import time
         import types
@@ -154,6 +154,7 @@ class _Catalog:
         from scripts.ingest import download_landsat as module
 
         self.scenes, self.opened, self.searches, self.reads, self.tokens = scenes, [], [], [], 0
+        self.elsewhere = elsewhere
 
         def token():
             self.tokens += 1
@@ -180,7 +181,10 @@ class _Catalog:
             types.SimpleNamespace(
                 id=scene,
                 assets={
-                    key: types.SimpleNamespace(href=f"{base}/{year}/{scene}_{key}.TIF")
+                    key: types.SimpleNamespace(
+                        href=f"{'s3://usgs-landsat' if scene in self.elsewhere else base}"
+                        f"/{year}/{scene}_{key}.TIF"
+                    )
                     for key in ("red", "nir08", "qa_pixel")
                 },
                 properties={"platform": "landsat-8" if year > 2012 else "landsat-5"},
@@ -364,6 +368,38 @@ class TestTheDownload:
         )
         assert "bits 0-5" in tags["clear"]
         assert "slope" in tags["composite"]
+        assert tags["set_aside"].startswith("0 scenes")
+        assert "U.S. Geological Survey" in tags["attribution"]
+
+    def test_scenes_linked_elsewhere_than_https_are_set_aside_kept_and_counted(
+        self, monkeypatch, tmp_path
+    ):
+        scenes = {1987: {**self.SCENES[1987], "d87": {}}}
+        catalog = _Catalog(monkeypatch, scenes, elsewhere=("d87",))
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        assert not any("d87" in hrefs["red"] for hrefs, _ in catalog.reads)
+        with np.load(tmp_path / "years" / "landsat_scenes_ethiopia_1987.npz") as kept:
+            assert list(kept["set_aside"]) == ["d87"]
+            assert "d87" not in list(kept["scene_ids"])
+        import rasterio
+
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert tags["scenes"] == "3"
+        assert tags["set_aside"].startswith("1 scene ")
+
+    def test_a_year_whose_scenes_were_all_set_aside_is_not_a_year_with_scenes(
+        self, monkeypatch, tmp_path
+    ):
+        import rasterio
+
+        scenes = {1985: {"z85": {}}, 1987: self.SCENES[1987]}
+        _Catalog(monkeypatch, scenes, elsewhere=("z85",))
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert (tags["years_with_scenes"], tags["scenes"]) == ("1", "3")
+        assert "z85" in tags["set_aside"]
 
 
 class TestTheToken:

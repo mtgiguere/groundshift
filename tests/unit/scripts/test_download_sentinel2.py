@@ -72,15 +72,17 @@ ETHIOPIA = [33.0, 3.0, 48.0, 15.0]
 class _Catalog:
     """Earth Search and the scene reader stood in: the search finds the scenes
     given, and reading a scene returns its red and nir, {(row, col): (red, nir)},
-    on Ethiopia's cells."""
+    on Ethiopia's cells. Scenes named in elsewhere link to the requester-pays JP2
+    bucket, as a few re-catalogued ones do."""
 
-    def __init__(self, monkeypatch, scenes):
+    def __init__(self, monkeypatch, scenes, elsewhere=()):
         import sys
         import types
 
         from groundshift.core.imagery import scene_reader
 
         self.scenes, self.opened, self.searches, self.reads = scenes, [], [], []
+        self.elsewhere = elsewhere
         client = types.SimpleNamespace(open=self._open)
         monkeypatch.setitem(sys.modules, "pystac_client", types.SimpleNamespace(Client=client))
         monkeypatch.setattr(scene_reader, "read_scene", self._read)
@@ -99,7 +101,11 @@ class _Catalog:
             types.SimpleNamespace(
                 id=scene,
                 assets={
-                    key: types.SimpleNamespace(href=f"https://sentinel-cogs/{scene}/{band}.tif")
+                    key: types.SimpleNamespace(
+                        href=f"s3://sentinel-s2-l2a/{scene}/{band}.jp2"
+                        if scene in self.elsewhere
+                        else f"https://sentinel-cogs/{scene}/{band}.tif"
+                    )
                     for key, band in (("red", "B04"), ("nir", "B08"), ("scl", "SCL"))
                 },
             )
@@ -215,6 +221,26 @@ class TestTheDownload:
         assert (tags["year"], tags["max_cloud_cover"], tags["scenes"]) == ("2023", "20.0", "3")
         assert "4, 5, 6" in tags["clear"]
         assert "median" in tags["composite"]
+        assert tags["set_aside"].startswith("0 scenes")
+        assert "Contains modified Copernicus Sentinel data 2023" in tags["attribution"]
+
+    def test_scenes_linked_elsewhere_than_https_are_set_aside_and_counted(
+        self, monkeypatch, tmp_path
+    ):
+        catalog = _Catalog(monkeypatch, {**self.SCENES, "s4": {}}, elsewhere=("s4",))
+        download_sentinel2("ethiopia", dest_dir=tmp_path)
+        assert sorted(hrefs["red"].split("/")[-2] for hrefs, _ in catalog.reads) == [
+            "s1",
+            "s2",
+            "s3",
+        ]
+        import rasterio
+
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert tags["scenes"] == "3"
+        assert tags["set_aside"].startswith("1 scene ")
+        assert "s4" in tags["set_aside"]
 
 
 def test_the_script_brings_its_own_geotiff_writer():

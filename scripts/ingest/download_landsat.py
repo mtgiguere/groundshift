@@ -103,7 +103,8 @@ _PRODUCT = Product(
 _METHOD = (
     "bands and QA_PIXEL at overview x16 (480 m pixels); clear: QA_PIXEL bits 0-5 "
     "unset; reflectance DN * 0.0000275 - 0.2 for DN 7273-43636; a scene's cell value "
-    "the mean of its clear pixels; a year's NDVI the median of its scenes' NDVI"
+    "the mean of its clear pixels; a year's NDVI the median of its scenes' NDVI; "
+    "scenes with a link other than https set aside"
 )
 
 
@@ -233,7 +234,10 @@ def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
     if not items:
         return None
     assets = ("red", "nir08", "qa_pixel")
-    scenes = [(i.id, {key: i.assets[key].href for key in assets}) for i in items]
+    scenes, set_aside = scene_reader.https_only(
+        [(i.id, {key: i.assets[key].href for key in assets}) for i in items]
+    )
+    items = [i for i in items if i.id not in set(set_aside)]
     transform, shape = region_grid(bbox)
     cells, values, scene = scene_reader.read_scenes(
         scenes, _PRODUCT, transform, shape, sign=signer, workers=workers
@@ -245,6 +249,7 @@ def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
         "scene": scene,
         "scene_ids": np.array([i.id for i in items]),
         "platforms": np.array([i.properties["platform"] for i in items]),
+        "set_aside": np.array(set_aside, dtype=str),
     }
 
 
@@ -291,7 +296,7 @@ def download_landsat(
     print(f"Querying Landsat C2 L2 scenes for {region}, {_FIRST_YEAR}-{end_year}...")
     catalog = pystac_client.Client.open(_STAC_URL)
     signer = _Signer()
-    years, total = [], 0
+    years, total, set_aside = [], 0, []
     for year in range(_FIRST_YEAR, end_year + 1):
         path = _year_path(dest_dir, region, year)
         records = _kept_year(path, settings)
@@ -302,9 +307,14 @@ def download_landsat(
             if records is None:
                 print(f"  {year}: no scenes")
                 continue
-            print(f"  {year}: {records['scene_ids'].size} scenes")
+            aside = records["set_aside"].size
+            note = f" ({aside} set aside: links not https)" if aside else ""
+            print(f"  {year}: {records['scene_ids'].size} scenes{note}")
             path.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(path, settings=np.array(settings), year=np.array(year), **records)
+        set_aside += records["set_aside"].tolist()
+        if not records["scene_ids"].size:
+            continue
         total += records["scene_ids"].size
         years.append(_year_ndvi(records, bbox, year).expand_dims(time=[year]))
     if not years:
@@ -322,12 +332,17 @@ def download_landsat(
         "years_with_scenes": str(len(years)),
         "max_cloud_cover": str(max_cloud_cover),
         "scenes": str(total),
+        "set_aside": scene_reader.describe_set_aside(set_aside),
         "clear": "QA_PIXEL bits 0-5 unset (no fill, dilated cloud, cirrus, cloud, "
         "cloud shadow or snow)",
         "composite": "OLS slope of each cell's yearly NDVI (NDVI per year) over the years "
         f"it was seen; {_METHOD}",
         "sensors": "TM, ETM+ and OLI as delivered: not yet harmonized",
         "made_by": f"scripts/ingest/download_landsat.py on {date.today().isoformat()}",
+        # USGS asks for "a statement of the data source" (USGS FAQ, "Are there any
+        # restrictions on the use or redistribution of Landsat data?").
+        "attribution": "Landsat Collection 2 Level-2 data from the U.S. Geological Survey, "
+        "read from Microsoft Planetary Computer",
     }
     out_path = dest_dir / _expected_filename(region)
     slope.astype("float32").rio.write_crs("EPSG:4326").rio.to_raster(out_path, tags=tags)

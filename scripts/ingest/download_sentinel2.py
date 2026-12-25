@@ -157,15 +157,19 @@ def download_sentinel2(
         query={"eo:cloud_cover": {"lt": max_cloud_cover}},
     )
     assets = ("red", "nir", "scl")
-    scenes = [(i.id, {key: i.assets[key].href for key in assets}) for i in search.items()]
+    scenes, set_aside = scene_reader.https_only(
+        [(i.id, {key: i.assets[key].href for key in assets}) for i in search.items()]
+    )
     if not scenes:
         raise RuntimeError(
             f"No Sentinel-2 scenes found for {region} in {year} "
-            f"with cloud cover < {max_cloud_cover}%. "
+            f"with cloud cover < {max_cloud_cover}% "
+            f"({scene_reader.describe_set_aside(set_aside)}). "
             "Try a higher cloud cover threshold."
         )
 
-    print(f"  Found {len(scenes)} scenes — reading them onto 0.1 degree cells...")
+    aside = f" ({len(set_aside)} set aside: links not https)" if set_aside else ""
+    print(f"  Found {len(scenes)} scenes{aside} — reading them onto 0.1 degree cells...")
     transform, shape = region_grid(bbox)
     cells, values, _ = scene_reader.read_scenes(scenes, _PRODUCT, transform, shape, workers=workers)
     red = median_by_cell(cells, values["red"], shape)
@@ -180,12 +184,16 @@ def download_sentinel2(
         "year": str(year),
         "max_cloud_cover": str(max_cloud_cover),
         "scenes": str(len(scenes)),
+        "set_aside": scene_reader.describe_set_aside(set_aside),
         "reflectance": "DN / 10000 (Earth Search's pixels have ESA's offset applied)",
         "clear": "ESA scene classes 4, 5, 6 (vegetation, not vegetated, water)",
         "overviews": "bands x16, scene classes x8 (160 m pixels)",
         "composite": "NDVI of each cell's median red and median nir over the year's "
         "scenes; a scene's cell value is the mean reflectance of its clear pixels",
         "made_by": f"scripts/ingest/download_sentinel2.py on {date.today().isoformat()}",
+        # The notice the Copernicus Sentinel data licence (rev. 1) asks for on
+        # adapted or modified data (Delegated Regulation (EU) No 1159/2013, Art. 8).
+        "attribution": f"Contains modified Copernicus Sentinel data {year}",
     }
     dest_dir.mkdir(parents=True, exist_ok=True)
     out_path = dest_dir / _expected_filename(region)

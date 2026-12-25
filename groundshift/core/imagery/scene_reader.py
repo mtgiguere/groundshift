@@ -47,7 +47,10 @@ _WARP_LOCK = threading.Lock()
 # piece by piece, and requests share HTTP/2 connections: Landsat from Planetary
 # Computer went from 2.0 to 9.6 scenes a second at 16 threads (7.7 with the first
 # alone), Sentinel-2 from Earth Search from 8.8 to 9.6, with the same values
-# (December 2026).
+# (December 2026). GDAL waits on a stalled connection for ever unless given a
+# timeout: one read held a year of Sentinel-2 for an hour and a half after the run
+# had failed. A scene's files take a second or two; a request that takes 60 s (or
+# 15 s to connect) raises an OSError, which read_scenes tries again.
 _GDAL_ENV = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
     "GDAL_HTTP_USERAGENT": "groundshift-ingest",
@@ -56,6 +59,8 @@ _GDAL_ENV = {
     "GDAL_INGESTED_BYTES_AT_OPEN": "65536",
     "GDAL_HTTP_MULTIPLEX": "YES",
     "GDAL_HTTP_VERSION": "2",
+    "GDAL_HTTP_TIMEOUT": "60",
+    "GDAL_HTTP_CONNECTTIMEOUT": "15",
 }
 
 
@@ -139,6 +144,33 @@ def read_scene(
                 )
             out[name] = cells * product.scale + product.offset
     return out
+
+
+def https_only(
+    scenes: Sequence[tuple[str, Mapping[str, str]]],
+) -> tuple[list[tuple[str, Mapping[str, str]]], list[str]]:
+    """The (id, {asset key: link}) scenes whose links are all https, and the ids of
+    those set aside. Earth Search links a few re-catalogued Sentinel-2 scenes to
+    the requester-pays JP2 bucket (s3://sentinel-s2-l2a), which anonymous reads
+    cannot open (1 of 681 scenes over Ethiopia, November 15-30, 2023)."""
+    readable, set_aside = [], []
+    for scene_id, hrefs in scenes:
+        if all(href.startswith("https://") for href in hrefs.values()):
+            readable.append((scene_id, hrefs))
+        else:
+            set_aside.append(scene_id)
+    return readable, set_aside
+
+
+def describe_set_aside(scene_ids: Sequence[str], listed: int = 20) -> str:
+    """A file tag naming the scenes https_only set aside (the first listed of them)."""
+    count = len(scene_ids)
+    text = f"{count} scene{'' if count == 1 else 's'} whose links were not https"
+    if count:
+        names = ", ".join(scene_ids[:listed])
+        more = f" and {count - listed} more" if count > listed else ""
+        text += f": {names}{more}"
+    return text
 
 
 def read_scenes(

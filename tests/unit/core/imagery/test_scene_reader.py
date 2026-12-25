@@ -278,3 +278,55 @@ class TestReadingManyScenes:
         cells, _, _ = read_scenes(scenes, _product(), transform, shape, workers=6)
         assert most[0] == 1
         assert cells.size == 6
+
+
+class TestLinks:
+    def test_scenes_with_a_link_other_than_https_are_set_aside(self):
+        from groundshift.core.imagery.scene_reader import https_only
+
+        # Earth Search links a few re-catalogued Sentinel-2 scenes to the
+        # requester-pays JP2 bucket, which anonymous reads cannot open.
+        scenes = [
+            ("a", {"red": "https://cogs/a/B04.tif", "scl": "https://cogs/a/SCL.tif"}),
+            ("b", {"red": "s3://sentinel-s2-l2a/b/B04.jp2", "scl": "https://cogs/b/SCL.tif"}),
+            ("c", {"red": "http://cogs/c/B04.tif", "scl": "https://cogs/c/SCL.tif"}),
+        ]
+        readable, set_aside = https_only(scenes)
+        assert [scene_id for scene_id, _ in readable] == ["a"]
+        assert set_aside == ["b", "c"]
+
+    def test_a_server_that_never_answers_times_out_rather_than_hangs(self, monkeypatch):
+        # A read hung for an hour and a half on a stalled connection: GDAL waits
+        # for ever unless told otherwise. A timeout raises an OSError, which
+        # read_scenes tries again.
+        import socket
+        import threading
+
+        from groundshift.core.imagery import scene_reader
+
+        assert 0 < int(scene_reader._GDAL_ENV["GDAL_HTTP_TIMEOUT"]) <= 120
+        assert 0 < int(scene_reader._GDAL_ENV["GDAL_HTTP_CONNECTTIMEOUT"]) <= 60
+        monkeypatch.setitem(scene_reader._GDAL_ENV, "GDAL_HTTP_TIMEOUT", "1")
+        monkeypatch.setitem(scene_reader._GDAL_ENV, "GDAL_HTTP_MAX_RETRY", "0")
+        silent = socket.create_server(("127.0.0.1", 0))
+        held = []
+        threading.Thread(target=lambda: held.append(silent.accept()), daemon=True).start()
+        port = silent.getsockname()[1]
+        raised = []
+
+        def read():
+            try:
+                url = f"http://127.0.0.1:{port}/scene"
+                transform, shape = region_grid(REGION)
+                read_scene(
+                    {"QA": f"{url}/QA.tif", "B04": f"{url}/B04.tif"}, _product(), transform, shape
+                )
+            except Exception as exc:  # noqa: BLE001 (the test reports what it was)
+                raised.append(exc)
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(timeout=30)
+        silent.close()
+        assert not reader.is_alive(), "the read was still waiting after 30 s"
+        assert len(raised) == 1 and isinstance(raised[0], OSError), raised
