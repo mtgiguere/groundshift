@@ -143,9 +143,10 @@ ETHIOPIA = [33.0, 3.0, 48.0, 15.0]
 class _Catalog:
     """Planetary Computer and the scene reader stood in. scenes maps a year to its
     scenes, {scene id: {(row, col): (red, nir)}} on Ethiopia's cells; a search for
-    another year finds nothing. Scenes named in elsewhere link to an s3:// bucket."""
+    another year finds nothing. Scenes named in elsewhere link to an s3:// bucket;
+    platforms names a scene's satellite (else Landsat 8 after 2012, Landsat 5 before)."""
 
-    def __init__(self, monkeypatch, scenes, expires_in=3600.0, elsewhere=()):
+    def __init__(self, monkeypatch, scenes, expires_in=3600.0, elsewhere=(), platforms=None):
         import sys
         import time
         import types
@@ -155,6 +156,7 @@ class _Catalog:
 
         self.scenes, self.opened, self.searches, self.reads, self.tokens = scenes, [], [], [], 0
         self.elsewhere = elsewhere
+        self.platforms = platforms or {}
 
         def token():
             self.tokens += 1
@@ -187,7 +189,11 @@ class _Catalog:
                     )
                     for key in ("red", "nir08", "qa_pixel")
                 },
-                properties={"platform": "landsat-8" if year > 2012 else "landsat-5"},
+                properties={
+                    "platform": self.platforms.get(
+                        scene, "landsat-8" if year > 2012 else "landsat-5"
+                    )
+                },
             )
             for scene in self.scenes.get(year, {})
         ]
@@ -323,7 +329,8 @@ class TestTheDownload:
         # and harmonized without reading them again.
         scenes = {1985: self.SCENES[1985], 2015: {"a15": {(0, 0): (0.1, 0.3), (2, 3): (0.2, 0.3)}}}
         _Catalog(monkeypatch, scenes)
-        download_landsat("ethiopia", dest_dir=tmp_path, end_year=2015)
+        # TM and OLI with no ETM+ between them: no line could be fitted to join them.
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=2015, harmonize="none")
         with np.load(tmp_path / "years" / "landsat_scenes_ethiopia_2015.npz") as kept:
             order = np.argsort(kept["cells"])
             np.testing.assert_array_equal(kept["cells"][order], [0, 2 * 150 + 3])
@@ -400,6 +407,79 @@ class TestTheDownload:
             tags = ds.tags()
         assert (tags["years_with_scenes"], tags["scenes"]) == ("1", "3")
         assert "z85" in tags["set_aside"]
+
+
+def _bands(ndvi):
+    """(red, nir) giving the NDVI, red 0.1."""
+    return 0.1, 0.1 * (1 + ndvi) / (1 - ndvi)
+
+
+_ETM, _OLI = "LE07_L2SP_168055_20150310_x_02_", "LC08_L2SP_168055_20150318_x_02_"
+_OVERLAP = {(0, 0): 0.30, (0, 1): 0.40, (0, 2): 0.50}
+_ONE_SCALE_SCENES = {
+    2015: {
+        **{
+            f"{_ETM}{n}": {**{c: _bands(v) for c, v in _OVERLAP.items()}, (1, 0): _bands(0.4)}
+            for n in "ab"
+        },
+        **{f"{_OLI}{n}": {c: _bands(v + 0.03) for c, v in _OVERLAP.items()} for n in "ab"},
+    },
+    2016: {"LC08_L2SP_168055_20160318_x_02_c": {(1, 0): _bands(0.43)}},
+}
+_ONE_SCALE_PLATFORMS = {f"{_ETM}{n}": "landsat-7" for n in "ab"}
+
+
+class TestOneScale:
+    """ETM+ and OLI in March 2015 on three cells, OLI 0.03 above; ETM+ alone saw a
+    fourth cell in 2015 (0.40) and OLI alone in 2016 (0.43): on one scale its
+    trend is flat, as delivered it greens by 0.03 a year."""
+
+    SCENES, PLATFORMS = _ONE_SCALE_SCENES, _ONE_SCALE_PLATFORMS
+
+    def _run(self, monkeypatch, tmp_path, **options):
+        import rasterio
+
+        _Catalog(monkeypatch, self.SCENES, platforms=self.PLATFORMS)
+        monkeypatch.setattr("scripts.ingest.download_landsat._FIRST_YEAR", 2015)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=2016, **options)
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            return float(_written(tmp_path).values[1, 0]), ds.tags()
+
+    def test_by_default_the_region_fits_its_own_line_onto_olis_scale(self, monkeypatch, tmp_path):
+        slope, tags = self._run(monkeypatch, tmp_path, min_pairs=3)
+        assert slope == pytest.approx(0.0, abs=1e-5)
+        assert tags["harmonize"] == "region"
+        assert "ETM+ to OLI +0.0300 + 1.0000 x" in tags["sensors"]
+
+    def test_roy_et_als_line_can_be_chosen(self, monkeypatch, tmp_path):
+        slope, tags = self._run(monkeypatch, tmp_path, harmonize="roy2016")
+        assert slope == pytest.approx(0.43 - (0.0235 + 0.9723 * 0.40), abs=1e-5)
+        assert "Roy et al. 2016" in tags["sensors"]
+
+    def test_the_sensors_can_be_left_as_delivered(self, monkeypatch, tmp_path):
+        slope, tags = self._run(monkeypatch, tmp_path, harmonize="none")
+        assert slope == pytest.approx(0.03, abs=1e-5)
+        assert "not harmonized" in tags["sensors"]
+
+    def test_too_few_overlap_months_stop_the_run_after_the_years_are_kept(
+        self, monkeypatch, tmp_path
+    ):
+        with pytest.raises(ValueError, match="roy2016"):
+            self._run(monkeypatch, tmp_path)  # 3 cell-months, 1000 asked
+        assert (tmp_path / "years" / "landsat_scenes_ethiopia_2016.npz").exists()
+
+    def test_the_script_takes_the_choice(self, monkeypatch):
+        import sys
+
+        import scripts.ingest.download_landsat as module
+
+        seen = {}
+        monkeypatch.setattr(module, "download_landsat", lambda **k: seen.update(k))
+        monkeypatch.setattr(
+            sys, "argv", ["download_landsat.py", "--harmonize", "roy2016", "--min-pairs", "50"]
+        )
+        module.main()
+        assert (seen["harmonize"], seen["min_pairs"]) == ("roy2016", 50)
 
 
 class TestTheToken:

@@ -1,9 +1,8 @@
 """Compare Landsat's sensors where they overlap, on the download's kept scenes.
 
 TM (Landsat 4 and 5), ETM+ (Landsat 7) and OLI (Landsat 8 and 9) read NDVI
-differently: their bands differ (Roy et al. 2016, Remote Sensing of Environment
-185:57-70), and Collection 2 corrects the atmosphere with LEDAPS for TM and ETM+
-and LaSRC for OLI. A trend over 1985 onwards crosses those changes. This script
+differently (groundshift/core/imagery/landsat_sensors.py says how, and how the
+Landsat download puts them on one scale). This script
 reads the scenes scripts/ingest/download_landsat.py keeps (data/landsat/years/),
 and, in each month two sensors both saw a cell, takes each sensor's median NDVI
 there (the month from each scene's id). It fits the second on the first
@@ -21,78 +20,14 @@ Usage:
 """
 
 import argparse
-from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
-SENSOR = {
-    "landsat-4": "TM",
-    "landsat-5": "TM",
-    "landsat-7": "ETM+",
-    "landsat-8": "OLI",
-    "landsat-9": "OLI",
-}
-PAIRS = (("TM", "ETM+"), ("ETM+", "OLI"))
-
-# Roy et al. (2016) Table 3, surface NDVI, ETM+ to OLI, NDVI 0-1, 28,056,271 pixel
-# pairs over the conterminous US, 2013-2014, both sensors corrected by LEDAPS
-# (read in the NIH author manuscript, PMC6999663).
-ROY_2016 = {"ols": (0.0235, 0.9723), "rma": (0.0149, 1.0035)}
+from groundshift.core.imagery.landsat_sensors import PAIRS, ROY_2016, fit, paired
 
 _DATA_DIR = Path(__file__).parents[1] / "data" / "landsat"
-
-
-def _month(scene_id: str) -> int:
-    """The month a Landsat Collection 2 scene was taken, from its id
-    (e.g. LC08_L2SP_168055_20231229_20240108_02_T1)."""
-    return int(scene_id.split("_")[3][4:6])
-
-
-def _medians(kept: Mapping[str, np.ndarray], sensor: str) -> pd.DataFrame:
-    """Each cell's median NDVI over the sensor's scenes in each month, and how many
-    scenes, indexed by (cell, month)."""
-    red, nir = kept["red"].astype(float), kept["nir"].astype(float)
-    sensors = np.array([SENSOR.get(p, p) for p in kept["platforms"][kept["scene"]]])
-    months = np.array([_month(s) for s in kept["scene_ids"]])[kept["scene"]]
-    mine = sensors == sensor
-    ndvi = pd.Series(((nir - red) / (nir + red))[mine])
-    grouped = ndvi.groupby([kept["cells"][mine], months[mine]])
-    return pd.DataFrame({"median": grouped.median(), "scenes": grouped.size()})
-
-
-def paired(
-    kept: Mapping[str, np.ndarray], first: str, second: str, min_scenes: int = 2
-) -> tuple[np.ndarray, np.ndarray]:
-    """The two sensors' median NDVI in each cell and month both saw in at least
-    min_scenes scenes, where both medians lie in 0-1 (the range Roy et al. fitted)."""
-    a, b = _medians(kept, first), _medians(kept, second)
-    both = a.join(b, how="inner", lsuffix="_a", rsuffix="_b")
-    keep = (
-        (both["scenes_a"] >= min_scenes)
-        & (both["scenes_b"] >= min_scenes)
-        & both["median_a"].between(0, 1)
-        & both["median_b"].between(0, 1)
-    )
-    return both.loc[keep, "median_a"].to_numpy(), both.loc[keep, "median_b"].to_numpy()
-
-
-def fit(x: np.ndarray, y: np.ndarray) -> dict:
-    """y on x: ordinary least squares and reduced major axis, as (intercept, slope),
-    with Pearson's r and the number of points."""
-    mx, my = x.mean(), y.mean()
-    sx, sy = x.std(), y.std()
-    r = float(((x - mx) * (y - my)).mean() / (sx * sy))
-    ols = r * sy / sx
-    rma = np.sign(r) * sy / sx
-    return {
-        "ols": (float(my - ols * mx), float(ols)),
-        "rma": (float(my - rma * mx), float(rma)),
-        "r": r,
-        "n": int(x.size),
-    }
 
 
 def _line(name, coefficients, first, second):

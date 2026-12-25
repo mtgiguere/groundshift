@@ -8,8 +8,11 @@ cell the mean reflectance of its clear pixels: those whose QA_PIXEL flags no fil
 cloud, cloud dilation, cirrus, cloud shadow or snow
 (groundshift/core/imagery/scene_reader.py). Each year's scenes are kept, cell by
 cell with their sensor, in data/landsat/years/: a stopped run picks up where it
-stopped, and the sensors can be compared without reading them again. A year's
-NDVI is each cell's median of its scenes' NDVI. An OLS line is fitted per cell
+stopped, and the sensors can be compared without reading them again. TM, ETM+
+and OLI read NDVI differently, so each scene's NDVI is put on the newest sensor's
+scale first (--harmonize: by default by lines fitted on the region's own overlap;
+groundshift/core/imagery/landsat_sensors.py). A year's NDVI is each cell's median
+of its scenes' NDVI. An OLS line is fitted per cell
 over the years it was seen, and the slope is saved as a GeoTIFF to
 data/landsat/landsat_ndvi_trend_{region}.tif, with how it was made in its tags.
 
@@ -43,6 +46,15 @@ import rioxarray  # noqa: F401  (gives xarray the .rio GeoTIFF writer)
 import xarray as xr
 
 from groundshift.core.imagery import scene_reader
+from groundshift.core.imagery.landsat_sensors import (
+    SENSOR,
+    Harmonization,
+    as_delivered,
+    fit_region,
+    record_ndvi,
+    record_sensors,
+    roy_2016,
+)
 from groundshift.core.imagery.scene_reader import (
     Product,
     cell_centres,
@@ -253,10 +265,47 @@ def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
     }
 
 
-def _year_ndvi(records: dict[str, np.ndarray], bbox: list[float], year: int) -> xr.DataArray:
-    """The year's NDVI on the region's cells: each cell's median of its scenes' NDVI."""
+HARMONIZE = ("region", "roy2016", "none")
+# Fewest cell-months two sensors must share for a region to fit its own line: a
+# Groundshift choice, no source sets it. Ethiopia had 66,901 (TM and ETM+) and
+# 256,727 (ETM+ and OLI, 2013-2016); 1,000 stops only a fit on a handful of months.
+_MIN_PAIRS = 1000
+
+
+def _harmonization(choice: str, paths: list[Path], min_pairs: int) -> Harmonization:
+    """How the run's sensors are put on one scale, from the kept years at paths."""
+    present = set()
+    for path in paths:
+        with np.load(path) as kept:
+            present |= {SENSOR.get(p, p) for p in kept["platforms"].tolist()}
+    if choice == "none":
+        return as_delivered()
+    if choice == "roy2016":
+        return roy_2016(present)
+    if choice != "region":
+        raise ValueError(f"--harmonize is one of {', '.join(HARMONIZE)}, not {choice!r}")
+
+    def kept_years():
+        for path in paths:
+            with np.load(path) as kept:
+                yield {key: kept[key] for key in kept.files}
+
+    return fit_region(kept_years(), present, min_pairs=min_pairs)
+
+
+def _year_ndvi(
+    records: dict[str, np.ndarray],
+    bbox: list[float],
+    year: int,
+    harmonization: Harmonization | None = None,
+) -> xr.DataArray:
+    """The year's NDVI on the region's cells: each cell's median of its scenes' NDVI,
+    each scene's first put on one scale by harmonization (as delivered without)."""
     _, shape = region_grid(bbox)
-    ndvi = median_by_cell(records["cells"], _compute_ndvi(records["red"], records["nir"]), shape)
+    ndvi = record_ndvi(records)
+    if harmonization is not None:
+        ndvi = harmonization.apply(ndvi, record_sensors(records))
+    ndvi = median_by_cell(records["cells"], ndvi, shape)
     _refuse_impossible_ndvi(ndvi, str(year))
     y, x = cell_centres(bbox)
     return xr.DataArray(ndvi.astype("float32"), dims=("y", "x"), coords={"y": y, "x": x})
@@ -268,13 +317,19 @@ def download_landsat(
     end_year: int = 2023,
     max_cloud_cover: float = 30.0,
     workers: int = 16,
+    harmonize: str = "region",
+    min_pairs: int = _MIN_PAIRS,
 ) -> None:
     """Download Landsat NDVI trend surface for the named region.
 
     Skips download if landsat_ndvi_trend_{region}.tif already exists. A year kept
-    in data/landsat/years/ under the same settings is not read again.
+    in data/landsat/years/ under the same settings is not read again. harmonize
+    puts the sensors on one scale: "region" fits lines on the region's own overlap
+    (at least min_pairs cell-months a pair of sensors), "roy2016" uses Roy et al.
+    (2016), "none" leaves them as delivered.
     Requires pystac-client: pip install groundshift[ingest]
-    Raises RuntimeError when no year has a scene.
+    Raises RuntimeError when no year has a scene, and ValueError, once the years are
+    kept, when the region has too few cell-months to fit its own line.
     """
     try:
         import pystac_client
@@ -296,7 +351,7 @@ def download_landsat(
     print(f"Querying Landsat C2 L2 scenes for {region}, {_FIRST_YEAR}-{end_year}...")
     catalog = pystac_client.Client.open(_STAC_URL)
     signer = _Signer()
-    years, total, set_aside = [], 0, []
+    kept_years, total, set_aside = [], 0, []
     for year in range(_FIRST_YEAR, end_year + 1):
         path = _year_path(dest_dir, region, year)
         records = _kept_year(path, settings)
@@ -316,12 +371,20 @@ def download_landsat(
         if not records["scene_ids"].size:
             continue
         total += records["scene_ids"].size
-        years.append(_year_ndvi(records, bbox, year).expand_dims(time=[year]))
-    if not years:
+        kept_years.append((year, path))
+    if not kept_years:
         raise RuntimeError(
             f"No Landsat scenes found for {region} ({_FIRST_YEAR}-{end_year}) "
             f"with cloud cover < {max_cloud_cover}%. Try a higher cloud cover threshold."
         )
+
+    harmonization = _harmonization(harmonize, [path for _, path in kept_years], min_pairs)
+    print(f"  Sensors {harmonization.method}")
+    years = []
+    for year, path in kept_years:
+        with np.load(path) as kept:
+            records = {key: kept[key] for key in kept.files}
+        years.append(_year_ndvi(records, bbox, year, harmonization).expand_dims(time=[year]))
 
     print("  Fitting per-cell OLS trend...")
     # Every year is read onto the same cells; join="exact" refuses any that differ.
@@ -337,7 +400,8 @@ def download_landsat(
         "cloud shadow or snow)",
         "composite": "OLS slope of each cell's yearly NDVI (NDVI per year) over the years "
         f"it was seen; {_METHOD}",
-        "sensors": "TM, ETM+ and OLI as delivered: not yet harmonized",
+        "harmonize": harmonize,
+        "sensors": harmonization.method,
         "made_by": f"scripts/ingest/download_landsat.py on {date.today().isoformat()}",
         # USGS asks for "a statement of the data source" (USGS FAQ, "Are there any
         # restrictions on the use or redistribution of Landsat data?").
@@ -350,7 +414,7 @@ def download_landsat(
     print("Landsat download complete.")
 
 
-if __name__ == "__main__":
+def main() -> None:
     parser = argparse.ArgumentParser(description="Download Landsat NDVI trend surface.")
     parser.add_argument("--region", default="ethiopia", choices=list(_REGION_BBOX))
     parser.add_argument("--end-year", type=int, default=2023)
@@ -358,10 +422,32 @@ if __name__ == "__main__":
     # Reads wait on the network, not the processor: 16 at once read Sentinel-2
     # at 8.8 scenes a second, 8 at 5.4 (December 2026).
     parser.add_argument("--workers", type=int, default=16, help="scenes read at once")
-    args = parser.parse_args()
-    download_landsat(
-        region=args.region,
-        end_year=args.end_year,
-        max_cloud_cover=args.max_cloud_cover,
-        workers=args.workers,
+    parser.add_argument(
+        "--harmonize",
+        default="region",
+        choices=HARMONIZE,
+        help="put TM, ETM+ and OLI on one scale: region (lines fitted on the region's own "
+        "overlap, the default), roy2016 (Roy et al. 2016) or none",
     )
+    parser.add_argument(
+        "--min-pairs",
+        type=int,
+        default=_MIN_PAIRS,
+        help=f"cell-months two sensors must share to fit the region's line ({_MIN_PAIRS})",
+    )
+    args = parser.parse_args()
+    try:
+        download_landsat(
+            region=args.region,
+            end_year=args.end_year,
+            max_cloud_cover=args.max_cloud_cover,
+            workers=args.workers,
+            harmonize=args.harmonize,
+            min_pairs=args.min_pairs,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+if __name__ == "__main__":
+    main()
