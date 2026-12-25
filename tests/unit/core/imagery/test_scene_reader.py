@@ -242,3 +242,39 @@ class TestReadingManyScenes:
         with pytest.raises(ValueError, match="x16"):
             read_scenes(self.SCENES[:1], _product(), transform, shape)
         assert len(tries) == 1
+
+    def test_scenes_are_warped_one_at_a_time(self, monkeypatch, tmp_path):
+        # rasterio 1.5.0's reproject from arrays warned "Dataset has no geotransform"
+        # once in about 700 threaded calls (177 scenes over Lake Tana, four passes),
+        # never one at a time: the reads run in threads, the warps do not.
+        import threading
+        import time
+
+        from groundshift.core.imagery import scene_reader
+
+        red = np.full((100, 100), 1000, dtype="uint16")
+        quality = np.full((100, 100), CLEAR, dtype="uint8")
+        scenes = []
+        for n in range(6):
+            folder = tmp_path / str(n)
+            folder.mkdir()
+            scenes.append((str(n), _scene(folder, red, quality)))
+        running, most, lock = [0], [0], threading.Lock()
+        real = scene_reader.reproject
+
+        def counting(*args, **kwargs):
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            time.sleep(0.02)
+            try:
+                return real(*args, **kwargs)
+            finally:
+                with lock:
+                    running[0] -= 1
+
+        monkeypatch.setattr(scene_reader, "reproject", counting)
+        transform, shape = region_grid(REGION)
+        cells, _, _ = read_scenes(scenes, _product(), transform, shape, workers=6)
+        assert most[0] == 1
+        assert cells.size == 6

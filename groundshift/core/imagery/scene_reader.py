@@ -18,6 +18,7 @@ against full-resolution masking, cited where they are set.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,6 +33,14 @@ from rasterio.warp import reproject
 
 RESOLUTION = 0.1
 _DECIMALS = 6
+
+# rasterio 1.5.0's reproject from arrays warned "Dataset has no geotransform" once
+# in about 700 threaded calls (177 Sentinel-2 scenes over Lake Tana, four passes,
+# December 2026), never one at a time. Threaded and serial results were the same
+# in the passes compared, but an array without its georeferencing would put a
+# scene's cells nowhere, so scenes are read in threads and warped one at a time:
+# a warp onto the cells takes milliseconds, a read most of a second.
+_WARP_LOCK = threading.Lock()
 
 # Remote reads: no directory listing per file, and GDAL retries a busy server.
 _GDAL_ENV = {
@@ -108,17 +117,18 @@ def read_scene(
                 valid &= (values >= product.valid[0]) & (values <= product.valid[1])
             source[~valid] = np.nan
             cells = np.full(shape, np.nan, dtype="float32")
-            reproject(
-                source,
-                cells,
-                src_transform=src_transform,
-                src_crs=crs,
-                src_nodata=np.nan,
-                dst_transform=transform,
-                dst_crs="EPSG:4326",
-                dst_nodata=np.nan,
-                resampling=Resampling.average,
-            )
+            with _WARP_LOCK:
+                reproject(
+                    source,
+                    cells,
+                    src_transform=src_transform,
+                    src_crs=crs,
+                    src_nodata=np.nan,
+                    dst_transform=transform,
+                    dst_crs="EPSG:4326",
+                    dst_nodata=np.nan,
+                    resampling=Resampling.average,
+                )
             out[name] = cells * product.scale + product.offset
     return out
 
