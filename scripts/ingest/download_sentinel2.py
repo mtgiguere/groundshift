@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+import rioxarray  # noqa: F401  (gives xarray the .rio GeoTIFF writer)
 import xarray as xr
 
 from groundshift.core.imagery import scene_reader

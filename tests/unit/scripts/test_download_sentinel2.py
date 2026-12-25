@@ -215,3 +215,16 @@ class TestTheDownload:
         assert (tags["year"], tags["max_cloud_cover"], tags["scenes"]) == ("2023", "20.0", "3")
         assert "4, 5, 6" in tags["clear"]
         assert "median" in tags["composite"]
+
+
+def test_the_script_brings_its_own_geotiff_writer():
+    # The tests import rioxarray, which gives xarray its .rio writer; the script
+    # did not, so a real run failed at the end, after reading every scene.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = "import sys, scripts.ingest.download_sentinel2; print('rioxarray' in sys.modules)"
+    root = Path(__file__).parents[3]
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert out.stdout.strip() == "True", out.stderr

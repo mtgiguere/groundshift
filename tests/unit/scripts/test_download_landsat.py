@@ -433,3 +433,16 @@ class TestTheToken:
             _HttpsOnlyRedirect().redirect_request(
                 request, None, 302, "Found", {}, "http://elsewhere/token"
             )
+
+
+def test_the_script_brings_its_own_geotiff_writer():
+    # The tests import rioxarray, which gives xarray its .rio writer; the script
+    # did not, so a real run failed at the end, after reading every scene.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = "import sys, scripts.ingest.download_landsat; print('rioxarray' in sys.modules)"
+    root = Path(__file__).parents[3]
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert out.stdout.strip() == "True", out.stderr
