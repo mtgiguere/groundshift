@@ -1,0 +1,222 @@
+"""Satellite scenes read onto a region's 0.1 degree cells, with clouds left out.
+
+A scene's cell value is the mean reflectance of its clear pixels in the cell.
+Reading every pixel is out of reach: a year of Sentinel-2 over Ethiopia is 15,077
+scenes of 120 million pixels a band. Cloud-optimised GeoTIFFs carry overviews
+(the same image at 2, 4, 8 ... times coarser), and each layer is read at a named
+overview instead. Each pixel's quality flag (Sentinel-2's scene classification,
+Landsat's QA_PIXEL) is read at the overview of the same pixel size, and pixels
+not flagged clear are left out before the average.
+
+The two are made differently, and that limits the mask. A quality overview is a
+sample (one pixel's flag), and a reflectance overview mixes the pixels around it
+(Landsat's are their mean; Sentinel-2's a smoothing kernel), so a cloud's edge can
+leak into pixels flagged clear beside it. Product.grow leaves out that many
+pixels around each flagged one. The downloads' settings come from a measurement
+against full-resolution masking, cited where they are set.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+import rasterio
+from affine import Affine
+from rasterio.enums import Resampling
+from rasterio.warp import reproject
+
+RESOLUTION = 0.1
+_DECIMALS = 6
+
+# Remote reads: no directory listing per file, and GDAL retries a busy server.
+_GDAL_ENV = {
+    "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+    "GDAL_HTTP_USERAGENT": "groundshift-ingest",
+    "GDAL_HTTP_MAX_RETRY": "4",
+    "GDAL_HTTP_RETRY_DELAY": "2",
+}
+
+
+@dataclass(frozen=True)
+class Product:
+    """How to read one product's scenes.
+
+    bands maps the names the caller uses to the item's asset keys; quality is the
+    quality layer's asset key, and clear turns its values into True where a pixel
+    is clear. band_overview and quality_overview are the overview factors read
+    (1 is full resolution): the quality layer's must give it the bands' pixels.
+    Reflectance is value * scale + offset; values outside valid (inclusive, in the
+    file's numbers) are left out. grow leaves out that many pixels around each
+    pixel not flagged clear.
+    """
+
+    bands: Mapping[str, str]
+    quality: str
+    band_overview: int
+    quality_overview: int
+    scale: float
+    offset: float
+    clear: Callable[[np.ndarray], np.ndarray]
+    valid: tuple[float, float] | None = None
+    grow: int = 0
+
+
+def region_grid(bbox: list[float]) -> tuple[Affine, tuple[int, int]]:
+    """The region's 0.1 degree grid: its transform from the north-west corner, and
+    its shape (rows north to south, columns west to east)."""
+    west, south, east, north = bbox
+    shape = (round((north - south) / RESOLUTION), round((east - west) / RESOLUTION))
+    return Affine(RESOLUTION, 0.0, west, 0.0, -RESOLUTION, north), shape
+
+
+def cell_centres(bbox: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    """The region's cell centres (y north to south, x west to east), rounded to
+    six decimals so the same cell has the same label whatever the arithmetic."""
+    transform, (rows, cols) = region_grid(bbox)
+    y = transform.f + (np.arange(rows) + 0.5) * transform.e
+    x = transform.c + (np.arange(cols) + 0.5) * transform.a
+    return np.round(y, _DECIMALS), np.round(x, _DECIMALS)
+
+
+def read_scene(
+    hrefs: Mapping[str, str], product: Product, transform: Affine, shape: tuple[int, int]
+) -> dict[str, np.ndarray]:
+    """Each band's mean clear reflectance per cell of the grid, NaN where the scene
+    has no clear pixel. hrefs maps the item's asset keys to readable links."""
+    with rasterio.Env(**_GDAL_ENV):
+        flags, _, _, _ = _read(hrefs[product.quality], product.quality_overview)
+        keep = np.asarray(product.clear(flags), dtype=bool)
+        if product.grow:
+            keep = ~_grow(~keep, product.grow)
+        out = {}
+        for name, asset in product.bands.items():
+            values, src_transform, crs, nodata = _read(hrefs[asset], product.band_overview)
+            if values.shape != keep.shape:
+                raise ValueError(
+                    f"The quality layer {product.quality} at x{product.quality_overview} is "
+                    f"{keep.shape} pixels, and {asset} at x{product.band_overview} is "
+                    f"{values.shape}: the quality layer must be read on the bands' pixels."
+                )
+            source = values.astype("float32")
+            valid = keep if nodata is None else keep & (values != nodata)
+            if product.valid is not None:
+                valid &= (values >= product.valid[0]) & (values <= product.valid[1])
+            source[~valid] = np.nan
+            cells = np.full(shape, np.nan, dtype="float32")
+            reproject(
+                source,
+                cells,
+                src_transform=src_transform,
+                src_crs=crs,
+                src_nodata=np.nan,
+                dst_transform=transform,
+                dst_crs="EPSG:4326",
+                dst_nodata=np.nan,
+                resampling=Resampling.average,
+            )
+            out[name] = cells * product.scale + product.offset
+    return out
+
+
+def read_scenes(
+    scenes: Sequence[tuple[str, Mapping[str, str]]],
+    product: Product,
+    transform: Affine,
+    shape: tuple[int, int],
+    *,
+    sign: Callable[[str], str] = lambda href: href,
+    workers: int = 8,
+    attempts: int = 3,
+) -> tuple[np.ndarray, dict[str, np.ndarray], int]:
+    """Read (id, {asset key: link}) scenes onto the grid, workers at a time.
+
+    Returns the flat cell index of every scene's cell where all bands have a value,
+    the bands' values there, and the position in scenes of the scene each came
+    from. Links pass through sign
+    as they are read (a token may expire during a long run). A read that fails on
+    the network is tried again, attempts times in all; then the run stops naming
+    the scene, rather than leave it out unsaid. A ValueError (a wrong setting) is
+    not tried again.
+    """
+
+    def one(position):
+        scene_id, hrefs = scenes[position]
+        for attempt in range(1, attempts + 1):
+            try:
+                signed = {key: sign(href) for key, href in hrefs.items()}
+                bands = read_scene(signed, product, transform, shape)
+                break
+            except OSError as exc:
+                if attempt == attempts:
+                    raise RuntimeError(
+                        f"Scene {scene_id} could not be read in {attempts} attempts: {exc}"
+                    ) from exc
+        seen = np.logical_and.reduce([np.isfinite(v) for v in bands.values()])
+        cells = np.flatnonzero(seen)
+        values = {name: np.asarray(v).ravel()[cells] for name, v in bands.items()}
+        return cells, values, np.full(cells.size, position, dtype=np.int32)
+
+    cells, values, origin = [], {name: [] for name in product.bands}, []
+    started, step = time.monotonic(), max(1, len(scenes) // 20)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(one, position) for position in range(len(scenes))]
+        try:
+            for done, future in enumerate(as_completed(futures), start=1):
+                scene_cells, scene_values, scene_origin = future.result()
+                cells.append(scene_cells)
+                origin.append(scene_origin)
+                for name in values:
+                    values[name].append(scene_values[name])
+                if done % step == 0 or done == len(scenes):
+                    print(f"    {done}/{len(scenes)} scenes ({time.monotonic() - started:.0f} s)")
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+    if not cells:
+        empty = np.empty(0, dtype=np.int32)
+        return empty, {name: np.empty(0) for name in values}, empty
+    return (
+        np.concatenate(cells),
+        {name: np.concatenate(v) for name, v in values.items()},
+        np.concatenate(origin),
+    )
+
+
+def median_by_cell(cells: np.ndarray, values: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+    """Each cell's median of the values recorded for it (cells are flat indices into
+    shape); NaN for a cell with none."""
+    grid = np.full(shape[0] * shape[1], np.nan)
+    medians = pd.Series(values).groupby(cells).median()
+    grid[medians.index.to_numpy()] = medians.to_numpy()
+    return grid.reshape(shape)
+
+
+def _read(href: str, factor: int):
+    """The layer's first band at overview factor (1: full resolution), with the
+    overview's transform, the CRS and the nodata value."""
+    with rasterio.open(href) as ds:
+        if factor == 1:
+            return ds.read(1), ds.transform, ds.crs, ds.nodata
+        overviews = ds.overviews(1)
+        if factor not in overviews:
+            raise ValueError(f"{href} has no x{factor} overview; it has {overviews}.")
+        level = overviews.index(factor)
+    with rasterio.open(href, OVERVIEW_LEVEL=level) as ov:
+        return ov.read(1), ov.transform, ov.crs, ov.nodata
+
+
+def _grow(mask: np.ndarray, pixels: int) -> np.ndarray:
+    """mask with each True spread to the pixels within pixels of it (a square)."""
+    padded = np.pad(mask, pixels)
+    out = np.zeros_like(mask)
+    rows, cols = mask.shape
+    for di in range(2 * pixels + 1):
+        for dj in range(2 * pixels + 1):
+            out |= padded[di : di + rows, dj : dj + cols]
+    return out
