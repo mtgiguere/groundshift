@@ -44,8 +44,12 @@ _DECIMALS = 6
 _WARP_LOCK = threading.Lock()
 
 # GDAL's words for a file the server says is not there (its curl reader writes
-# "HTTP response code: %d"): a scene the catalog lists but the store does not hold.
+# "HTTP response code: %d"), and for one it holds that is not a GeoTIFF: scenes
+# the catalog lists whose file the store does not hold readable. Planetary Computer
+# answered 404 for LC09_L2SP_171058_20221121's files and held an HTML page of
+# 14,407 bytes as LC08_L2SP_168052_20221108's QA_PIXEL.TIF (December 2026).
 _NOT_FOUND = re.compile(r"HTTP response code: 404\b")
+_NOT_A_GEOTIFF = re.compile(r"not recognized as being in a supported file format")
 
 # Remote reads: no directory listing per file, and GDAL retries a busy server. A
 # file's header (one directory per overview) is fetched in one 64 KB request, not
@@ -175,7 +179,10 @@ def describe_set_aside(scene_ids: Sequence[str], listed: int = 20) -> str:
 def describe_missing(scene_ids: Sequence[str], listed: int = 20) -> str:
     """A file tag naming the scenes read_scenes found missing (the first listed)."""
     return _describe(
-        scene_ids, "the catalog lists but its store answered 404 Not Found for", listed
+        scene_ids,
+        "the catalog lists whose file the store does not hold readable (404 Not Found, "
+        "or a file that is not a GeoTIFF)",
+        listed,
     )
 
 
@@ -203,13 +210,15 @@ def read_scenes(
 
     Returns the flat cell index of every scene's cell where all bands have a value,
     the bands' values there, the position in scenes of the scene each came from,
-    and the ids of scenes the store does not hold. Links pass through sign as they
-    are read (a token may expire during a long run). A scene whose file the server
-    answers 404 Not Found for is listed by the catalog but not held by the store:
-    trying again cannot help, so it is set aside, not tried again, and returned
-    for the caller to name. Any other read that fails on the network is tried
-    again, attempts times in all; then the run stops naming the scene, rather than
-    leave it out unsaid. A ValueError (a wrong setting) is not tried again.
+    and the ids of scenes the store does not hold readable. Links pass through sign
+    as they are read (a token may expire during a long run). A scene whose file the
+    server answers 404 Not Found for is listed by the catalog but not held by the
+    store: trying again cannot help, so it is set aside at once and returned for
+    the caller to name. A file that is not a GeoTIFF is tried again (a damaged
+    transfer could look the same), then set aside likewise. Any other read that
+    fails on the network is tried again, attempts times in all; then the run stops
+    naming the scene, rather than leave it out unsaid. A ValueError (a wrong
+    setting) is not tried again.
     """
 
     def one(position):
@@ -221,6 +230,8 @@ def read_scenes(
                 break
             except OSError as exc:
                 if _NOT_FOUND.search(str(exc)):
+                    return None
+                if attempt == attempts and _NOT_A_GEOTIFF.search(str(exc)):
                     return None
                 if attempt == attempts:
                     raise RuntimeError(

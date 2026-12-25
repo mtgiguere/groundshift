@@ -175,7 +175,7 @@ def download_sentinel2(
         scenes, _PRODUCT, transform, shape, workers=workers
     )
     if missing:
-        print(f"  {len(missing)} scenes the store does not hold (404 Not Found): left out")
+        print(f"  {len(missing)} scenes the store does not hold readable: left out")
     red = median_by_cell(cells, values["red"], shape)
     nir = median_by_cell(cells, values["nir"], shape)
     ndvi = _ndvi_from_bands(red, nir)

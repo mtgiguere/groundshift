@@ -373,7 +373,7 @@ def download_landsat(
                 continue
             aside, lost = records["set_aside"].size, records["missing"].size
             note = f" ({aside} set aside: links not https)" if aside else ""
-            note += f" ({lost} not held by the store: 404 Not Found)" if lost else ""
+            note += f" ({lost} not held readable by the store: left out)" if lost else ""
             print(f"  {year}: {records['scene_ids'].size} scenes{note}")
             path.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(path, settings=np.array(settings), year=np.array(year), **records)

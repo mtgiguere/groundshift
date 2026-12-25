@@ -254,6 +254,29 @@ class TestReadingManyScenes:
         assert tries.count("b_red") == 1
         assert set(scene.tolist()) == {0} and cells.size == 3
 
+    def test_a_file_that_is_not_a_geotiff_is_tried_again_then_set_aside(self, monkeypatch):
+        # Planetary Computer holds an HTML page of 14,407 bytes under the name of
+        # LC08_L2SP_168052_20221108's QA_PIXEL.TIF (December 2026). A damaged
+        # transfer could look the same, so it is tried again first.
+        import rasterio.errors
+
+        tries = []
+
+        def read(hrefs, product, transform, shape):
+            tries.append(hrefs["B04"])
+            if hrefs["B04"] == "b_red":
+                raise rasterio.errors.RasterioIOError(
+                    "'/vsicurl/https://store/b/QA.TIF' not recognized as being in a "
+                    "supported file format."
+                )
+            return {"red": np.full(shape, 0.1)}
+
+        self._reader(monkeypatch, read)
+        transform, shape = region_grid(REGION)
+        _, _, _, missing = read_scenes(self.SCENES, _product(), transform, shape)
+        assert missing == ["b"]
+        assert tries.count("b_red") == 3
+
     def test_other_http_errors_are_tried_again(self, monkeypatch):
         tries = []
 
