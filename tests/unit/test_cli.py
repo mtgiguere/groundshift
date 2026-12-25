@@ -372,6 +372,22 @@ class TestRunDescribe:
                 run_describe(self._args(imagery=["landsat"]))
         assert "trend" in capsys.readouterr().out.lower()
 
+    def test_the_trend_is_counted_on_the_regions_scored_cells(self, capsys):
+        # The Landsat file covers the region's whole box (Ethiopia's takes in parts
+        # of its neighbours: 18,000 cells against 6,015 scored), as the divergence
+        # is reported on the score's cells.
+        from groundshift.models.trend_result import TrendResult
+
+        result = _fake_describe_result()
+        score = xr.DataArray(np.array([[0.5, np.nan], [0.3, 0.6]]))
+        result.suitability = SuitabilityResult(score=score, confidence=score)
+        result.trend = TrendResult(slope=xr.DataArray(np.array([[-0.002, 0.009], [0.003, -0.001]])))
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args(imagery=["landsat"]))
+        out = capsys.readouterr().out
+        assert "mean=+0.0000  declining=2  improving=1 of the region's scored cells" in out
+
     def test_both_imagery_sources_print_divergence_and_trend(self, capsys):
         from groundshift.models.divergence_result import DivergenceResult
         from groundshift.models.trend_result import TrendResult

@@ -64,6 +64,7 @@ from groundshift.core.envelope.worldclim_monthly_provider import (
 )
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+from groundshift.core.grid import on_grid
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 from groundshift.core.opportunity.alternatives import (
@@ -416,7 +417,10 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             )
 
     if result.trend is not None:
-        slope = result.trend.slope.values
+        # On the score's cells, as the divergence is: the Landsat file covers the
+        # region's whole box, neighbours included.
+        score = result.suitability.score
+        slope = on_grid(result.trend.slope, score).where(score.notnull()).values
         finite_slope = slope[~np.isnan(slope)]
         if len(finite_slope) > 0:
             declining = int((finite_slope < 0).sum())
@@ -425,7 +429,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             print(
                 f"  trend (NDVI/year):  "
                 f"mean={sign}{finite_slope.mean():.4f}  "
-                f"declining={declining}  improving={improving} cells"
+                f"declining={declining}  improving={improving} of the region's scored cells"
             )
 
     if args.gaez:
