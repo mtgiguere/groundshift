@@ -1,11 +1,22 @@
 """Download Landsat Collection 2 NDVI trend surface for use with LandsatSource.
 
-Queries the AWS Element 84 Earth Search STAC catalog (free, no account required)
-for Landsat Collection 2 Level-2 scenes over a named region, under a cloud-cover
-limit (30% by default), computes annual median NDVI composites from 1985 to
---end-year (2023 by default), fits an OLS linear regression per pixel, and
-saves the slope surface as a GeoTIFF to
-data/landsat/landsat_ndvi_trend_{region}.tif.
+Queries Microsoft Planetary Computer's STAC catalog (free, no account) for USGS
+Landsat Collection 2 Level-2 scenes over a named region, under a cloud-cover limit
+(30% by default), one year at a time from 1985 to --end-year (2023 by default).
+Each scene's red and near-infrared bands are read onto 0.1 degree cells, each
+cell the mean reflectance of its clear pixels: those whose QA_PIXEL flags no fill,
+cloud, cloud dilation, cirrus, cloud shadow or snow
+(groundshift/core/imagery/scene_reader.py). Each year's scenes are kept, cell by
+cell with their sensor, in data/landsat/years/: a stopped run picks up where it
+stopped, and the sensors can be compared without reading them again. A year's
+NDVI is each cell's median of its scenes' NDVI. An OLS line is fitted per cell
+over the years it was seen, and the slope is saved as a GeoTIFF to
+data/landsat/landsat_ndvi_trend_{region}.tif, with how it was made in its tags.
+
+Planetary Computer's files refuse unsigned reads. Its token endpoint is
+anonymous, and a token lasts about an hour, so one is fetched again before it
+runs out. Earth Search lists the same scenes but links them to the USGS
+requester-pays bucket, which refuses anonymous reads (checked December 2026).
 
 The slope value (NDVI/year) is the primary output: negative = multi-decade
 decline, positive = long-term improvement.
@@ -20,15 +31,31 @@ Install the optional ingest dependencies first:
 from __future__ import annotations
 
 import argparse
+import json
+import threading
+import time
+import urllib.request
+from datetime import date, datetime
 from pathlib import Path
 
+import numpy as np
 import xarray as xr
+
+from groundshift.core.imagery import scene_reader
+from groundshift.core.imagery.scene_reader import (
+    Product,
+    cell_centres,
+    median_by_cell,
+    region_grid,
+)
 
 DATA_DIR = Path(__file__).parents[2] / "data" / "landsat"
 
-# AWS Element 84 Earth Search STAC API — same endpoint as Sentinel-2, free, no auth.
-_STAC_URL = "https://earth-search.aws.element84.com/v1"
+# Microsoft Planetary Computer: USGS Landsat Collection 2 Level-2, over https.
+_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
 _COLLECTION = "landsat-c2-l2"
+_TOKEN_URL = f"https://planetarycomputer.microsoft.com/api/sas/v1/token/{_COLLECTION}"
+_TOKEN_MARGIN_SECONDS = 300  # fetch a new token this long before the old one expires
 
 # Region bounding boxes [west, south, east, north] for STAC bbox query.
 _REGION_BBOX: dict[str, list[float]] = {
@@ -38,7 +65,45 @@ _REGION_BBOX: dict[str, list[float]] = {
 }
 
 # Full archive start — Landsat 5 TM operational from 1984.
-_ARCHIVE_START = "1985-01-01"
+_FIRST_YEAR = 1985
+
+# QA_PIXEL bits 0-5 (USGS, Landsat 8-9 C2 L2 Science Product Guide LSDS-1619 v6.0,
+# Table 6-2; Landsat 4-7, LSDS-1618 v4.0, Table 5-5): fill, dilated cloud, cirrus
+# (8-9 only), cloud, cloud shadow, snow. USGS's own clear bit (6) is unset over
+# water, which counts as clear here, as it does for Sentinel-2.
+_FLAG_BITS = 0b111111
+
+
+def _qa_clear(qa: np.ndarray) -> np.ndarray:
+    """True where QA_PIXEL flags no fill, cloud, dilation, cirrus, shadow or snow."""
+    return (qa.astype("uint16") & _FLAG_BITS) == 0
+
+
+# Surface reflectance is DN * 0.0000275 - 0.2, valid for DN 7273-43636 (reflectance
+# 0 to 1), the same for TM, ETM+ and OLI (LSDS-1619 Table 6-1, LSDS-1618 Table 5-1).
+#
+# Overviews x16 put bands and QA on 480 m pixels. Against full-resolution masking
+# (scripts/check_imagery_mask.py; a 2023 Landsat 8, 2015 Landsat 7 and 2000
+# Landsat 5 scene over Ethiopia, 20-27% cloud) a scene's cell NDVI differed by
+# 0.002-0.009 typically and 0.03-0.05 at the 95th percentile; at x32, 0.003-0.025
+# and 0.05-0.15; unmasked, cloudy cells differed by 0.21-0.42. Leaving out the
+# pixels beside clouds lowered the worst cells but raised the typical difference
+# and lost 30-44 cells a scene.
+_PRODUCT = Product(
+    bands={"red": "red", "nir": "nir08"},
+    quality="qa_pixel",
+    band_overview=16,
+    quality_overview=16,
+    scale=2.75e-05,
+    offset=-0.2,
+    clear=_qa_clear,
+    valid=(7273, 43636),
+)
+_METHOD = (
+    "bands and QA_PIXEL at overview x16 (480 m pixels); clear: QA_PIXEL bits 0-5 "
+    "unset; reflectance DN * 0.0000275 - 0.2 for DN 7273-43636; a scene's cell value "
+    "the mean of its clear pixels; a year's NDVI the median of its scenes' NDVI"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -50,22 +115,17 @@ def _expected_filename(region: str) -> str:
     return f"landsat_ndvi_trend_{region}.tif"
 
 
+def _year_path(dest_dir: Path, region: str, year: int) -> Path:
+    return dest_dir / "years" / f"landsat_scenes_{region}_{year}.npz"
+
+
 def _all_files_present(dest_dir: Path, region: str) -> bool:
     return (dest_dir / _expected_filename(region)).exists()
 
 
-def _compute_ndvi(red: xr.DataArray, nir: xr.DataArray) -> xr.DataArray:
+def _compute_ndvi(red, nir):
     """Compute NDVI = (NIR − Red) / (NIR + Red). Result ∈ [−1, 1]."""
     return (nir - red) / (nir + red)
-
-
-def _annual_median(ndvi: xr.DataArray) -> xr.DataArray:
-    """Compute annual median composites from a time-indexed DataArray.
-
-    Expects ndvi to have a 'time' coordinate of integer years.
-    Returns a DataArray with a 'time' dimension of unique years.
-    """
-    return ndvi.groupby("time").median()
 
 
 def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
@@ -85,9 +145,115 @@ def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
     return (from_mean_year * from_mean_ndvi).sum(dim="time") / spread
 
 
+def _refuse_impossible_ndvi(ndvi: np.ndarray, what: str) -> None:
+    """NDVI lies in [-1, 1] when both reflectances are positive: beyond it, the
+    numbers were not turned into reflectance correctly."""
+    beyond = np.isfinite(ndvi) & (np.abs(ndvi) > 1)
+    if beyond.any():
+        raise ValueError(
+            f"{what}: NDVI beyond -1..1 in {int(beyond.sum())} cells (as far as "
+            f"{float(np.nanmax(np.abs(ndvi))):.2f}): the scale or offset that turns the "
+            "scenes' numbers into reflectance is wrong. Nothing was written."
+        )
+
+
 # ---------------------------------------------------------------------------
-# I/O boundary — not unit-tested
+# I/O boundary
 # ---------------------------------------------------------------------------
+
+
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to another https address (download_land_tenure.py has
+    the same guard: ingest scripts run as files, so they share no module)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise OSError(f"Refusing a redirect off https: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(url: str):
+    request = urllib.request.Request(url, headers={"User-Agent": "groundshift-ingest"})
+    return urllib.request.build_opener(_HttpsOnlyRedirect).open(request, timeout=60)
+
+
+def _fetch_token() -> tuple[str, float]:
+    """Planetary Computer's anonymous read token for the collection's files, and
+    when it expires (seconds since the epoch)."""
+    with _open(_TOKEN_URL) as response:
+        if not response.geturl().startswith("https://"):
+            raise OSError(f"Token request ended off https: {response.geturl()}")
+        body = json.loads(response.read())
+    expiry = datetime.fromisoformat(body["msft:expiry"].replace("Z", "+00:00"))
+    return body["token"], expiry.timestamp()
+
+
+class _Signer:
+    """Signs links with a token, fetching one when there is none or the one held
+    expires within the margin. Scenes are read in threads, so one fetch at a time."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._token: str | None = None
+        self._expiry = 0.0
+
+    def __call__(self, href: str) -> str:
+        with self._lock:
+            if self._token is None or time.time() > self._expiry - _TOKEN_MARGIN_SECONDS:
+                self._token, self._expiry = _fetch_token()
+            token = self._token
+        return f"{href.split('?')[0]}?{token}"
+
+
+def _settings(max_cloud_cover: float) -> str:
+    return f"{_STAC_URL} {_COLLECTION}; cloud cover < {max_cloud_cover}%; {_METHOD}"
+
+
+def _kept_year(path: Path, settings: str) -> dict[str, np.ndarray] | None:
+    """The year's scenes kept by an earlier run under the same settings, else None."""
+    if not path.exists():
+        return None
+    with np.load(path) as kept:
+        if str(kept["settings"]) != settings:
+            return None
+        return {key: kept[key] for key in kept.files}
+
+
+def _read_year(catalog, signer, bbox, year, max_cloud_cover, workers):
+    """The year's scenes on the region's cells: each record's flat cell index, red,
+    nir and scene (a position in scene_ids and platforms). None with no scene."""
+    search = catalog.search(
+        collections=[_COLLECTION],
+        bbox=bbox,
+        datetime=f"{year}-01-01/{year}-12-31",
+        query={"eo:cloud_cover": {"lt": max_cloud_cover}},
+    )
+    items = list(search.items())
+    if not items:
+        return None
+    assets = ("red", "nir08", "qa_pixel")
+    scenes = [(i.id, {key: i.assets[key].href for key in assets}) for i in items]
+    transform, shape = region_grid(bbox)
+    cells, values, scene = scene_reader.read_scenes(
+        scenes, _PRODUCT, transform, shape, sign=signer, workers=workers
+    )
+    return {
+        "cells": cells.astype(np.int32),
+        "red": values["red"].astype(np.float32),
+        "nir": values["nir"].astype(np.float32),
+        "scene": scene,
+        "scene_ids": np.array([i.id for i in items]),
+        "platforms": np.array([i.properties["platform"] for i in items]),
+    }
+
+
+def _year_ndvi(records: dict[str, np.ndarray], bbox: list[float], year: int) -> xr.DataArray:
+    """The year's NDVI on the region's cells: each cell's median of its scenes' NDVI."""
+    _, shape = region_grid(bbox)
+    ndvi = median_by_cell(records["cells"], _compute_ndvi(records["red"], records["nir"]), shape)
+    _refuse_impossible_ndvi(ndvi, str(year))
+    y, x = cell_centres(bbox)
+    return xr.DataArray(ndvi.astype("float32"), dims=("y", "x"), coords={"y": y, "x": x})
 
 
 def download_landsat(
@@ -95,19 +261,21 @@ def download_landsat(
     dest_dir: Path = DATA_DIR,
     end_year: int = 2023,
     max_cloud_cover: float = 30.0,
+    workers: int = 8,
 ) -> None:
     """Download Landsat NDVI trend surface for the named region.
 
-    Skips download if landsat_ndvi_trend_{region}.tif already exists.
-    Requires pystac-client and stackstac: pip install groundshift[ingest]
+    Skips download if landsat_ndvi_trend_{region}.tif already exists. A year kept
+    in data/landsat/years/ under the same settings is not read again.
+    Requires pystac-client: pip install groundshift[ingest]
+    Raises RuntimeError when no year has a scene.
     """
     try:
         import pystac_client
-        import stackstac
     except ImportError as exc:
         raise ImportError(
-            "pystac-client and stackstac are required for Landsat download. "
-            "Install them with: pip install groundshift[ingest]"
+            "pystac-client is required for Landsat download. "
+            "Install it with: pip install groundshift[ingest]"
         ) from exc
 
     if _all_files_present(dest_dir, region):
@@ -117,55 +285,51 @@ def download_landsat(
     if region not in _REGION_BBOX:
         raise ValueError(f"Unknown region '{region}'. Available: {sorted(_REGION_BBOX)}")
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
     bbox = _REGION_BBOX[region]
-    date_range = f"{_ARCHIVE_START}/{end_year}-12-31"
-
-    print(f"Querying Landsat C2 L2 scenes for {region} ({_ARCHIVE_START}–{end_year})...")
+    settings = _settings(max_cloud_cover)
+    print(f"Querying Landsat C2 L2 scenes for {region}, {_FIRST_YEAR}-{end_year}...")
     catalog = pystac_client.Client.open(_STAC_URL)
-    search = catalog.search(
-        collections=[_COLLECTION],
-        bbox=bbox,
-        datetime=date_range,
-        query={"eo:cloud_cover": {"lt": max_cloud_cover}},
-    )
-    items = list(search.items())
-    if not items:
+    signer = _Signer()
+    years, total = [], 0
+    for year in range(_FIRST_YEAR, end_year + 1):
+        path = _year_path(dest_dir, region, year)
+        records = _kept_year(path, settings)
+        if records is not None:
+            print(f"  {year}: kept from an earlier run ({records['scene_ids'].size} scenes)")
+        else:
+            records = _read_year(catalog, signer, bbox, year, max_cloud_cover, workers)
+            if records is None:
+                print(f"  {year}: no scenes")
+                continue
+            print(f"  {year}: {records['scene_ids'].size} scenes")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(path, settings=np.array(settings), year=np.array(year), **records)
+        total += records["scene_ids"].size
+        years.append(_year_ndvi(records, bbox, year).expand_dims(time=[year]))
+    if not years:
         raise RuntimeError(
-            f"No Landsat scenes found for {region} ({_ARCHIVE_START}–{end_year}) "
-            f"with cloud cover < {max_cloud_cover}%. "
-            "Try a higher cloud cover threshold."
+            f"No Landsat scenes found for {region} ({_FIRST_YEAR}-{end_year}) "
+            f"with cloud cover < {max_cloud_cover}%. Try a higher cloud cover threshold."
         )
 
-    print(f"  Found {len(items)} scenes — loading NDVI bands...")
-    # The scenes are in UTM: epsg=4326 makes resolution 0.1 degrees, not metres.
-    # Their red and nir08 bands are scaled integers (raster:bands: scale 2.75e-05,
-    # offset -0.2), and an offset does not cancel in NDVI, so stackstac rescales
-    # them to reflectance first.
-    stack = stackstac.stack(
-        items,
-        assets=["red", "nir08"],
-        bounds_latlon=bbox,
-        epsg=4326,
-        resolution=0.1,
-        rescale=True,
-    )
-
-    red = stack.sel(band="red")
-    nir = stack.sel(band="nir08")
-    ndvi = _compute_ndvi(red.astype(float), nir.astype(float))
-
-    print("  Computing annual median composites...")
-    ndvi_with_year = ndvi.assign_coords(time=ndvi.time.dt.year)
-    annual = _annual_median(ndvi_with_year)
-
-    print("  Fitting per-pixel OLS trend...")
-    slope = _compute_trend(annual)
-
+    print("  Fitting per-cell OLS trend...")
+    # Every year is read onto the same cells; join="exact" refuses any that differ.
+    slope = _compute_trend(xr.concat(years, dim="time", join="exact")).transpose("y", "x")
+    tags = {
+        "catalog": f"{_STAC_URL} {_COLLECTION}",
+        "years": f"{_FIRST_YEAR}-{end_year}",
+        "years_with_scenes": str(len(years)),
+        "max_cloud_cover": str(max_cloud_cover),
+        "scenes": str(total),
+        "clear": "QA_PIXEL bits 0-5 unset (no fill, dilated cloud, cirrus, cloud, "
+        "cloud shadow or snow)",
+        "composite": "OLS slope of each cell's yearly NDVI (NDVI per year) over the years "
+        f"it was seen; {_METHOD}",
+        "sensors": "TM, ETM+ and OLI as delivered: not yet harmonized",
+        "made_by": f"scripts/ingest/download_landsat.py on {date.today().isoformat()}",
+    }
     out_path = dest_dir / _expected_filename(region)
-    slope.rio.set_spatial_dims(x_dim="x", y_dim="y").rio.write_crs("EPSG:4326").rio.to_raster(
-        out_path
-    )
+    slope.astype("float32").rio.write_crs("EPSG:4326").rio.to_raster(out_path, tags=tags)
     print(f"  -> {out_path}")
     print("Landsat download complete.")
 
@@ -175,7 +339,11 @@ if __name__ == "__main__":
     parser.add_argument("--region", default="ethiopia", choices=list(_REGION_BBOX))
     parser.add_argument("--end-year", type=int, default=2023)
     parser.add_argument("--max-cloud-cover", type=float, default=30.0)
+    parser.add_argument("--workers", type=int, default=8, help="scenes read at once")
     args = parser.parse_args()
     download_landsat(
-        region=args.region, end_year=args.end_year, max_cloud_cover=args.max_cloud_cover
+        region=args.region,
+        end_year=args.end_year,
+        max_cloud_cover=args.max_cloud_cover,
+        workers=args.workers,
     )

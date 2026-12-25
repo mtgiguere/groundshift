@@ -112,7 +112,7 @@ python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 
 # ERA5 reanalysis — 2015–2024 recent observed climate (requires CDS API key)
 # See https://cds.climate.copernicus.eu/how-to-api to set up ~/.cdsapirc
-pip install -e ".[ingest]"   # installs cdsapi, pystac-client, stackstac
+pip install -e ".[ingest]"   # installs cdsapi, pystac-client
 python scripts/ingest/download_era5.py
 
 # Sentinel-2 NDVI composite — free, no account required (uses AWS Earth Search)

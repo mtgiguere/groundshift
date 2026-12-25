@@ -4,7 +4,6 @@ import xarray as xr
 
 from scripts.ingest.download_landsat import (
     _all_files_present,
-    _annual_median,
     _compute_ndvi,
     _compute_trend,
     _expected_filename,
@@ -62,39 +61,6 @@ class TestComputeNdvi:
         assert float(result.max()) <= 1.0
 
 
-class TestAnnualMedian:
-    def test_returns_dataarray(self):
-        time = xr.DataArray(np.array([2010, 2010, 2011], dtype=int), dims=["time"])
-        ndvi = xr.DataArray(
-            np.array([[[0.4]], [[0.5]], [[0.3]]]),
-            dims=["time", "y", "x"],
-            coords={"time": time},
-        )
-        result = _annual_median(ndvi)
-        assert isinstance(result, xr.DataArray)
-
-    def test_reduces_to_annual_values(self):
-        time = xr.DataArray(np.array([2010, 2010, 2011], dtype=int), dims=["time"])
-        ndvi = xr.DataArray(
-            np.array([[[0.4]], [[0.6]], [[0.3]]]),
-            dims=["time", "y", "x"],
-            coords={"time": time},
-        )
-        result = _annual_median(ndvi)
-        # 2010 median of [0.4, 0.6] = 0.5; 2011 = 0.3
-        assert result.sizes["time"] == 2
-
-    def test_median_is_correct(self):
-        time = xr.DataArray(np.array([2010, 2010], dtype=int), dims=["time"])
-        ndvi = xr.DataArray(
-            np.array([[[0.4]], [[0.6]]]),
-            dims=["time", "y", "x"],
-            coords={"time": time},
-        )
-        result = _annual_median(ndvi)
-        assert float(result.isel(time=0).values[0, 0]) == pytest.approx(0.5)
-
-
 class TestComputeTrend:
     def test_returns_dataarray(self):
         years = np.array([2010, 2011, 2012, 2013, 2014])
@@ -124,32 +90,6 @@ class TestComputeTrend:
         ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
         slope = _compute_trend(ndvi)
         assert float(slope.values[0, 0]) == pytest.approx(0.01, abs=1e-6)
-
-
-def _fake_catalog(monkeypatch):
-    """pystac_client and stackstac stand-ins: the catalog finds one scene and
-    stack() records how it was called, then stops the download there."""
-    import sys
-    import types
-
-    class StopDownloadError(Exception):
-        pass
-
-    calls = {}
-
-    def stack(items, **kwargs):
-        calls.update(kwargs)
-        raise StopDownloadError
-
-    search = types.SimpleNamespace(items=lambda: [object()])
-    catalog = types.SimpleNamespace(search=lambda **kwargs: search)
-    monkeypatch.setitem(
-        sys.modules,
-        "pystac_client",
-        types.SimpleNamespace(Client=types.SimpleNamespace(open=lambda url: catalog)),
-    )
-    monkeypatch.setitem(sys.modules, "stackstac", types.SimpleNamespace(stack=stack))
-    return StopDownloadError, calls
 
 
 class TestComputeTrendWithMissingYears:
@@ -197,12 +137,299 @@ def test_the_source_reads_the_file_the_download_writes(tmp_path):
     assert source.path("ndvi_trend") == tmp_path / _expected_filename("ethiopia")
 
 
-def test_scenes_are_stacked_at_a_tenth_of_a_degree_as_reflectance(monkeypatch, tmp_path):
-    # Earth Search's Landsat scenes are in UTM, so resolution=0.1 without an EPSG
-    # code meant 0.1 m. Their red and nir08 bands carry scale 2.75e-05 and offset
-    # -0.2 (raster:bands); an offset does not cancel in NDVI, so they are rescaled.
-    stop, calls = _fake_catalog(monkeypatch)
-    with pytest.raises(stop):
-        download_landsat("ethiopia", dest_dir=tmp_path)
-    assert calls["assets"] == ["red", "nir08"]
-    assert (calls["epsg"], calls["resolution"], calls["rescale"]) == (4326, 0.1, True)
+ETHIOPIA = [33.0, 3.0, 48.0, 15.0]
+
+
+class _Catalog:
+    """Planetary Computer and the scene reader stood in. scenes maps a year to its
+    scenes, {scene id: {(row, col): (red, nir)}} on Ethiopia's cells; a search for
+    another year finds nothing."""
+
+    def __init__(self, monkeypatch, scenes, expires_in=3600.0):
+        import sys
+        import time
+        import types
+
+        from groundshift.core.imagery import scene_reader
+        from scripts.ingest import download_landsat as module
+
+        self.scenes, self.opened, self.searches, self.reads, self.tokens = scenes, [], [], [], 0
+
+        def token():
+            self.tokens += 1
+            return f"token{self.tokens}", time.time() + expires_in
+
+        client = types.SimpleNamespace(open=self._open)
+        monkeypatch.setitem(sys.modules, "pystac_client", types.SimpleNamespace(Client=client))
+        monkeypatch.setattr(module, "_fetch_token", token)
+        monkeypatch.setattr(scene_reader, "read_scene", self._read)
+
+    def _open(self, url):
+        import types
+
+        self.opened.append(url)
+        return types.SimpleNamespace(search=self._search)
+
+    def _search(self, **kwargs):
+        import types
+
+        self.searches.append(kwargs)
+        year = int(kwargs["datetime"][:4])
+        base = "https://landsateuwest.blob.core.windows.net/landsat-c2"
+        items = [
+            types.SimpleNamespace(
+                id=scene,
+                assets={
+                    key: types.SimpleNamespace(href=f"{base}/{year}/{scene}_{key}.TIF")
+                    for key in ("red", "nir08", "qa_pixel")
+                },
+                properties={"platform": "landsat-8" if year > 2012 else "landsat-5"},
+            )
+            for scene in self.scenes.get(year, {})
+        ]
+        return types.SimpleNamespace(items=lambda: iter(items))
+
+    def _read(self, hrefs, product, transform, shape):
+        self.reads.append((hrefs, product))
+        year, name = hrefs["red"].split("?")[0].split("/")[-2:]
+        cells = self.scenes[int(year)][name.rsplit("_", 1)[0]]
+        red, nir = np.full(shape, np.nan), np.full(shape, np.nan)
+        for (row, col), (r, n) in cells.items():
+            red[row, col], nir[row, col] = r, n
+        return {"red": red, "nir": nir}
+
+
+def _written(tmp_path):
+    import rioxarray  # noqa: F401
+
+    with xr.open_dataarray(tmp_path / _expected_filename("ethiopia"), engine="rasterio") as opened:
+        return opened.squeeze("band", drop=True).load()
+
+
+def _ndvi(red, nir):
+    return (nir - red) / (nir + red)
+
+
+class TestTheDownload:
+    """Earth Search's Landsat links are the USGS requester-pays bucket (s3://usgs-
+    landsat), which refuses anonymous reads: the download could not run without an
+    AWS account paying for them. Planetary Computer serves the same scenes over
+    https once signed with its anonymous token, which lasts about an hour."""
+
+    SCENES = {
+        1985: {"a85": {(0, 0): (0.1, 0.2)}},
+        1987: {
+            "a87": {(0, 0): (0.1, 0.3), (0, 1): (0.1, 0.3)},
+            "b87": {(0, 0): (0.2, 0.5)},
+            "c87": {(0, 0): (0.3, 0.3)},  # a cloud the mask missed: the median sets it aside
+        },
+    }
+
+    def test_scenes_come_from_planetary_computer_with_signed_links(self, monkeypatch, tmp_path):
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        assert catalog.opened == ["https://planetarycomputer.microsoft.com/api/stac/v1"]
+        for hrefs, _ in catalog.reads:
+            assert all(href.endswith("?token1") for href in hrefs.values())
+        assert catalog.tokens == 1  # one token while it lasts
+
+    def test_each_year_is_searched_on_its_own_under_the_cloud_limit(self, monkeypatch, tmp_path):
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987, max_cloud_cover=30.0)
+        assert [s["datetime"] for s in catalog.searches] == [
+            "1985-01-01/1985-12-31",
+            "1986-01-01/1986-12-31",
+            "1987-01-01/1987-12-31",
+        ]
+        assert catalog.searches[0]["collections"] == ["landsat-c2-l2"]
+        assert catalog.searches[0]["bbox"] == ETHIOPIA
+        assert catalog.searches[0]["query"] == {"eo:cloud_cover": {"lt": 30.0}}
+
+    def test_each_scene_is_read_from_its_red_nir08_and_qa_pixel(self, monkeypatch, tmp_path):
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        hrefs, product = catalog.reads[0]
+        assert set(hrefs) == {"red", "nir08", "qa_pixel"}
+        assert dict(product.bands) == {"red": "red", "nir": "nir08"}
+        assert product.quality == "qa_pixel"
+        assert len(catalog.reads) == 4
+
+    def test_reflectance_follows_usgs_scale_offset_and_valid_range(self, monkeypatch, tmp_path):
+        # USGS, Landsat 8-9 C2 L2 guide (LSDS-1619 v6.0) Table 6-1 and Landsat 4-7
+        # (LSDS-1618 v4.0) Table 5-1: scale 0.0000275, offset -0.2, valid 7273-43636.
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985)
+        product = catalog.reads[0][1]
+        assert (product.scale, product.offset) == (2.75e-05, -0.2)
+        assert product.valid == (7273, 43636)
+
+    def test_clear_pixels_have_no_fill_cloud_shadow_cirrus_or_snow_flag(
+        self, monkeypatch, tmp_path
+    ):
+        # QA_PIXEL bits (LSDS-1619 Table 6-2, LSDS-1618 Table 5-5): 0 fill, 1 dilated
+        # cloud, 2 cirrus, 3 cloud, 4 cloud shadow, 5 snow, 6 clear, 7 water. USGS's
+        # clear bit is unset over water, which counts as clear here, as Sentinel-2's.
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985)
+        clear = catalog.reads[0][1].clear
+        land, water, tm_land = 21824, 21888, 5440
+        assert clear(np.array([land, water, tm_land])).all()
+        flagged = [1, land | 1 << 1, land | 1 << 2, land | 1 << 3, land | 1 << 4, land | 1 << 5]
+        assert not clear(np.array(flagged)).any()
+
+    def test_bands_and_qa_are_read_on_480_m_pixels(self, monkeypatch, tmp_path):
+        # Measured against full-resolution masking: scripts/check_imagery_mask.py.
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985)
+        product = catalog.reads[0][1]
+        assert product.band_overview * 30 == product.quality_overview * 30 == 480
+        assert product.grow == 0
+
+    def test_the_trend_is_each_cells_slope_over_its_years_median_ndvi(self, monkeypatch, tmp_path):
+        from groundshift.core.imagery.scene_reader import cell_centres
+
+        _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        written = _written(tmp_path)
+        y, x = cell_centres(ETHIOPIA)
+        np.testing.assert_allclose(written.y, y)
+        np.testing.assert_allclose(written.x, x)
+        assert written.rio.crs.to_epsg() == 4326
+        # The median of the scenes' NDVI (0.5, 0.43 and 0 for the cloud the mask
+        # missed), not the NDVI of the median bands (red 0.2, nir 0.3: 0.2).
+        median_1987 = _ndvi(0.2, 0.5)
+        expected = (median_1987 - _ndvi(0.1, 0.2)) / 2
+        assert float(written.values[0, 0]) == pytest.approx(expected, rel=1e-5)
+        assert int(written.notnull().sum()) == 1  # (0, 1) was seen in one year only
+
+    def test_each_year_is_kept_so_a_rerun_reads_only_the_rest(self, monkeypatch, tmp_path):
+        _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1986)
+        (tmp_path / _expected_filename("ethiopia")).unlink()
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987)
+        # 1985 is kept; 1986 found no scene, so it is asked again.
+        assert [s["datetime"][:4] for s in catalog.searches] == ["1986", "1987"]
+        assert float(_written(tmp_path).values[0, 0]) == pytest.approx(
+            (_ndvi(0.2, 0.5) - _ndvi(0.1, 0.2)) / 2, rel=1e-5
+        )
+
+    def test_each_years_scenes_are_kept_with_their_sensor(self, monkeypatch, tmp_path):
+        # Kept as scenes, not as the year's median, so the sensors can be compared
+        # and harmonized without reading them again.
+        scenes = {1985: self.SCENES[1985], 2015: {"a15": {(0, 0): (0.1, 0.3), (2, 3): (0.2, 0.3)}}}
+        _Catalog(monkeypatch, scenes)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=2015)
+        with np.load(tmp_path / "years" / "landsat_scenes_ethiopia_2015.npz") as kept:
+            order = np.argsort(kept["cells"])
+            np.testing.assert_array_equal(kept["cells"][order], [0, 2 * 150 + 3])
+            np.testing.assert_allclose(kept["red"][order], [0.1, 0.2])
+            np.testing.assert_allclose(kept["nir"][order], [0.3, 0.3])
+            assert kept["scene_ids"][kept["scene"]].tolist() == ["a15", "a15"]
+            assert kept["platforms"][kept["scene"]].tolist() == ["landsat-8", "landsat-8"]
+
+    def test_a_year_kept_under_other_settings_is_read_again(self, monkeypatch, tmp_path):
+        _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985, max_cloud_cover=30.0)
+        (tmp_path / _expected_filename("ethiopia")).unlink()
+        catalog = _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985, max_cloud_cover=20.0)
+        assert [s["datetime"][:4] for s in catalog.searches] == ["1985"]
+
+    def test_ndvi_beyond_minus_one_to_one_is_refused(self, monkeypatch, tmp_path):
+        _Catalog(monkeypatch, {1985: {"a85": {(0, 0): (-0.05, 0.3)}}})
+        with pytest.raises(ValueError, match="NDVI"):
+            download_landsat("ethiopia", dest_dir=tmp_path, end_year=1985)
+        assert not (tmp_path / _expected_filename("ethiopia")).exists()
+
+    def test_no_scene_in_any_year_stops_the_download(self, monkeypatch, tmp_path):
+        _Catalog(monkeypatch, {})
+        with pytest.raises(RuntimeError, match="No Landsat scenes"):
+            download_landsat("ethiopia", dest_dir=tmp_path, end_year=1986)
+
+    def test_the_file_records_how_it_was_made(self, monkeypatch, tmp_path):
+        import rasterio
+
+        _Catalog(monkeypatch, self.SCENES)
+        download_landsat("ethiopia", dest_dir=tmp_path, end_year=1987, max_cloud_cover=30.0)
+        with rasterio.open(tmp_path / _expected_filename("ethiopia")) as ds:
+            tags = ds.tags()
+        assert (
+            tags["catalog"] == "https://planetarycomputer.microsoft.com/api/stac/v1 landsat-c2-l2"
+        )
+        assert (tags["years"], tags["max_cloud_cover"], tags["scenes"]) == (
+            "1985-1987",
+            "30.0",
+            "4",
+        )
+        assert "bits 0-5" in tags["clear"]
+        assert "slope" in tags["composite"]
+
+
+class TestTheToken:
+    def test_the_token_and_its_expiry_are_read_over_https_only(self, monkeypatch):
+        from datetime import UTC, datetime
+
+        from scripts.ingest import download_landsat as module
+
+        class Response:
+            def __init__(self, url):
+                self.url = url
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def geturl(self):
+                return self.url
+
+            def read(self):
+                return b'{"msft:expiry": "2026-12-25T16:00:56Z", "token": "st=abc&sig=xyz"}'
+
+        monkeypatch.setattr(module, "_open", lambda url: Response(url))
+        expiry = datetime(2026, 12, 25, 16, 0, 56, tzinfo=UTC).timestamp()
+        assert module._fetch_token() == ("st=abc&sig=xyz", expiry)
+        monkeypatch.setattr(module, "_open", lambda url: Response("http://elsewhere/token"))
+        with pytest.raises(OSError, match="off https"):
+            module._fetch_token()
+
+    def test_a_token_near_its_expiry_is_replaced_before_a_read(self, monkeypatch):
+        import time
+
+        from scripts.ingest import download_landsat as module
+
+        fetched = []
+
+        def fetch(expires_in):
+            def token():
+                fetched.append(1)
+                return f"t{len(fetched)}", time.time() + expires_in
+
+            return token
+
+        monkeypatch.setattr(module, "_fetch_token", fetch(3600.0))
+        sign = module._Signer()
+        assert (sign("https://x/a.TIF"), sign("https://x/b.TIF?old")) == (
+            "https://x/a.TIF?t1",
+            "https://x/b.TIF?t1",
+        )
+        fetched.clear()
+        monkeypatch.setattr(module, "_fetch_token", fetch(60.0))  # inside the margin
+        sign = module._Signer()
+        assert (sign("https://x/a.TIF"), sign("https://x/b.TIF")) == (
+            "https://x/a.TIF?t1",
+            "https://x/b.TIF?t2",
+        )
+
+    def test_a_redirect_off_https_is_refused(self):
+        import urllib.request
+
+        from scripts.ingest.download_landsat import _HttpsOnlyRedirect
+
+        request = urllib.request.Request("https://planetarycomputer.microsoft.com/api/sas/v1/token")
+        with pytest.raises(OSError, match="off https"):
+            _HttpsOnlyRedirect().redirect_request(
+                request, None, 302, "Found", {}, "http://elsewhere/token"
+            )
