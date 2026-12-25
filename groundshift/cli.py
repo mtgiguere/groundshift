@@ -25,6 +25,7 @@ import io
 import json
 import math
 import sys
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -99,6 +100,7 @@ from groundshift.regions.resolver import (
 _PROFILES_DIR = Path(__file__).parents[1] / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
 _ERA5_DIR = Path(__file__).parents[1] / "data" / "era5"
+IMAGERY = ["sentinel2", "landsat"]
 _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
@@ -163,7 +165,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--imagery",
         nargs="+",
         default=None,
-        choices=["sentinel2", "landsat"],
+        choices=IMAGERY,
         help="Imagery source(s): sentinel2, landsat, or both.",
     )
     run.add_argument(
@@ -365,7 +367,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
         time_range = _ERA5_TIME_RANGE
     else:
         source, time_range = baseline_source(args.baseline)
-    imagery_source, landsat_source = _imagery_sources(args)
+    imagery_source, landsat_source = imagery_sources(args.region, args.imagery)
     runner = DescribePhaseRunner(
         source,
         build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -720,12 +722,19 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
                 )
 
 
-def _imagery_sources(args) -> tuple[Sentinel2Source | None, LandsatSource | None]:
-    """The region's Sentinel-2 NDVI and Landsat trend, each if --imagery asks for it."""
-    active = set(args.imagery or [])
-    sentinel2 = Sentinel2Source(_SENTINEL2_DIR, args.region) if "sentinel2" in active else None
-    landsat = LandsatSource(_LANDSAT_DIR, args.region) if "landsat" in active else None
+def imagery_sources(
+    region: str, chosen: Sequence[str] | None
+) -> tuple[Sentinel2Source | None, LandsatSource | None]:
+    """The region's Sentinel-2 NDVI and Landsat trend, each if chosen (--imagery)."""
+    active = set(chosen or [])
+    sentinel2 = Sentinel2Source(_SENTINEL2_DIR, region) if "sentinel2" in active else None
+    landsat = LandsatSource(_LANDSAT_DIR, region) if "landsat" in active else None
     return sentinel2, landsat
+
+
+def imagery_files(sentinel2: Sentinel2Source | None, landsat: LandsatSource | None) -> list[str]:
+    """The names of the imagery files these sources read."""
+    return [s.path(v).name for s, v in ((sentinel2, "ndvi"), (landsat, "ndvi_trend")) if s]
 
 
 def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
@@ -822,7 +831,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     profile = _for_water(load_profile_from_yaml(profile_path), args)
     baseline, baseline_range = baseline_source(args.baseline)
     future = future_source(args.gcm or DEFAULT_GCMS)
-    imagery_source, landsat_source = _imagery_sources(args)
+    imagery_source, landsat_source = imagery_sources(args.region, args.imagery)
 
     try:
         describe_result = DescribePhaseRunner(
@@ -854,9 +863,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance_for(scored_variables(profile))}")
     print(_climate_provenance(future, profile))
-    imagery = [
-        s.path(v).name for s, v in ((imagery_source, "ndvi"), (landsat_source, "ndvi_trend")) if s
-    ]
+    imagery = imagery_files(imagery_source, landsat_source)
     if imagery:
         print(f"  imagery: {', '.join(imagery)} (zone confidence counts their region-wide signals)")
     _print_water(args, profile)

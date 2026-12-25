@@ -6,21 +6,24 @@ update to keep the API current.
 
 It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
 2081-2100) and prescribe with the CLI's defaults, rain-fed, and keeps the
-opportunity (gain) zones. The JSON names the baseline and the climate models,
+opportunity (gain) zones. With --imagery, as with the CLI's, zone confidence
+counts the region's Sentinel-2 and Landsat signals; without it every zone is
+"low". The JSON names the baseline, the climate models and the imagery files,
 and carries the crop's caveats. It reads the same data as
 `groundshift run --phase prescribe`, the WorldClim baseline and CMIP6
 projections among them (docs/USAGE.md).
 
 Usage:
-    python scripts/export_emerging.py --crop coffee --region ethiopia
+    python scripts/export_emerging.py --crop coffee --region ethiopia [--imagery sentinel2 landsat]
 """
 
 import argparse
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from groundshift.cli import baseline_source, future_source
+from groundshift.cli import IMAGERY, baseline_source, future_source, imagery_files, imagery_sources
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
@@ -56,6 +59,7 @@ def _build_result_data(
     gcms: list[str],
     baseline: str,
     caveats: list[str] | None = None,
+    imagery: Sequence[str] = (),
 ) -> dict:
     """The exported JSON: provenance, then one entry per zone with its cell count."""
     return {
@@ -70,6 +74,8 @@ def _build_result_data(
         "caveats": list(caveats or []),
         # Provenance: the climate data and models behind these zones.
         "climate": {"dataset": DATASET, "models": list(gcms)},
+        # Provenance: the imagery whose agreement zone confidence counts (none: "low").
+        "imagery": list(imagery),
         "zones": [
             {
                 "scenario": z.scenario,
@@ -92,20 +98,24 @@ def export_emerging(
     region_id: str,
     results_dir: Path = _DEFAULT_RESULTS_DIR,
     gcms: list[str] = DEFAULT_GCMS,
+    imagery: Sequence[str] = (),
 ) -> Path:
     """Run the pipeline for one crop and region and write its JSON; returns the path.
 
+    imagery names the imagery to read, as the CLI's --imagery does.
+
     Raises UnknownRegionError for an unknown region and FileNotFoundError when
-    WorldClim data is missing.
+    WorldClim data or a chosen imagery file is missing.
     """
     region = resolve_region(region_id)
     # The CLI's defaults (rain-fed, the crop's own way of judging rain, the default
     # baseline and calculator settings), so the API serves what `groundshift run` prints.
     profile = for_water_regime(load_profile_from_yaml(_PROFILES_DIR / f"{crop_id}.yaml"), "rainfed")
     baseline, baseline_range = baseline_source()
-    describe_result = DescribePhaseRunner(baseline, PluginRegistry()).run(
-        profile, region, baseline_range
-    )
+    sentinel2, landsat = imagery_sources(region_id, imagery)
+    describe_result = DescribePhaseRunner(
+        baseline, PluginRegistry(), imagery_source=sentinel2, landsat_source=landsat
+    ).run(profile, region, baseline_range)
 
     predict_result = PredictPhaseRunner(
         future_source(gcms),
@@ -124,6 +134,7 @@ def export_emerging(
         gcms=gcms,
         baseline=baseline.provenance_for(scored_variables(profile)),
         caveats=profile_caveats(profile, load_calculators(), load_et0()),
+        imagery=imagery_files(sentinel2, landsat),
     )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)
@@ -137,10 +148,15 @@ def main() -> None:
     parser.add_argument("--region", required=True)
     parser.add_argument("--output-dir", type=Path, default=_DEFAULT_RESULTS_DIR)
     parser.add_argument("--gcm", nargs="+", default=DEFAULT_GCMS, help="CMIP6 climate model(s).")
+    parser.add_argument(
+        "--imagery", nargs="+", default=[], choices=IMAGERY, help="Imagery source(s), as the CLI's."
+    )
     args = parser.parse_args()
 
     try:
-        path = export_emerging(args.crop, args.region, results_dir=args.output_dir, gcms=args.gcm)
+        path = export_emerging(
+            args.crop, args.region, results_dir=args.output_dir, gcms=args.gcm, imagery=args.imagery
+        )
         print(f"Wrote {path}")
     except UnknownRegionError:
         raise SystemExit(f"Unknown region '{args.region}'.")

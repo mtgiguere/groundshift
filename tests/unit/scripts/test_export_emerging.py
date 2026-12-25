@@ -246,3 +246,69 @@ def test_result_says_it_is_rainfed_suitability():
     # Zones are scored rain-fed, the default; an irrigated farm asks a different question.
     data = _build_result_data("wheat", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B")
     assert data["water"] == "rain-fed"
+
+
+def _export_with(tmp_path, **options):
+    """Run export_emerging with the phases stood in; returns the describe runner's
+    constructor call and the JSON written."""
+    from unittest.mock import patch
+
+    from groundshift.models.describe_result import DescribeResult
+    from groundshift.models.predict_result import PredictProjection, PredictResult
+    from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
+    from groundshift.models.suitability_result import SuitabilityResult
+    from scripts.export_emerging import export_emerging
+
+    score = xr.DataArray(np.array([[0.1, 0.8]]))
+    suitability = SuitabilityResult(score=score, confidence=score)
+    prescribe = PrescribeResult(
+        change_projections=[ChangeProjection("ssp245", 2040, xr.DataArray(np.array([[0.2, -0.1]])))]
+    )
+    with (
+        patch("scripts.export_emerging.DescribePhaseRunner") as describe_cls,
+        patch(
+            "scripts.export_emerging.PredictPhaseRunner.run",
+            return_value=PredictResult(
+                projections=[PredictProjection("ssp245", 2040, suitability)]
+            ),
+        ),
+        patch("scripts.export_emerging.PrescribePhaseRunner.run", return_value=prescribe),
+    ):
+        describe_cls.return_value.run.return_value = DescribeResult(suitability=suitability)
+        export_emerging("coffee", "ethiopia", results_dir=tmp_path, **options)
+    return describe_cls.call_args, json.loads((tmp_path / "coffee_ethiopia.json").read_text())
+
+
+def test_export_reads_the_imagery_asked_for_as_the_cli_does(tmp_path):
+    # Zone confidence counts the imagery's agreement: without it every zone the
+    # API served was "low", whatever the run printed with --imagery.
+    from groundshift.cli import imagery_sources
+
+    call, data = _export_with(tmp_path, imagery=["sentinel2", "landsat"])
+    sentinel2, landsat = imagery_sources("ethiopia", ["sentinel2", "landsat"])
+    assert call.kwargs["imagery_source"].path("ndvi") == sentinel2.path("ndvi")
+    assert call.kwargs["landsat_source"].path("ndvi_trend") == landsat.path("ndvi_trend")
+    assert data["imagery"] == ["sentinel2_ndvi_ethiopia.tif", "landsat_ndvi_trend_ethiopia.tif"]
+
+
+def test_export_reads_no_imagery_unless_asked_as_the_cli_does(tmp_path):
+    call, data = _export_with(tmp_path)
+    assert call.kwargs.get("imagery_source") is None
+    assert call.kwargs.get("landsat_source") is None
+    assert data["imagery"] == []
+
+
+def test_the_script_takes_the_clis_imagery_choice(monkeypatch, tmp_path):
+    import sys
+
+    import scripts.export_emerging as module
+
+    seen = {}
+    monkeypatch.setattr(module, "export_emerging", lambda *a, **k: seen.update(k) or tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["export_emerging", "--crop", "coffee", "--region", "ethiopia", "--imagery", "landsat"],
+    )
+    module.main()
+    assert seen["imagery"] == ["landsat"]
