@@ -1920,3 +1920,12 @@ class TestPrescribeImagery:
         kwargs = self._run()
         assert kwargs.get("imagery_source") is None and kwargs.get("landsat_source") is None
         assert "imagery:" not in capsys.readouterr().out
+
+    def test_the_report_says_what_the_confidence_counts(self, capsys):
+        # Only the Landsat trend in each zone's cells; the Sentinel-2 divergence is
+        # not counted (core/opportunity/zone_confidence.py), which a run given
+        # --imagery sentinel2 alone must say rather than leave the user to guess.
+        self._run("--imagery", "sentinel2")
+        imagery = next(line for line in capsys.readouterr().out.splitlines() if "imagery:" in line)
+        assert "Landsat trend in each zone's cells" in imagery
+        assert "Sentinel-2" in imagery and "not counted" in imagery

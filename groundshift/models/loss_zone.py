@@ -8,7 +8,7 @@ import xarray as xr
 @dataclass
 class LossZone:
     """One scenario and horizon's loss zone: a mask on the score grid, True in the zone,
-    and the run's confidence ("low", "medium" or "high")."""
+    and the zone's confidence ("low" or "medium", core/opportunity/zone_confidence.py)."""
 
     scenario: str
     horizon_year: int

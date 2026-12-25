@@ -809,9 +809,10 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     and loss zones, the alternative crops and the land tenure context; with gis,
     add their layers.
 
-    The baseline is scored with the imagery --imagery asks for: without any, every
-    zone's confidence counts the CMIP6 signal alone, "low". The other crops are
-    scored on the same
+    The baseline is scored with the imagery --imagery asks for. A zone's confidence
+    counts the CMIP6 signal, "low", and the Landsat trend in the zone's own cells,
+    "medium" where it agrees; the Sentinel-2 divergence is not counted
+    (core/opportunity/zone_confidence.py). The other crops are scored on the same
     projections, under this run's water regime and input level, and ranked by
     their mean score in each loss zone (core/opportunity/alternatives.py).
     """
@@ -865,7 +866,10 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(_climate_provenance(future, profile))
     imagery = imagery_files(imagery_source, landsat_source)
     if imagery:
-        print(f"  imagery: {', '.join(imagery)} (zone confidence counts their region-wide signals)")
+        print(
+            f"  imagery: {', '.join(imagery)} (zone confidence counts the Landsat trend in "
+            "each zone's cells; the Sentinel-2 divergence is mapped by describe, not counted)"
+        )
     _print_water(args, profile)
     _print_caveats(profile)
     plugins = _plugins_of(

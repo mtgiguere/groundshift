@@ -6,10 +6,10 @@ update to keep the API current.
 
 It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
 2081-2100) and prescribe with the CLI's defaults, rain-fed, and keeps the
-opportunity (gain) zones. With --imagery, as with the CLI's, zone confidence
-counts the region's Sentinel-2 and Landsat signals; without it every zone is
-"low". The JSON names the baseline, the climate models and the imagery files,
-and carries the crop's caveats. It reads the same data as
+opportunity (gain) zones. With --imagery landsat, as with the CLI's, a zone's
+confidence counts the Landsat trend in its cells; without it every zone is
+"low" (core/opportunity/zone_confidence.py). The JSON names the baseline, the
+climate models and the imagery files, and carries the crop's caveats. It reads the same data as
 `groundshift run --phase prescribe`, the WorldClim baseline and CMIP6
 projections among them (docs/USAGE.md).
 
