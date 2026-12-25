@@ -8,20 +8,37 @@ from scripts.check_landsat_sensors import fit, paired
 
 def _kept(records):
     """Kept scenes as download_landsat.py writes them, from (cell, ndvi, platform)
-    records, one scene per record; red is 0.1 and nir makes the NDVI."""
+    or (cell, ndvi, platform, month) records, one scene per record, in January
+    unless a month is given; red is 0.1 and nir makes the NDVI."""
     cells = np.array([r[0] for r in records])
     ndvi = np.array([r[1] for r in records])
+    months = [r[3] if len(r) > 3 else 1 for r in records]
     red = np.full(ndvi.size, 0.1)
     return {
         "cells": cells,
         "red": red,
         "nir": red * (1 + ndvi) / (1 - ndvi),
         "scene": np.arange(ndvi.size),
+        "scene_ids": np.array(
+            [f"LX0{n % 10}_L2SP_168055_2015{m:02d}15_20200101_02_T1" for n, m in enumerate(months)]
+        ),
         "platforms": np.array([r[2] for r in records]),
     }
 
 
 class TestPairing:
+    def test_sensors_are_compared_within_a_month_not_over_the_year(self):
+        # Landsat 7 began imaging in July 1999, after the rains: over the year its
+        # median read 0.11 above TM's, within a month 0.02 (Ethiopia, 1999).
+        kept = _kept(
+            [(0, v, "landsat-5", 1) for v in (0.2, 0.2, 0.2)]
+            + [(0, v, "landsat-5", 9) for v in (0.6, 0.6, 0.6)]
+            + [(0, v, "landsat-7", 9) for v in (0.62, 0.62, 0.62)]
+        )
+        x, y = paired(kept, "TM", "ETM+", min_scenes=3)
+        np.testing.assert_allclose(x, [0.6])
+        np.testing.assert_allclose(y, [0.62])
+
     def test_each_sensors_median_where_both_saw_the_cell_often_enough(self):
         kept = _kept(
             [(0, v, "landsat-5") for v in (0.2, 0.3, 0.4)]
