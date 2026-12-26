@@ -60,7 +60,13 @@ class DescribePhaseRunner:
         trend = None
         if self._landsat_source is not None:
             slope = self._landsat_source.fetch("ndvi_trend", region, time_range)
-            trend = TrendResult(slope=slope)
+            try:
+                yearly = self._landsat_source.fetch("ndvi_years", region, time_range)
+            except (FileNotFoundError, KeyError):
+                # Without the yearly file only the sign rule can judge a zone's
+                # trend (core/opportunity/trend_rules.py); the others ask for it.
+                yearly = None
+            trend = TrendResult(slope=slope, yearly=yearly)
         return DescribeResult(
             suitability=suitability,
             divergence=divergence,
