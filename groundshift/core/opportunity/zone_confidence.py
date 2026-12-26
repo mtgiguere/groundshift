@@ -1,9 +1,10 @@
 """How sure a zone is: the signals that agree with it, counted on its own cells.
 
 The CMIP6 projection that drew the zone is one signal, so a zone is at least
-"low". The Landsat NDVI trend is a second where the median slope over the zone's
-own cells points the zone's way: greening for an opportunity zone, browning for
-a loss zone; the zone is then "medium". A trend fits a shift in climate but does
+"low". The Landsat NDVI trend is a second where the zone's own cells point the
+zone's way, greening for an opportunity zone and browning for a loss zone, by the
+chosen rule (sign, size, significance or both; trend_rules.py): the zone is then
+"medium". A trend fits a shift in climate but does
 not prove one: irrigation, grazing and clearing change vegetation too.
 
 The Sentinel-2 divergence is not counted. It is the score minus (NDVI + 1) / 2,
@@ -15,35 +16,32 @@ and no loss zone, whatever the satellite saw. Describe still maps it.
 
 from __future__ import annotations
 
-import numpy as np
 import xarray as xr
 
-from groundshift.core.grid import on_grid, require_same_grid
+from groundshift.core.opportunity.trend_rules import ZoneJudge
 from groundshift.models.describe_result import DescribeResult
+from groundshift.models.zone_trend import ZoneTrend
 
 GAINING, LOSING = 1, -1
 _TIERS = {1: "low", 2: "medium"}
 
 
-def trend_in_zone(describe_result: DescribeResult, mask: xr.DataArray) -> float | None:
-    """The median Landsat NDVI trend over the zone's cells, put on the score's cells
-    first (the area average of the trend cells each covers); None without a trend
-    or without a trend value in the zone."""
-    if describe_result.trend is None:
-        return None
-    score = describe_result.suitability.score
-    slope = on_grid(describe_result.trend.slope, score)
-    require_same_grid(score, slope, what="The score and the Landsat trend")
-    values = np.asarray(slope.values)[np.asarray(mask.values, dtype=bool)]
-    values = values[np.isfinite(values)]
-    return float(np.median(values)) if values.size else None
-
-
-def zone_confidence(describe_result: DescribeResult, mask: xr.DataArray, direction: int) -> str:
+def zone_confidence(
+    describe_result: DescribeResult,
+    mask: xr.DataArray,
+    direction: int,
+    judge: ZoneJudge | None = None,
+) -> str:
     """ "low" or "medium": the projection, and the zone's own Landsat trend if it
-    points the zone's way (direction GAINING or LOSING)."""
+    points the zone's way (direction GAINING or LOSING) by the judge's rule (the
+    sign rule without one; core/opportunity/trend_rules.py)."""
+    judge = judge or ZoneJudge(describe_result)
+    return tier(judge, judge.evidence(mask), direction)
+
+
+def tier(judge: ZoneJudge, evidence: ZoneTrend, direction: int) -> str:
+    """The tier a zone's trend evidence earns by the judge's rule."""
     signals = 1  # the CMIP6 projection that drew the zone
-    trend = trend_in_zone(describe_result, mask)
-    if trend is not None and np.sign(trend) == direction:
+    if judge.agrees(evidence, direction):
         signals += 1
     return _TIERS[signals]
