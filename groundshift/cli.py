@@ -723,7 +723,7 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
             "--gaez compares today's suitability with FAO GAEZ v5 (1981-2000): run it "
             "with --phase describe."
         )
-    _refuse_trend_options_not_read(args)
+    refuse_trend_options_not_read(args)
     if args.phase == "prescribe" and args.source == "era5":
         raise SystemExit(
             "Prescribe measures change from WorldClim's baseline to its CMIP6 "
@@ -744,9 +744,11 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
                 )
 
 
-def _refuse_trend_options_not_read(args: argparse.Namespace) -> None:
+def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
     """--trend-rule and --trend-alpha judge prescribe's zones against the Landsat
-    trend: refused without either, and a level for a rule that reads no test."""
+    trend: refused (SystemExit) in another phase or without --imagery landsat, and
+    a level for a rule that reads no test or outside 0-1. scripts/export_emerging.py
+    checks its own options here too."""
     given = [
         o
         for o, v in (("--trend-rule", args.trend_rule), ("--trend-alpha", args.trend_alpha))
