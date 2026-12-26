@@ -61,6 +61,7 @@ from groundshift.core.imagery.scene_reader import (
     median_by_cell,
     region_grid,
 )
+from groundshift.core.imagery.trend import ols_slope
 
 DATA_DIR = Path(__file__).parents[2] / "data" / "landsat"
 
@@ -140,23 +141,6 @@ def _all_files_present(dest_dir: Path, region: str) -> bool:
 def _compute_ndvi(red, nir):
     """Compute NDVI = (NIR − Red) / (NIR + Red). Result ∈ [−1, 1]."""
     return (nir - red) / (nir + red)
-
-
-def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
-    """OLS slope per pixel (NDVI/year) over the years the pixel was seen.
-
-    annual_ndvi has a 'time' dimension of integer years; a year with no clear
-    scene is NaN. Each pixel is fitted on its own years, with its own means:
-    slope = sum((year - mean year)(ndvi - mean ndvi)) / sum((year - mean year)²).
-    A missing year is left out, not read as NDVI 0. A pixel seen in fewer than two
-    years has no slope (NaN): one point fixes no line.
-    """
-    seen = annual_ndvi.notnull()
-    years = xr.DataArray(annual_ndvi.coords["time"].values.astype(float), dims=["time"]).where(seen)
-    from_mean_year = years - years.mean(dim="time")
-    from_mean_ndvi = annual_ndvi - annual_ndvi.mean(dim="time")
-    spread = (from_mean_year**2).sum(dim="time").where(seen.sum(dim="time") >= 2)
-    return (from_mean_year * from_mean_ndvi).sum(dim="time") / spread
 
 
 def _refuse_impossible_ndvi(ndvi: np.ndarray, what: str) -> None:
@@ -401,7 +385,7 @@ def download_landsat(
 
     print("  Fitting per-cell OLS trend...")
     # Every year is read onto the same cells; join="exact" refuses any that differ.
-    slope = _compute_trend(xr.concat(years, dim="time", join="exact")).transpose("y", "x")
+    slope = ols_slope(xr.concat(years, dim="time", join="exact")).transpose("y", "x")
     tags = {
         "catalog": f"{_STAC_URL} {_COLLECTION}",
         "years": f"{_FIRST_YEAR}-{end_year}",
