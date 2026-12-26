@@ -17,7 +17,8 @@ from pydantic import BaseModel
 
 class EmergingZone(BaseModel):
     """One region's opportunity zone for one scenario and period: its size in cells and
-    its confidence (low, medium or high, by how many signals agree)."""
+    its confidence (low: the projections alone; medium: the Landsat trend in its cells
+    agrees; core/opportunity/zone_confidence.py)."""
 
     region: str
     scenario: str

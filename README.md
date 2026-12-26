@@ -53,7 +53,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Opportunity zone detection** — cells below 0.3 now and gaining more than 0.1 (Groundshift's own cut-offs, printed with every run); appended to every Prescribe run
 - **Landsat historical NDVI trend** — per-pixel OLS slope of annual NDVI from 1985 to the download's end year (2023 by default); add `--imagery landsat`
 - **Loss zone detection** — cells at 0.3 or more now and losing more than 0.1 under projected scenarios; appended to every Prescribe run alongside opportunity zones
-- **Confidence tiers** — zone confidence is `"low"` (projections only), `"medium"` (Landsat or Sentinel-2 agrees), or `"high"` (both agree). Prescribe passes no imagery yet, so its zones are all `"low"` today
+- **Confidence tiers** — zone confidence is `"low"` (projections only) or `"medium"` (the Landsat vegetation trend in the zone's own cells agrees, with `--imagery landsat`); Sentinel-2 is mapped but not counted, as it agreed with every gain whatever it saw
 - **Alternative crops** — every Prescribe run scores the other crops on the same projections, under the same water regime and input level, and ranks them by their mean projected suitability in the crop's loss zones, one column per scenario and period. Each crop is named with its method, as scores from different methods are not the same scale (see Known Limitations)
 - **Transition recommendations API** — `GET /api/v1/crops/{id}/transitions` has no region or climate to score crops on, so it ranks them by the Jaccard overlap of their profiles' `thresholds` instead; wheat, maize, cacao and coffee are compared there on annual rainfall alone
 - **REST API** — FastAPI service; crops, regions, emerging, runs, packages, transitions and plugins endpoints all live; `GET /api/v1/packages/{crop_id}/{region_id}` streams an MBTiles file from `data/mbtiles/` for offline download
@@ -112,17 +112,20 @@ python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 
 # ERA5 reanalysis — 2015–2024 recent observed climate (requires CDS API key)
 # See https://cds.climate.copernicus.eu/how-to-api to set up ~/.cdsapirc
-pip install -e ".[ingest]"   # installs cdsapi, pystac-client, stackstac
+pip install -e ".[ingest]"   # installs cdsapi, pystac-client
 python scripts/ingest/download_era5.py
 
 # Sentinel-2 NDVI composite — free, no account required (uses AWS Earth Search)
+# Ethiopia 2023: 15,077 scenes in 28 minutes, a 74 KB file (December 2026)
 python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 
 # CMIP6 monthly projections, downscaled by WorldClim — free, no account required (~1.6 GB for the defaults)
 python scripts/ingest/download_worldclim_future.py
 
-# Landsat Collection 2 NDVI trend surface — free, no account required (uses AWS Earth Search)
-# Computes the per-pixel OLS slope of annual NDVI from 1985 to --end-year (2023 by default)
+# Landsat Collection 2 NDVI trend surface — free, no account required (uses Microsoft Planetary Computer)
+# Computes the per-pixel OLS slope of annual NDVI from 1985 to --end-year (2023 by default),
+# TM, ETM+ and OLI put on one scale fitted on the region (--harmonize region|roy2016|none)
+# Ethiopia 1985-2023: 67,922 scenes in about two hours, 131 MB kept in data/landsat/years (December 2026)
 python scripts/ingest/download_landsat.py --region ethiopia
 
 # FAO GAEZ v5 crop suitability and climate-only layers (~19MB for all crops) — free, no account required (FAO public bucket)
@@ -179,16 +182,15 @@ groundshift run --crop coffee --region ethiopia --phase describe --baseline 2001
 # download_sentinel2.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery sentinel2
 
-# Additional output line (its format; the values are from an earlier version, as no imagery
-# was on disk for the December 2026 reruns):
-#   divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
+# Additional output line (December 25, 2026):
+#   divergence (climate - observed):  min=-0.888  mean=-0.468  max=0.386
 
 # Add Landsat historical NDVI trend (reads data/landsat/landsat_ndvi_trend_ethiopia.tif, from
 # download_landsat.py --region ethiopia)
 groundshift run --crop coffee --region ethiopia --phase describe --imagery landsat
 
-# Additional output line (its format; values from an earlier version, as above):
-#   trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
+# Additional output line (December 25, 2026):
+#   trend (NDVI/year):  mean=+0.0005  declining=1886  improving=4129 of the region's scored cells
 
 # Compare with FAO GAEZ v5 (requires download_gaez.py; for a crop GAEZ v5 does not model, like wine grape,
 # the run says "GAEZ v5 has no layer for this crop")
@@ -409,8 +411,8 @@ Each step below was measured with the engine as it stood that day. The default b
 | Crop suitability and agro-climatic reference (benchmark only) | FAO GAEZ v5 (FAO & IIASA) | CC BY 4.0 | ✓ Integrated |
 | Agro-climatic constraints: yield lost to wetness and frost, by crop type (wheat, maize, cacao, coffee) | FAO & IIASA 2021, GAEZ v4 Model Documentation, Appendix 5-1 | CC BY-NC 4.0 (non-commercial; downloaded, never shipped) | ✓ Integrated |
 | Where crops are grown (calibration anchors) | Monfreda, Ramankutty & Foley 2008 (EarthStat), via UC Davis | Research, study or teaching; no re-release without permission | ✓ Integrated |
-| Satellite imagery | Sentinel-2 (AWS Earth Search) | CC BY 4.0 | ✓ Integrated |
-| Historical NDVI trend | Landsat Collection 2 (AWS Earth Search) | Public domain | ✓ Integrated |
+| Satellite imagery | Sentinel-2 L2A (ESA Copernicus, via AWS Earth Search) | Copernicus Sentinel data licence: free, full and open; files carry "Contains modified Copernicus Sentinel data [Year]" | ✓ Integrated |
+| Historical NDVI trend | Landsat Collection 2 Level-2 (USGS, via Microsoft Planetary Computer) | No restrictions on use or redistribution (USGS); files state the source | ✓ Integrated |
 | Soil properties | SoilGrids 250m (ISRIC) | CC BY 4.0 | Planned |
 | Surface water | JRC Global Surface Water | CC BY 4.0 | Planned |
 | Smallholder farm locations | SPAM 2020 (IFPRI) | CC BY 4.0 | Planned |
@@ -435,7 +437,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low/medium/high by agreement between the projections, Landsat and Sentinel-2; prescribe passes no imagery yet, so they are "low"), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low, or medium where the Landsat trend in the zone's own cells agrees with the projections, given with `--imagery landsat`), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -477,8 +479,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | WorldClimFutureSource (WorldClim CMIP6 downscaled; user-chosen models, averaged) | ✓ Complete |
 | PredictPhaseRunner (SSP2/SSP5 × 2021–40/2041–60/2081–2100, returns PredictResult) | ✓ Complete |
 | PrescribePhaseRunner (delta surfaces from DescribeResult + PredictResult) | ✓ Complete |
-| GainZoneDetector (below 0.3 now, gaining more than 0.1; confidence tiers) | ✓ Complete (prescribe passes no imagery yet) |
-| LossZoneDetector (0.3 or more now, losing more than 0.1; confidence tiers) | ✓ Complete (prescribe passes no imagery yet) |
+| GainZoneDetector (below 0.3 now, gaining more than 0.1; confidence tiers) | ✓ Complete |
+| LossZoneDetector (0.3 or more now, losing more than 0.1; confidence tiers) | ✓ Complete |
 | Alternative crops (each crop's projected suitability in the loss zones; `core/opportunity/alternatives.py`) | ✓ Complete (scores from different methods are not the same scale; the report says so) |
 | TransitionRecommender (Jaccard overlap of the profiles' `thresholds`; the API's `/transitions` only) | ✓ Complete |
 | LandsatSource (file-backed ImagerySource, OLS trend slope GeoTIFF) | ✓ Complete |
@@ -489,13 +491,13 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | Raster utility (geodataframe_to_modifier) | ✓ Complete |
 | WorldClim download script | ✓ Complete |
 | ERA5 download script | ✓ Complete |
-| Sentinel-2 download script (AWS Earth Search, free, no auth) | ✓ Complete |
+| Sentinel-2 download script (AWS Earth Search, free, no auth; clouds masked per pixel) | ✓ Complete |
 | WorldClim CMIP6 download script (UC Davis, https, free, no auth) | ✓ Complete |
-| Landsat download script (AWS Earth Search, free, no auth; OLS trend) | ✓ Complete |
+| Landsat download script (Microsoft Planetary Computer, free, no auth; clouds masked per pixel; TM, ETM+ and OLI on one scale; OLS trend) | ✓ Complete |
 | REST API — GET /api/v1/crops, GET /api/v1/crops/{id} | ✓ Complete |
 | REST API — GET /api/v1/regions, GET /api/v1/regions/{id} | ✓ Complete |
 | REST API — GET /api/v1/crops/{id}/emerging (pre-computed results, ?region= filter) | ✓ Complete |
-| Emerging zone export script (`scripts/export_emerging.py --crop --region`) | ✓ Complete |
+| Emerging zone export script (`scripts/export_emerging.py --crop --region [--imagery]`) | ✓ Complete |
 | REST API — GET /api/v1/runs (?crop_id= and ?region_id= filters) | ✓ Complete |
 | MBTiles writer (`scripts/export_mbtiles.py` — CivTAK offline delivery, TMS y-flip; a library function) | Written, not wired in |
 | REST API — GET /api/v1/packages, GET /api/v1/packages/{crop_id}/{region_id} (streams MBTiles) | ✓ Complete |

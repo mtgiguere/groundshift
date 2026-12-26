@@ -65,6 +65,8 @@ data/context/
 data/w5e5/
 # GAEZ v5 layers and GAEZ v4's appendix tables (CC BY-NC 4.0; downloaded, not redistributed)
 data/gaez/
+# Each year's Landsat scenes, kept by download_landsat.py (about 5 MB a year); remade by it
+data/landsat/years/
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store

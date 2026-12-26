@@ -11,7 +11,7 @@ For plugin development, see [PLUGIN.md](PLUGIN.md).
 
 **Climate first; observation as a check.** Suitability is scored from climate: the crop's requirements, FAO's methods where FAO has them, and the climate data named on every output. Satellite imagery is optional (`--imagery`). Where observed vegetation (Sentinel-2 NDVI; Landsat's NDVI trend) disagrees with the climate score, the disagreement is reported as a signal, not corrected away.
 
-**Say what might not be true.** Every result names the data and models that produced it, and carries caveats: uncited thresholds, limits the profile cannot score, inputs held at their normals, and each method's known weaknesses. Calibration anchors, places where a crop is known to grow well or known to be under stress, are scored on every describe run, and an anchor that scores below its floor raises an alert. Opportunity and loss zones carry a confidence tier, set by how many independent signals agree. A per-cell confidence surface exists in the result model, but it is not reported yet. With no plugins it is 1 everywhere.
+**Say what might not be true.** Every result names the data and models that produced it, and carries caveats: uncited thresholds, limits the profile cannot score, inputs held at their normals, and each method's known weaknesses. Calibration anchors, places where a crop is known to grow well or known to be under stress, are scored on every describe run, and an anchor that scores below its floor raises an alert. Opportunity and loss zones carry a confidence tier: low from the projections alone, medium where the Landsat vegetation trend in the zone's own cells agrees. A per-cell confidence surface exists in the result model, but it is not reported yet. With no plugins it is 1 everywhere.
 
 **Plugins can only lower a score.** The climate envelope owns suitability. A plugin submits modifiers: a factor between 0 and 1, with a probability and a confidence. The aggregator applies them by threat tier, and no plugin can raise a score above the envelope's (see Suitability Model). No plugin ships today; PLUGIN.md documents the contract.
 
@@ -121,6 +121,7 @@ groundshift/
 │   │   │   ├── imagery_source.py        # ImagerySource ABC
 │   │   │   ├── sentinel2_source.py      # Sentinel-2 NDVI composite (GeoTIFF)
 │   │   │   ├── landsat_source.py        # Landsat NDVI trend, NDVI/year (GeoTIFF)
+│   │   │   ├── scene_reader.py          # scenes onto 0.1° cells at overviews, clouds masked per pixel (downloads)
 │   │   │   └── divergence.py            # climate suitability minus observed NDVI rescaled to 0–1
 │   │   ├── opportunity/
 │   │   │   ├── gain_zone_detector.py    # opportunity zones: below 0.3 now, rising by more than 0.1
@@ -159,6 +160,8 @@ groundshift/
 │   │                                    #   GAEZ v4 tables, Monfreda, Prindex, Sentinel-2, Landsat
 │   ├── fixtures/                        # Build the committed CI fixtures (CRU TS clips, ETOPO1 elevation)
 │   ├── check_et0.py                     # Hargreaves against Penman-Monteith in a region (FAO-56 asks for it)
+│   ├── check_imagery_mask.py            # the downloads' overview cloud mask against full-resolution masking
+│   ├── check_landsat_sensors.py         # TM, ETM+ and OLI NDVI compared where they overlap (kept scenes)
 │   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
 │   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
 │   ├── export_emerging.py               # prescribe → zone JSON for the API
@@ -202,7 +205,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
   - WorldClim 2.1 averaged over 1981–2000 by default (`--baseline`: any period from 1960 to 2021, or 1970–2000 for the published normals);
   - or your own monthly GeoTIFFs (a manifest);
   - or ERA5 annual means (`--source era5`).
-- Optional imagery: a Sentinel-2 NDVI composite, the median over one calendar year (2023 by default); and the Landsat NDVI trend, an OLS slope over 1985 to the end year (2023 by default), each pixel fitted on the years it was seen. Each region has its own file (`sentinel2_ndvi_{region}.tif`, `landsat_ndvi_trend_{region}.tif`). Both downloads read Earth Search's scenes at 0.1° in EPSG:4326 and rescale the bands to reflectance by the scale and offset the catalog gives (Sentinel-2's `red` and `nir`, Landsat's `red` and `nir08`), as checked against the catalog in December 2026; neither download has been run end to end since.
+- Optional imagery: a Sentinel-2 NDVI composite over one calendar year (2023 by default); and the Landsat NDVI trend, an OLS slope over 1985 to the end year (2023 by default), each cell fitted on the years it was seen. Each region has its own file (`sentinel2_ndvi_{region}.tif`, `landsat_ndvi_trend_{region}.tif`) on the region's 0.1° cells, with clouds masked pixel by pixel and how it was made in its tags (**Imagery Downloads** below).
 - Monfreda harvested area, where the anchors are judged.
 - GAEZ v5 layers, for comparison (`--gaez`).
 - Planned: SoilGrids soil properties, JRC Global Surface Water.
@@ -243,11 +246,11 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 **Implemented:**
 - `PrescribePhaseRunner` computes the signed change in suitability (projected − current), cell by cell, for each scenario and period.
 - `GainZoneDetector` marks opportunity zones: cells below 0.3 now whose suitability rises by more than 0.1. It outputs one mask for each scenario and period.
-  - Confidence is `"low"` (projections only), `"medium"` (Landsat or Sentinel-2 agrees) or `"high"` (both agree).
+  - Confidence is `"low"` (projections only) or `"medium"` (the Landsat trend in the zone's own cells agrees: the median slope there, on the score's cells, greening for an opportunity zone and browning for a loss zone; `core/opportunity/zone_confidence.py`). Zones of one run can differ. The Sentinel-2 divergence is not counted: it is the score minus (NDVI + 1) / 2, negative wherever a crop scores low, and over Ethiopia its median was −0.38 to −0.60 for all seven crops (67–100% of cells negative, December 2026), so it agreed with every opportunity zone and no loss zone. The region-wide medians used before December 2026 gave every zone of a run the same answer. Over Ethiopia every coffee zone stays low (December 25, 2026): the opportunity zones' cells browned (median −0.0005 NDVI a year) and the loss zones' greened (+0.0003 to +0.0008). The rule is the median's sign alone, a Groundshift choice: no source sets a size or a significance test for it.
   - Agreement is tested on the median of each signal's whole surface, not on the masked cells, to avoid mismatches between grids.
   - The 0.3 and 0.1 cuts are Groundshift's own choice, not taken from a source, and every report prints them.
 - `LossZoneDetector` is the mirror: cells at 0.3 or more now whose suitability falls by more than 0.1, with the same tiers and the signs flipped. Landsat must show a negative slope, and Sentinel-2 a positive divergence.
-- **Prescribe reads imagery only with `--imagery`** (`run_prescribe`). Without it every zone is "low", the CMIP6 signal alone; with it the report names the imagery files the confidence counted. `scripts/export_emerging.py` passes none, so the zones it exports are all "low".
+- **Prescribe reads imagery only with `--imagery`** (`run_prescribe`). Without it every zone is "low", the CMIP6 signal alone; with it the report names the imagery files and says what the confidence counts. `scripts/export_emerging.py` takes the same `--imagery`, and its JSON names the files under `imagery`.
 - **Alternative crops** (`core/opportunity/alternatives.py`). Every other crop is scored on the run's projections, under the run's water regime and input level. It is ranked by its mean projected score over each loss zone's cells: one column per scenario and period, ranked by the average of the columns. The crop itself is printed on the same zones for reference.
   - Cells a crop has no score for are left out of its mean, and the value is flagged. A projection with no loss zone has no value, and with no loss zone at all nothing is scored.
   - Each crop is named with its method (climate limits, GAEZ v4 crop cycles, GAEZ v4 perennial). The scores all run 0–1 but are not the same scale, and the report says so.
@@ -271,10 +274,9 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 
 | Confidence tier | Signals required | Status |
 |---|---|---|
-| High | Projections + Sentinel-2 divergence + Landsat trend all agree | ✓ Implemented (not reachable from the CLI yet) |
-| Medium | Projections + one imagery signal agree | ✓ Implemented (not reachable from the CLI yet) |
+| Medium | Projections + the Landsat trend in the zone's own cells agree | ✓ Implemented (prescribe with `--imagery landsat`) |
 | Low | Projections only | ✓ Implemented |
-| High (extended) | Above + active plugins agree | Planned (awaits plugins) |
+| High | Medium + a second, sound observational test | Not reached: the Sentinel-2 divergence was that test and is not counted (below) |
 
 **Key design note on delivery:** Prescribe is only as useful as its delivery. GIS teams get GeoTIFF and GeoPackage files (`--out`, `outputs/gis.py`), which QGIS and ArcGIS Pro open natively, so they can work in the tools they already use. `report.txt` is the report as printed. Simplified reports for farmer organisations are planned. Groundshift does not make decisions: it surfaces information that supports better ones.
 
@@ -360,7 +362,7 @@ CREATE TABLE emerging_regions (
     run_id               UUID NOT NULL REFERENCES pipeline_runs(id),
     crop_id              TEXT NOT NULL,
     detected_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    confidence_tier      TEXT NOT NULL,          -- high | medium | low
+    confidence_tier      TEXT NOT NULL,          -- medium | low
     suitability_score    NUMERIC(5,4) NOT NULL,
     aggregate_confidence NUMERIC(5,4) NOT NULL,
     trend_years          INTEGER,
@@ -422,9 +424,46 @@ Rasters are files under `data/`, as each ingest script downloads them: GeoTIFF f
 
 ### Imagery Downloads
 
-`scripts/ingest/download_sentinel2.py` and `download_landsat.py` query Element 84's Earth Search STAC catalogue on AWS (free, no account), mask clouds, and write one GeoTIFF per region:
-- Sentinel-2: the median NDVI over one calendar year (2023 by default).
-- Landsat: the per-pixel OLS slope of annual median NDVI from 1985 to the end year (2023 by default).
+`scripts/ingest/download_sentinel2.py` and `download_landsat.py` write one GeoTIFF per region on the region's 0.1° cells, with how it was made in its tags:
+- Sentinel-2: NDVI from each cell's median red and median near-infrared over one calendar year (2023 by default), from Element 84's Earth Search catalogue on AWS (free, no account).
+- Landsat: the per-cell OLS slope of yearly NDVI from 1985 to the end year (2023 by default), each year the median of its scenes' NDVI, from Microsoft's Planetary Computer (free, no account; its files are signed with an anonymous token that lasts about an hour, fetched again before it runs out). Earth Search lists the same Landsat scenes but links them to USGS's requester-pays bucket, which refuses anonymous reads (December 2026). Each year's scenes are kept in `data/landsat/years/`, cell by cell with their sensor (Ethiopia: 0.4 MB for 1985, 8 MB for 2023, 131 MB in all): a stopped run resumes, a run under other settings reads the year again, and the sensors can be compared without reading them again.
+
+A scene's cell value is the mean reflectance of its clear pixels (`core/imagery/scene_reader.py`), after the catalog's own cloud limit (20% for Sentinel-2, 30% for Landsat). For Sentinel-2, clear means ESA's scene classes 4, 5 and 6 (vegetation, not vegetated, water; SentiWiki, "S2 Processing", Table 3), leaving out no data, defects, cast and cloud shadows, unclassified, clouds, cirrus and snow. For Landsat it means none of QA_PIXEL's bits 0–5 set: fill, dilated cloud, cirrus, cloud, cloud shadow, snow (USGS, Landsat 8-9 Collection 2 Level 2 Science Product Guide, LSDS-1619 v6.0, Table 6-2; Landsat 4-7, LSDS-1618 v4.0, Table 5-5). USGS's own clear bit is unset over water, which counts as clear here, as it does for Sentinel-2.
+
+Reflectance. Landsat's is DN × 0.0000275 − 0.2, valid for DN 7273–43636 (reflectance 0 to 1), the same for TM, ETM+ and OLI (LSDS-1619 Table 6-1, LSDS-1618 Table 5-1); values outside are left out. Sentinel-2's is DN / 10000. Earth Search's items give an offset of −0.1, ESA's −1000 from processing baseline 04.00 (January 2022), but its pixels have it applied already: a 2019 scene of tile 37NCJ, before the offset, and 2021 and 2023 scenes have the same values (vegetation's red DN medians 842, 893 and 689), as the eoreader project found (github.com/sertit/eoreader/discussions/120). Applied again, the offset gave cells an NDVI of 1.39. Both downloads refuse to write NDVI beyond −1..1.
+
+Overviews. Reading every pixel is out of reach (a year of Sentinel-2 over Ethiopia is 15,077 scenes of 120 million pixels a band), so each layer is read at an overview of its cloud-optimised GeoTIFF: Sentinel-2's bands at ×16 and its scene classes at ×8 (160 m pixels), Landsat's bands and QA_PIXEL at ×16 (480 m), about 0.6 MB a scene. The mask is then approximate: a quality overview is one pixel's flag (sampled), while a reflectance overview mixes the pixels around it (Landsat's are their mean, Sentinel-2's a smoothing kernel), so a cloud's edge can leak into pixels flagged clear. `python -m scripts.check_imagery_mask sentinel2 --also-overview 8 --also-grow 1` (and `landsat --also-overview 32 --also-grow 1`) measures it against masking every full-resolution pixel by its own flag. Each scene's cell NDVI, December 25, 2026, three scenes a sensor (Sentinel-2: 2023, 8–15% cloud; Landsat: Landsat 8 2023, Landsat 7 2015, Landsat 5 2000, 20–27% cloud):
+
+| Difference from full-resolution masking | All cells, typical | All cells, 95th percentile | Cloudy cells, typical |
+|---|---|---|---|
+| Sentinel-2, as downloaded (×16) | 0.001–0.002 | 0.009–0.014 | 0.004–0.008 |
+| Sentinel-2, ×8 | 0.0006–0.0012 | 0.005–0.008 | 0.0017–0.0024 |
+| Sentinel-2, no mask | 0.005–0.013 | 0.23–0.47 | 0.11–0.26 |
+| Landsat, as downloaded (×16) | 0.002–0.009 | 0.027–0.051 | 0.008–0.020 |
+| Landsat, ×32 | 0.003–0.024 | 0.049–0.153 | 0.013–0.051 |
+| Landsat, no mask | 0.024–0.165 | 0.53–0.61 | 0.21–0.31 |
+
+"Cloudy cells" are those under 90% clear pixels; typical is the median. Sentinel-2 at ×8 is closer still but reads four times the data. Leaving out the pixels beside clouds (`--also-grow 1`) lowered Landsat's worst cells (Landsat 7: 0.33 to 0.13) but raised its typical difference in all three scenes and lost 30–44 cells a scene; on Sentinel-2 it raised the 95th percentile and the worst cell in all three. So it is not done. The year's median damps what is left.
+
+Scenes are read 16 at a time, each warped onto the cells one at a time (rasterio 1.5.0 warned of an array without georeferencing once in about 700 threaded warps), and a file's header is fetched in one request. A request that takes over 60 s (15 s to connect) fails and the scene is tried again, three times in all; then the run stops naming it. A scene whose links are not all https is set aside before reading, counted, and named in the file's `set_aside` tag: Earth Search links a few re-catalogued Sentinel-2 scenes to the requester-pays JP2 bucket (`s3://sentinel-s2-l2a`), which anonymous reads cannot open. A scene the catalog lists but whose file the store does not hold readable is left out and named in the `missing` tag: at once for 404 Not Found, after three tries for a file that is not a GeoTIFF. Over Ethiopia in 2022, 43 of 3,171 scenes were missing (December 2026): Planetary Computer answered 404 for the red and near-infrared files of 3, among them `LC09_L2SP_171058_20221121`, and held an HTML page of about 14 KB in place of one or two bands of the other 40 (red, near-infrared or `QA_PIXEL`; the scene's other files are GeoTIFFs). No other year had any.
+
+Over Ethiopia (December 25, 2026), Sentinel-2's 2023 took 28 minutes (15,077 scenes found, 19 set aside, 15,058 read in 1,391 s) and Landsat's 1985–2023 about two hours (67,922 scenes read, 43 missing).
+
+Landsat's sensors. TM (Landsat 4 and 5), ETM+ (Landsat 7) and OLI (Landsat 8 and 9) read NDVI differently: their bands differ (Roy et al. 2016, *Remote Sensing of Environment* 185:57–70), and Collection 2 corrects the atmosphere with LEDAPS for TM and ETM+ and LaSRC for OLI. `python -m scripts.check_landsat_sensors ethiopia` compares them on the kept scenes, each sensor's median NDVI in every cell and month both saw (two scenes or more each). Within a month, not over the year: Landsat 7 began imaging in July 1999, after Ethiopia's main rains, and over that year its median read 0.109 above TM's on the same cells, within a month 0.021. Over Ethiopia, December 25, 2026:
+
+| Sensors | Years | Cell-months | Later minus earlier, mean | r |
+|---|---|---|---|---|
+| TM, ETM+ | 1999 (ETM+ from July) | 3,513 | +0.021 | |
+| TM, ETM+ | 2000–2002, 2008 | 41,759 | −0.001 to +0.007 | |
+| TM, ETM+ | 2009–2011 | 21,629 | +0.013, +0.016, +0.034 (Landsat 5 ageing) | |
+| TM, ETM+ | all, least squares ETM+ = −0.0050 + 1.0578 TM | 66,901 | | 0.963 |
+| ETM+, OLI | 2013–2018 | 409,501 | +0.035 to +0.037 every year | |
+| ETM+, OLI | 2019–2021 | 198,529 | +0.033, +0.028, +0.025 (Landsat 7's orbit drifting) | |
+| ETM+, OLI | 2013–2021, least squares OLI = 0.0338 + 0.9975 ETM+ | 608,030 | | 0.978 |
+
+Roy et al.'s ETM+ to OLI transform (Table 3, least squares 0.0235 + 0.9723 x) predicts about half the step seen: their data, the conterminous US in 2013–2014, were corrected by LEDAPS for both sensors. Uncorrected, the step at 2013 alone would add about +0.001 NDVI a year of false greening to the trend. `download_landsat.py --harmonize` therefore puts each scene's NDVI on the scale of the newest sensor in the run, chained TM to ETM+ to OLI, before the year's median: `region` (the default, decided with Matt) fits least-squares lines on the region's own overlap, as above, and stops, once the years are kept, if a pair of sensors shares fewer than `--min-pairs` cell-months (1,000, a Groundshift choice: Ethiopia had 66,901 and 608,030); `roy2016` uses Roy et al.'s line, with TM taken as ETM+ (they give none for TM); `none` leaves them as delivered. Values a line carries past ±1 are clipped. The file's `harmonize` and `sensors` tags name the choice and the lines (`core/imagery/landsat_sensors.py`). One line per pair cannot follow a sensor that changes with time, Landsat 5 in its last years and Landsat 7 on its drifting orbit; over Ethiopia the drift moves the ETM+ to OLI line by 0.004 at NDVI 0.4.
+
+Each file carries the attribution its data asks for in an `attribution` tag: Sentinel-2's "Contains modified Copernicus Sentinel data [Year]" (Copernicus Sentinel data licence, rev. 1, under Delegated Regulation (EU) No 1159/2013), and for Landsat the statement of source USGS requests ("Are there any restrictions on the use or redistribution of Landsat data?": there are none).
 
 Composites over each crop's season, and abrupt-change detection (CUSUM) for onset dates, are planned. How the engine uses the two is under Imagery Pipeline below.
 
@@ -502,7 +541,7 @@ The REST API serves files the pipeline wrote; it runs no pipeline itself. It is 
 **Emerging zone result storage:** Pre-computed results are written to `data/results/emerging/{crop_id}_{region_id}.json` by `scripts/export_emerging.py`. The `GET /api/v1/crops/{id}/emerging` endpoint reads those files at request time — no pipeline runs on request. Run the export script after any prescribe pipeline update to keep the API current:
 
 ```bash
-python scripts/export_emerging.py --crop coffee --region ethiopia
+python scripts/export_emerging.py --crop coffee --region ethiopia --imagery sentinel2 landsat
 ```
 
 Every endpoint returns plain JSON; the packages endpoint returns the MBTiles file. GeoJSON responses, and simplified geometry for mobile bandwidth, are planned.

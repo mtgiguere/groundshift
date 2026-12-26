@@ -25,6 +25,7 @@ import io
 import json
 import math
 import sys
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -63,6 +64,7 @@ from groundshift.core.envelope.worldclim_monthly_provider import (
 )
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+from groundshift.core.grid import on_grid
 from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 from groundshift.core.opportunity.alternatives import (
@@ -99,6 +101,7 @@ from groundshift.regions.resolver import (
 _PROFILES_DIR = Path(__file__).parents[1] / "crop_profiles"
 _WORLDCLIM_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "10m"
 _ERA5_DIR = Path(__file__).parents[1] / "data" / "era5"
+IMAGERY = ["sentinel2", "landsat"]
 _SENTINEL2_DIR = Path(__file__).parents[1] / "data" / "sentinel2"
 _LANDSAT_DIR = Path(__file__).parents[1] / "data" / "landsat"
 _WORLDCLIM_FUTURE_DIR = Path(__file__).parents[1] / "data" / "worldclim" / "future"
@@ -163,7 +166,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--imagery",
         nargs="+",
         default=None,
-        choices=["sentinel2", "landsat"],
+        choices=IMAGERY,
         help="Imagery source(s): sentinel2, landsat, or both.",
     )
     run.add_argument(
@@ -365,7 +368,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
         time_range = _ERA5_TIME_RANGE
     else:
         source, time_range = baseline_source(args.baseline)
-    imagery_source, landsat_source = _imagery_sources(args)
+    imagery_source, landsat_source = imagery_sources(args.region, args.imagery)
     runner = DescribePhaseRunner(
         source,
         build_plugin_registry(_PLUGIN_DATA_DIR),
@@ -414,7 +417,10 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             )
 
     if result.trend is not None:
-        slope = result.trend.slope.values
+        # On the score's cells, as the divergence is: the Landsat file covers the
+        # region's whole box, neighbours included.
+        score = result.suitability.score
+        slope = on_grid(result.trend.slope, score).where(score.notnull()).values
         finite_slope = slope[~np.isnan(slope)]
         if len(finite_slope) > 0:
             declining = int((finite_slope < 0).sum())
@@ -423,7 +429,7 @@ def run_describe(args: argparse.Namespace, gis: GisOutput | None = None) -> None
             print(
                 f"  trend (NDVI/year):  "
                 f"mean={sign}{finite_slope.mean():.4f}  "
-                f"declining={declining}  improving={improving} cells"
+                f"declining={declining}  improving={improving} of the region's scored cells"
             )
 
     if args.gaez:
@@ -720,12 +726,19 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
                 )
 
 
-def _imagery_sources(args) -> tuple[Sentinel2Source | None, LandsatSource | None]:
-    """The region's Sentinel-2 NDVI and Landsat trend, each if --imagery asks for it."""
-    active = set(args.imagery or [])
-    sentinel2 = Sentinel2Source(_SENTINEL2_DIR, args.region) if "sentinel2" in active else None
-    landsat = LandsatSource(_LANDSAT_DIR, args.region) if "landsat" in active else None
+def imagery_sources(
+    region: str, chosen: Sequence[str] | None
+) -> tuple[Sentinel2Source | None, LandsatSource | None]:
+    """The region's Sentinel-2 NDVI and Landsat trend, each if chosen (--imagery)."""
+    active = set(chosen or [])
+    sentinel2 = Sentinel2Source(_SENTINEL2_DIR, region) if "sentinel2" in active else None
+    landsat = LandsatSource(_LANDSAT_DIR, region) if "landsat" in active else None
     return sentinel2, landsat
+
+
+def imagery_files(sentinel2: Sentinel2Source | None, landsat: LandsatSource | None) -> list[str]:
+    """The names of the imagery files these sources read."""
+    return [s.path(v).name for s, v in ((sentinel2, "ndvi"), (landsat, "ndvi_trend")) if s]
 
 
 def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
@@ -800,9 +813,10 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     and loss zones, the alternative crops and the land tenure context; with gis,
     add their layers.
 
-    The baseline is scored with the imagery --imagery asks for: without any, every
-    zone's confidence counts the CMIP6 signal alone, "low". The other crops are
-    scored on the same
+    The baseline is scored with the imagery --imagery asks for. A zone's confidence
+    counts the CMIP6 signal, "low", and the Landsat trend in the zone's own cells,
+    "medium" where it agrees; the Sentinel-2 divergence is not counted
+    (core/opportunity/zone_confidence.py). The other crops are scored on the same
     projections, under this run's water regime and input level, and ranked by
     their mean score in each loss zone (core/opportunity/alternatives.py).
     """
@@ -822,7 +836,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     profile = _for_water(load_profile_from_yaml(profile_path), args)
     baseline, baseline_range = baseline_source(args.baseline)
     future = future_source(args.gcm or DEFAULT_GCMS)
-    imagery_source, landsat_source = _imagery_sources(args)
+    imagery_source, landsat_source = imagery_sources(args.region, args.imagery)
 
     try:
         describe_result = DescribePhaseRunner(
@@ -854,11 +868,12 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(f"  region:  {args.region}")
     print(f"  baseline: {baseline.provenance_for(scored_variables(profile))}")
     print(_climate_provenance(future, profile))
-    imagery = [
-        s.path(v).name for s, v in ((imagery_source, "ndvi"), (landsat_source, "ndvi_trend")) if s
-    ]
+    imagery = imagery_files(imagery_source, landsat_source)
     if imagery:
-        print(f"  imagery: {', '.join(imagery)} (zone confidence counts their region-wide signals)")
+        print(
+            f"  imagery: {', '.join(imagery)} (zone confidence counts the Landsat trend in "
+            "each zone's cells; the Sentinel-2 divergence is mapped by describe, not counted)"
+        )
     _print_water(args, profile)
     _print_caveats(profile)
     plugins = _plugins_of(

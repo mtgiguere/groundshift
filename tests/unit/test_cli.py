@@ -372,6 +372,22 @@ class TestRunDescribe:
                 run_describe(self._args(imagery=["landsat"]))
         assert "trend" in capsys.readouterr().out.lower()
 
+    def test_the_trend_is_counted_on_the_regions_scored_cells(self, capsys):
+        # The Landsat file covers the region's whole box (Ethiopia's takes in parts
+        # of its neighbours: 18,000 cells against 6,015 scored), as the divergence
+        # is reported on the score's cells.
+        from groundshift.models.trend_result import TrendResult
+
+        result = _fake_describe_result()
+        score = xr.DataArray(np.array([[0.5, np.nan], [0.3, 0.6]]))
+        result.suitability = SuitabilityResult(score=score, confidence=score)
+        result.trend = TrendResult(slope=xr.DataArray(np.array([[-0.002, 0.009], [0.003, -0.001]])))
+        with patch("groundshift.cli.DescribePhaseRunner.run", return_value=result):
+            with patch("groundshift.cli.load_anchors_from_profile", return_value=[]):
+                run_describe(self._args(imagery=["landsat"]))
+        out = capsys.readouterr().out
+        assert "mean=+0.0000  declining=2  improving=1 of the region's scored cells" in out
+
     def test_both_imagery_sources_print_divergence_and_trend(self, capsys):
         from groundshift.models.divergence_result import DivergenceResult
         from groundshift.models.trend_result import TrendResult
@@ -1920,3 +1936,12 @@ class TestPrescribeImagery:
         kwargs = self._run()
         assert kwargs.get("imagery_source") is None and kwargs.get("landsat_source") is None
         assert "imagery:" not in capsys.readouterr().out
+
+    def test_the_report_says_what_the_confidence_counts(self, capsys):
+        # Only the Landsat trend in each zone's cells; the Sentinel-2 divergence is
+        # not counted (core/opportunity/zone_confidence.py), which a run given
+        # --imagery sentinel2 alone must say rather than leave the user to guess.
+        self._run("--imagery", "sentinel2")
+        imagery = next(line for line in capsys.readouterr().out.splitlines() if "imagery:" in line)
+        assert "Landsat trend in each zone's cells" in imagery
+        assert "Sentinel-2" in imagery and "not counted" in imagery

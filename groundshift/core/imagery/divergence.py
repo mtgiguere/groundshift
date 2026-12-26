@@ -1,8 +1,9 @@
 """Divergence: the climate score minus the vegetation a satellite sees, cell by cell.
 
-Describe computes it from Sentinel-2 NDVI (--imagery sentinel2). Its median
-over the region is one of the zone detectors' confidence signals
-(core/opportunity); it does not change the score.
+Describe computes it from Sentinel-2 NDVI (--imagery sentinel2) and maps it; it
+does not change the score, and zone confidence does not count it: with NDVI
+rescaled to 0-1, bare ground reads about 0.5, so it is negative wherever a crop
+scores low (core/opportunity/zone_confidence.py).
 """
 
 import xarray as xr

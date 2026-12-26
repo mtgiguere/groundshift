@@ -79,43 +79,72 @@ class TestLossZoneDetector:
         result = LossZoneDetector().detect(_describe([[0.8]]), _prescribe([[-0.5]]))
         assert result.zones[0].confidence == "low"
 
-    def test_confidence_is_medium_with_supporting_landsat(self):
-        d = _describe([[0.8]])
-        d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003]])))  # negative → loss
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
+    def test_confidence_is_medium_where_the_zones_own_cells_are_browning(self):
+        # The zone is the first cell; the region's median trend is greening.
+        d = _describe([[0.8, 0.1, 0.1, 0.1, 0.1]])
+        d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003, 0.01, 0.01, 0.01, 0.01]])))
+        result = LossZoneDetector().detect(d, _prescribe([[-0.5, 0, 0, 0, 0]]))
         assert result.zones[0].confidence == "medium"
 
-    def test_confidence_is_medium_with_supporting_sentinel2(self):
-        d = _describe([[0.8]])
-        d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[0.2]])))  # positive → loss
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
-        assert result.zones[0].confidence == "medium"
+    def test_confidence_stays_low_where_the_zones_own_cells_are_greening(self):
+        # The region's median trend is browning; the zone's cells are not.
+        d = _describe([[0.8, 0.1, 0.1, 0.1, 0.1]])
+        d.trend = TrendResult(slope=xr.DataArray(np.array([[0.003, -0.01, -0.01, -0.01, -0.01]])))
+        result = LossZoneDetector().detect(d, _prescribe([[-0.5, 0, 0, 0, 0]]))
+        assert result.zones[0].confidence == "low"
 
-    def test_confidence_is_high_with_both_supporting(self):
+    def test_each_zone_is_judged_on_its_own_cells(self):
+        d = _describe([[0.8, 0.8]])
+        d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003, 0.003]])))
+        prescribe = PrescribeResult(
+            change_projections=[
+                ChangeProjection("ssp245", 2040, xr.DataArray(np.array([[-0.5, 0.0]]))),
+                ChangeProjection("ssp585", 2040, xr.DataArray(np.array([[0.0, -0.5]]))),
+            ]
+        )
+        result = LossZoneDetector().detect(d, prescribe)
+        assert [z.confidence for z in result.zones] == ["medium", "low"]
+
+    def test_sentinel2_divergence_does_not_count(self):
+        # Score minus (NDVI + 1) / 2 is negative wherever a crop scores low, so its
+        # median was negative for every crop over Ethiopia (December 2026): a loss
+        # zone could never count it. It is counted for neither.
         d = _describe([[0.8]])
+        d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[0.5]])))
+        assert LossZoneDetector().detect(d, _prescribe([[-0.5]])).zones[0].confidence == "low"
         d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003]])))
-        d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[0.2]])))
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
-        assert result.zones[0].confidence == "high"
+        assert LossZoneDetector().detect(d, _prescribe([[-0.5]])).zones[0].confidence == "medium"
 
-    def test_confidence_stays_low_when_landsat_contradicts(self):
-        d = _describe([[0.8]])
-        d.trend = TrendResult(slope=xr.DataArray(np.array([[0.003]])))  # positive → contradicts
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
-        assert result.zones[0].confidence == "low"
+    def test_a_zone_without_cells_or_without_a_trend_in_them_is_low(self):
+        d = _describe([[0.8, 0.8]])
+        d.trend = TrendResult(slope=xr.DataArray(np.array([[np.nan, -0.003]])))
+        assert LossZoneDetector().detect(d, _prescribe([[0.0, 0.0]])).zones[0].confidence == "low"
+        assert LossZoneDetector().detect(d, _prescribe([[-0.5, 0.0]])).zones[0].confidence == "low"
 
-    def test_confidence_stays_low_when_sentinel2_contradicts(self):
-        d = _describe([[0.8]])
-        d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[-0.2]])))
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
-        assert result.zones[0].confidence == "low"
-
-    def test_confidence_medium_when_one_supports_one_contradicts(self):
-        d = _describe([[0.8]])
-        d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003]])))  # supports
-        d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[-0.2]])))  # contradicts
-        result = LossZoneDetector().detect(d, _prescribe([[-0.5]]))
-        assert result.zones[0].confidence == "medium"
+    def test_a_finer_trend_is_averaged_onto_the_score_cells(self):
+        # Score cells 0.2 degrees across; the trend's 0.1. The zone is the north-west
+        # cell, whose four trend cells average -0.001; every other trend cell is
+        # +0.01, so the region's median points the other way.
+        score = xr.DataArray(
+            np.array([[0.8, 0.1], [0.1, 0.1]]),
+            dims=("y", "x"),
+            coords={"y": [9.9, 9.7], "x": [38.1, 38.3]},
+        )
+        d = DescribeResult(suitability=SuitabilityResult(score=score, confidence=score))
+        slope = np.full((4, 4), +0.01)
+        slope[:2, :2] = [[-0.004, 0.002], [-0.004, 0.002]]
+        d.trend = TrendResult(
+            slope=xr.DataArray(
+                slope,
+                dims=("y", "x"),
+                coords={"y": [9.95, 9.85, 9.75, 9.65], "x": [38.05, 38.15, 38.25, 38.35]},
+            )
+        )
+        delta = xr.DataArray(
+            np.array([[-0.5, 0.0], [0.0, 0.0]]), dims=("y", "x"), coords=score.coords
+        )
+        prescribe = PrescribeResult(change_projections=[ChangeProjection("ssp245", 2040, delta)])
+        assert LossZoneDetector().detect(d, prescribe).zones[0].confidence == "medium"
 
     def test_custom_current_threshold_respected(self):
         # current=0.2 — below default 0.3 but above custom 0.15 → should detect

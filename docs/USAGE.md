@@ -133,13 +133,12 @@ Each zone has a **confidence tier**:
 
 | Confidence | What it means |
 |---|---|
-| **High** | Climate projections, satellite imagery, and historical trend data all agree |
-| **Medium** | Two of the three signals agree |
-| **Low** | Climate projections only — satellite data is either absent or disagrees |
+| **Medium** | The climate projections, and the Landsat vegetation trend since 1985 in the zone's own cells points the same way (greening for an opportunity zone, browning for a loss zone) |
+| **Low** | Climate projections only: no Landsat trend was given (`--imagery landsat`), or the zone's cells are not trending its way |
 
-Today every zone is **Low**: the Prescribe phase does not yet pass satellite data to the zone check, so the Medium and High tiers are built and tested but cannot yet be reached from a run.
+A trend that agrees fits a change in climate but does not prove one: irrigation, grazing and clearing change vegetation too. Sentinel-2 does not count. Its divergence from the climate score is mapped by Describe, but it reads negative wherever a crop scores low (bare ground already sits mid-scale), so it agreed with every opportunity zone and no loss zone, whatever the satellite saw: for all seven crops over Ethiopia, December 2026. There is no **High** tier until there is a sound second test.
 
-A low-confidence opportunity zone does not mean it is wrong — it means there is not yet enough observational evidence to confirm it. High-confidence loss zones, where the climate model, the satellite imagery, and the historical Landsat trend all point in the same direction, will be the ones to act on urgently.
+A low-confidence opportunity zone does not mean it is wrong: it means there is not yet observational evidence that supports it. Medium-confidence loss zones, where the projections and the zone's own vegetation trend agree, are the ones to look at first.
 
 ---
 
@@ -206,9 +205,14 @@ pip install -e ".[ingest]"
 python scripts/ingest/download_era5.py
 
 # Sentinel-2 NDVI composite — satellite ground-truth signal (free, no account)
+# Ethiopia 2023: 15,077 scenes in 28 minutes, a 74 KB file (December 2026)
 python scripts/ingest/download_sentinel2.py --region ethiopia --year 2023
 
 # Landsat historical trend — per-pixel NDVI slope since 1985 (free, no account)
+# Ethiopia 1985-2023: 67,922 scenes in about two hours, 131 MB kept in data/landsat/years,
+# so a stopped run resumes (December 2026). TM, ETM+ and OLI are put on one scale before
+# the trend: --harmonize region (default) fits the lines on the region's own overlap,
+# roy2016 uses Roy et al. (2016), none leaves them as delivered
 python scripts/ingest/download_landsat.py --region ethiopia
 
 # CMIP6 climate projections — required for Predict and Prescribe phases
@@ -286,7 +290,7 @@ This prints a header and one line for each of two GAEZ v5 layers, its suitabilit
 - **`r=n/a`** means the correlation is undefined, usually because one surface is the same everywhere (e.g. GAEZ rates the whole region unsuitable for olive).
 - Crops GAEZ v5 does not model (wine grape) print "GAEZ v5 has no layer for this crop".
 
-**Interpreting Describe output** (a coffee run; the last two lines appear with `--imagery sentinel2` and `--imagery landsat`, and their values are from an earlier version, as no imagery was on disk for the December 2026 reruns):
+**Interpreting Describe output** (a coffee run, December 25, 2026; the last two lines appear with `--imagery sentinel2` and `--imagery landsat`):
 
 ```
 Groundshift — Describe phase
@@ -306,14 +310,14 @@ Groundshift — Describe phase
   plugins: none
   cells:   6015 scored, 1710 viable (score > 0)
   score:   min=0.000  mean=0.163  max=0.823
-  divergence (climate − observed):  min=-0.412  mean=0.118  max=0.631
-  trend (NDVI/year):  mean=-0.0021  declining=412  improving=243 cells
+  divergence (climate - observed):  min=-0.888  mean=-0.468  max=0.386
+  trend (NDVI/year):  mean=+0.0005  declining=1886  improving=4129 of the region's scored cells
 ```
 
 - **viable cells** — cells where the climate envelope allows a score above zero. Use this for region sizing.
 - **score mean** — average over all cells including zeros; typically low for heterogeneous regions.
-- **divergence** — (climate suitability − satellite NDVI), normalized to the same 0–1 scale. Positive means the model predicts viability but satellites see weak vegetation — a potential emerging stress signal. Negative means satellites see strong vegetation the model underestimates — possible microclimate, variety adaptation, or a model gap to investigate.
-- **trend** — number of cells with declining and improving NDVI slope. `declining > improving` with a negative mean slope is an early stress signal that predates most model predictions.
+- **divergence** — the crop's suitability score minus the satellite NDVI rescaled to 0–1, (NDVI + 1) / 2. The two measure different things, the crop's climate against all vegetation, so the level runs negative: over Ethiopia the median is between −0.38 (maize) and −0.60 (cacao) for every crop, because a cell can be green whether or not it suits the crop. Read where it departs from that level, not its sign. It is mapped, not counted in zone confidence.
+- **trend** — the mean slope of yearly Landsat NDVI, and how many of the region's scored cells are greening and browning, after TM, ETM+ and OLI were put on one scale (the download's `--harmonize`). Without that, OLI's higher readings from 2013 on show as greening: over Ethiopia the median slope was +0.0013 a year as delivered, +0.0004 once the sensors were matched on the region's own overlap.
 
 **Calibration anchors**, here for maize in Ethiopia, where the crop map has state-level census:
 
@@ -394,7 +398,7 @@ opportunity zones (emerging — currently low suitability, meaningfully gaining)
 [ssp245 / 2021-2040]    86 cells  confidence=low
 ```
 
-These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: without `--imagery`, Prescribe has no satellite data to check the zones against, so every zone is low. With `--imagery sentinel2 landsat` (the region's files downloaded first), a zone is medium where one of them agrees across the region and high where both do, and the report names the files. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
+These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: without `--imagery landsat`, Prescribe has no satellite data to check the zones against, so every zone is low. With it (the region's file downloaded first), a zone is medium where the Landsat trend in its own cells is greening, and the report names the file. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
 
 **Loss zones:**
 
@@ -403,7 +407,9 @@ loss zones (currently viable, meaningfully declining):
 [ssp585 / 2081-2100]  1173 cells  confidence=low
 ```
 
-Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. Higher confidence tiers (medium = two signals agree, high = all three agree), reached when Prescribe is given satellite data (`--imagery`), indicate more urgent intervention timelines.
+Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. A loss zone is medium where the Landsat trend in its own cells is browning (`--imagery landsat`): the projections and the vegetation seen since 1985 agree.
+
+With `--imagery sentinel2 landsat` (December 25, 2026), every coffee zone in Ethiopia stays low, because the vegetation has moved against the projections: the opportunity zones' cells browned (median −0.0005 NDVI a year; 29–34% of cells greening) and the loss zones' cells greened (median +0.0003 to +0.0008; 61–75% greening). That does not refute the projections, which are about the climate to come, and green cover is not coffee; it means the satellite record does not yet support them.
 
 **Alternative crops:**
 
