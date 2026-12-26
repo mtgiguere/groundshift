@@ -1,0 +1,284 @@
+"""Measure the zone trend rules on real zones, where no ground truth is needed.
+
+Which rule judges a zone's own Landsat trend best (core/opportunity/trend_rules.py:
+sign, size, significance or both) is for the ground to say: field observations,
+when there are some. Two things can be measured now, on a crop's real zones:
+
+- chance: how often each rule says "agrees" with each cell's years shuffled, so
+  that no trend is left but chance. A rule that agrees half the time on
+  shuffled years tells little when it agrees on real ones.
+- robustness: whether each rule's answer holds under each sensor correction the
+  Landsat download kept (scripts/ingest/download_landsat.py --harmonize). An
+  answer that turns with the correction reads the correction, not the land.
+
+Shuffled years keep the size rule's floor at its real value: it is a fact of the
+processing, not of the years.
+
+--simulate instead measures the significance test itself on simulated series with
+no trend (39 years, lag-1 autocorrelation 0, 0.3 and 0.6): how often Mann-Kendall,
+Hamed and Rao's correction as published, and Groundshift's version
+(core/imagery/mann_kendall.py) call them trended at 5%.
+
+Usage:
+    python -m scripts.check_trend_rules --crop coffee --region ethiopia [--shuffles 1000]
+    python -m scripts.check_trend_rules --simulate
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import xarray as xr
+
+from groundshift.core.imagery.mann_kendall import (
+    autocorrelation,
+    average_ranks,
+    mann_kendall,
+    sen_slope,
+)
+from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES, ZoneJudge
+from groundshift.core.opportunity.zone_confidence import GAINING, LOSING
+from groundshift.models.describe_result import DescribeResult
+from groundshift.models.zone_trend import ZoneTrend
+
+
+@dataclass(frozen=True)
+class Zone:
+    """A zone to measure: its label, mask on the score's cells, and direction."""
+
+    label: str
+    mask: xr.DataArray
+    direction: int
+
+
+@dataclass(frozen=True)
+class Measured:
+    """One zone's measures: its cells, what they showed, each rule's answer, each
+    rule's share of "agrees" on shuffled years, and each rule's answer under each
+    sensor correction."""
+
+    zone: Zone
+    cells: int
+    evidence: ZoneTrend
+    agrees: dict[str, bool]
+    chance: dict[str, float]
+    by_correction: dict[str, dict[str, bool]]
+
+
+def measure(
+    describe_result: DescribeResult,
+    zones: list[Zone],
+    *,
+    alpha: float = ALPHA,
+    shuffles: int = 1000,
+    seed: int = 0,
+) -> list[Measured]:
+    """Each zone's answers, chance rates and answers by correction, for every rule.
+    The rules that read a floor are left out when the download kept no region fit
+    or no Roy et al. line."""
+    yearly = describe_result.trend.yearly
+    corrections = yearly.correction.values.tolist()
+    rules = [r for r in TREND_RULES if r in ("sign", "significance") or _has_floor(corrections)]
+    judges = {rule: ZoneJudge(describe_result, rule, alpha) for rule in rules}
+    # One judge computes every map; each rule only reads the evidence its own way.
+    base = judges["both" if "both" in judges else "significance"]
+
+    hits = {(z.label, rule): 0 for z in zones for rule in rules}
+    rng = np.random.default_rng(seed)
+    for _ in range(shuffles):
+        shuffled = base.shuffled(rng.permutation(yearly.year.size))
+        for zone in zones:
+            evidence = shuffled.evidence(zone.mask)
+            for rule in rules:
+                hits[zone.label, rule] += judges[rule].agrees(evidence, zone.direction)
+
+    measured = []
+    for zone in zones:
+        evidence = base.evidence(zone.mask)
+        by_correction = {}
+        for correction in corrections:
+            other = base.evidence(zone.mask, correction=correction)
+            by_correction[correction] = {
+                rule: judges[rule].agrees(other, zone.direction) for rule in rules
+            }
+        measured.append(
+            Measured(
+                zone=zone,
+                cells=int(np.asarray(zone.mask.values, dtype=bool).sum()),
+                evidence=evidence,
+                agrees={rule: judges[rule].agrees(evidence, zone.direction) for rule in rules},
+                chance={rule: hits[zone.label, rule] / shuffles for rule in rules},
+                by_correction=by_correction,
+            )
+        )
+    return measured
+
+
+def _has_floor(corrections: list[str]) -> bool:
+    return {"region", "roy2016"} <= set(corrections)
+
+
+def report(measured: list[Measured], harmonize: str, alpha: float, shuffles: int) -> None:
+    """Print each zone's measures, then each rule's over all zones."""
+    rules = list(measured[0].agrees) if measured else []
+    corrections = list(measured[0].by_correction) if measured else []
+    print(f"Trend under the {harmonize} correction; significance at alpha {alpha:g}.")
+    print(f"Chance: the share of {shuffles} shuffles of each cell's years that agree.")
+    print(f"By correction ({', '.join(corrections)}): + agrees, . does not.")
+    print()
+    for m in measured:
+        e = m.evidence
+        slope = "n/a" if e.slope is None else f"{e.slope:+.5f}"
+        floor = "" if e.floor is None else f"  floor {e.floor:.5f}"
+        p = "" if e.test is None else f"  p {e.test.p:.3f}"
+        print(f"  {m.zone.label}  {m.cells} cells  trend {slope}/yr{floor}{p}")
+        for rule in rules:
+            under = "".join("+" if m.by_correction[c][rule] else "." for c in corrections)
+            answer = "agrees" if m.agrees[rule] else "does not"
+            chance = f"chance {m.chance[rule]:6.1%}"
+            print(f"      {rule:<12} {answer:<9} {chance}   by correction {under}")
+    print()
+    print("Over all zones:")
+    for rule in rules:
+        agree = sum(m.agrees[rule] for m in measured)
+        chance = np.mean([m.chance[rule] for m in measured]) if measured else float("nan")
+        turns = sum(len({m.by_correction[c][rule] for c in corrections}) > 1 for m in measured)
+        print(
+            f"  {rule:<12} agrees in {agree} of {len(measured)} zones; chance {chance:.1%} on "
+            f"average; the answer turns with the correction in {turns}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# --simulate: the significance test on series with no trend
+# ---------------------------------------------------------------------------
+
+_Z_975 = 1.959963984540054
+
+
+def false_alarms(rho: float, trials: int = 3000, seed: int = 1, n: int = 39) -> dict[str, float]:
+    """The share of trendless AR(1) series (lag-1 autocorrelation rho, n years) that
+    each version of the test calls trended at 5%, and the share whose variance the
+    published correction turns negative (counted as not trended)."""
+    rng = np.random.default_rng(seed)
+    years = np.arange(n, dtype=float)
+    i, j = np.triu_indices(n, k=1)
+    k = np.arange(1, n)
+    plain_variance = n * (n - 1) * (2 * n + 5) / 18
+    counts = {"Mann-Kendall": 0, "Hamed and Rao as published": 0, "Groundshift's": 0}
+    negative = 0
+    for _ in range(trials):
+        noise = rng.normal(size=n)
+        series = np.empty(n)
+        series[0] = noise[0]
+        for t in range(1, n):
+            series[t] = rho * series[t - 1] + noise[t]
+        s = int(np.sign(series[j] - series[i]).sum())
+        rho_k = autocorrelation(average_ranks(series - sen_slope(years, series) * years))
+        kept = np.where(np.abs(rho_k) > _Z_975 / math.sqrt(n), rho_k, 0.0)
+        published = 1 + 2 / (n * (n - 1) * (n - 2)) * float(
+            ((n - k) * (n - k - 1) * (n - k - 2) * kept).sum()
+        )
+        counts["Mann-Kendall"] += _p(s, plain_variance) < 0.05
+        if published > 0:
+            counts["Hamed and Rao as published"] += _p(s, plain_variance * published) < 0.05
+        else:
+            negative += 1
+        counts["Groundshift's"] += mann_kendall(years, series).p < 0.05
+    rates = {name: count / trials for name, count in counts.items()}
+    rates["published variance negative"] = negative / trials
+    return rates
+
+
+def _p(s: int, variance: float) -> float:
+    if s == 0:
+        return 1.0
+    return math.erfc(abs((s - math.copysign(1, s)) / math.sqrt(variance)) / math.sqrt(2))
+
+
+def simulate(trials: int, seed: int) -> None:
+    print(f"Share of {trials} simulated 39-year series with no trend called trended at 5%:")
+    for rho in (0.0, 0.3, 0.6):
+        rates = false_alarms(rho, trials=trials, seed=seed)
+        shares = ", ".join(f"{name} {share:.1%}" for name, share in rates.items())
+        print(f"  lag-1 autocorrelation {rho:.1f}: {shares}")
+
+
+# ---------------------------------------------------------------------------
+# A crop's real zones
+# ---------------------------------------------------------------------------
+
+
+def real_zones(crop: str, region: str) -> tuple[DescribeResult, list[Zone]]:
+    """Describe (with the Landsat trend), predict and prescribe as the CLI runs them
+    by default, rain-fed; every opportunity and loss zone."""
+    from groundshift.cli import (
+        _CMIP6_HORIZONS,
+        _CMIP6_SCENARIOS,
+        _CMIP6_TIME_RANGE,
+        _PROFILES_DIR,
+        baseline_source,
+        future_source,
+        imagery_sources,
+    )
+    from groundshift.core.envelope.water import for_water_regime
+    from groundshift.core.envelope.worldclim_future_source import DEFAULT_GCMS as GCMS
+    from groundshift.core.envelope.worldclim_future_source import period_label
+    from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+    from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
+    from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
+    from groundshift.core.phases.describe import DescribePhaseRunner
+    from groundshift.core.phases.predict import PredictPhaseRunner
+    from groundshift.core.phases.prescribe import PrescribePhaseRunner
+    from groundshift.plugins.registry import PluginRegistry
+    from groundshift.regions.resolver import resolve_region
+
+    bbox = resolve_region(region)
+    profile = for_water_regime(load_profile_from_yaml(_PROFILES_DIR / f"{crop}.yaml"), "rainfed")
+    baseline, baseline_range = baseline_source()
+    _, landsat = imagery_sources(region, ["landsat"])
+    describe = DescribePhaseRunner(baseline, PluginRegistry(), landsat_source=landsat).run(
+        profile, bbox, baseline_range
+    )
+    predict = PredictPhaseRunner(
+        future_source(GCMS), PluginRegistry(), scenarios=_CMIP6_SCENARIOS, horizons=_CMIP6_HORIZONS
+    ).run(profile, bbox, _CMIP6_TIME_RANGE)
+    prescribe = PrescribePhaseRunner().run(describe, predict)
+    zones = []
+    for kind, detector, direction in (
+        ("opportunity", GainZoneDetector(), GAINING),
+        ("loss", LossZoneDetector(), LOSING),
+    ):
+        for z in detector.detect(describe, prescribe).zones:
+            label = f"{kind:<11} {z.scenario} {period_label(z.horizon_year)}"
+            zones.append(Zone(label=label, mask=z.mask, direction=direction))
+    return describe, zones
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--crop")
+    parser.add_argument("--region")
+    parser.add_argument("--shuffles", type=int, default=1000)
+    parser.add_argument("--alpha", type=float, default=ALPHA)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--simulate", action="store_true")
+    parser.add_argument("--trials", type=int, default=3000)
+    args = parser.parse_args()
+    if args.simulate:
+        simulate(args.trials, seed=1)
+        return
+    if not (args.crop and args.region):
+        raise SystemExit("--crop and --region name the zones to measure (or --simulate).")
+    describe, zones = real_zones(args.crop, args.region)
+    if describe.trend is None or describe.trend.yearly is None:
+        raise SystemExit("No yearly Landsat NDVI: run python scripts/ingest/download_landsat.py.")
+    measured = measure(describe, zones, alpha=args.alpha, shuffles=args.shuffles, seed=args.seed)
+    report(measured, describe.trend.yearly.attrs.get("harmonize", "?"), args.alpha, args.shuffles)
+
+
+if __name__ == "__main__":
+    main()
