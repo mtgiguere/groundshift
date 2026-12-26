@@ -6,6 +6,7 @@ from scripts.ingest.download_landsat import (
     _all_files_present,
     _compute_ndvi,
     _expected_filename,
+    _years_filename,
     download_landsat,
 )
 
@@ -32,9 +33,16 @@ class TestAllFilesPresent:
     def test_returns_false_when_dir_empty(self, tmp_path):
         assert _all_files_present(tmp_path, "ethiopia") is False
 
-    def test_returns_true_when_file_exists(self, tmp_path):
+    def test_returns_true_when_both_files_exist(self, tmp_path):
         (tmp_path / _expected_filename("ethiopia")).touch()
+        (tmp_path / _years_filename("ethiopia")).touch()
         assert _all_files_present(tmp_path, "ethiopia") is True
+
+    def test_a_trend_without_its_years_is_made_again(self, tmp_path):
+        # Trends written before December 26, 2026 have no yearly file: the run
+        # rebuilds both from the kept years, reading nothing again.
+        (tmp_path / _expected_filename("ethiopia")).touch()
+        assert _all_files_present(tmp_path, "ethiopia") is False
 
 
 class TestComputeNdvi:
@@ -434,6 +442,39 @@ class TestOneScale:
         slope, tags = self._run(monkeypatch, tmp_path, harmonize="none")
         assert slope == pytest.approx(0.03, abs=1e-5)
         assert "not harmonized" in tags["sensors"]
+
+    def _years(self, tmp_path):
+        import rasterio
+
+        with rasterio.open(tmp_path / _years_filename("ethiopia")) as ds:
+            return dict(zip(ds.descriptions, ds.read()[:, 1, 0], strict=True)), ds.tags()
+
+    def test_each_years_ndvi_is_kept_under_each_sensor_correction(self, monkeypatch, tmp_path):
+        self._run(monkeypatch, tmp_path, min_pairs=3)
+        years, tags = self._years(tmp_path)
+        assert list(years) == [
+            "region 2015",
+            "region 2016",
+            "roy2016 2015",
+            "roy2016 2016",
+            "none 2015",
+            "none 2016",
+        ]
+        assert years["region 2015"] == pytest.approx(0.43, abs=1e-5)
+        assert years["roy2016 2015"] == pytest.approx(0.0235 + 0.9723 * 0.40, abs=1e-5)
+        assert years["none 2015"] == pytest.approx(0.40, abs=1e-5)
+        for correction in ("region", "roy2016", "none"):
+            assert years[f"{correction} 2016"] == pytest.approx(0.43, abs=1e-5)
+        assert tags["harmonize"] == "region"
+        assert "ETM+ to OLI +0.0300 + 1.0000 x" in tags["sensors_region"]
+        assert "Roy et al. 2016" in tags["sensors_roy2016"]
+
+    def test_a_correction_the_region_cannot_fit_is_left_out_and_said(self, monkeypatch, tmp_path):
+        self._run(monkeypatch, tmp_path, harmonize="roy2016")  # 3 cell-months, 1000 asked
+        years, tags = self._years(tmp_path)
+        assert [name.split()[0] for name in years] == ["roy2016"] * 2 + ["none"] * 2
+        assert tags["harmonize"] == "roy2016"
+        assert "fewer than 1000" in tags["sensors_region"]
 
     def test_too_few_overlap_months_stop_the_run_after_the_years_are_kept(
         self, monkeypatch, tmp_path
