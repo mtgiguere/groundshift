@@ -1945,3 +1945,108 @@ class TestPrescribeImagery:
         imagery = next(line for line in capsys.readouterr().out.splitlines() if "imagery:" in line)
         assert "Landsat trend in each zone's cells" in imagery
         assert "Sentinel-2" in imagery and "not counted" in imagery
+
+
+class TestTrendRule:
+    """Which rule judges a zone's own Landsat trend (core/opportunity/trend_rules.py)
+    is the user's choice; prescribe says which it used and what each zone showed."""
+
+    def _run(self, *extra, describe_result=None):
+        from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
+        from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
+
+        argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "prescribe"]
+        with (
+            patch("groundshift.cli.DescribePhaseRunner") as describe,
+            patch("groundshift.cli.PredictPhaseRunner.run", return_value=_fake_predict_result()),
+            patch(
+                "groundshift.cli.PrescribePhaseRunner.run", return_value=_fake_prescribe_result()
+            ),
+            patch("groundshift.cli.GainZoneDetector", wraps=GainZoneDetector) as gain,
+            patch("groundshift.cli.LossZoneDetector", wraps=LossZoneDetector) as loss,
+        ):
+            describe.return_value.run.return_value = describe_result or _fake_describe_result()
+            run_prescribe(build_arg_parser().parse_args([*argv, *extra]))
+        return gain.call_args.kwargs, loss.call_args.kwargs
+
+    def _with_trend(self, yearly=None):
+        from groundshift.models.trend_result import TrendResult
+
+        result = _fake_describe_result()
+        result.trend = TrendResult(
+            slope=xr.DataArray(np.array([[0.003, 0.003], [0.003, 0.003]])), yearly=yearly
+        )
+        return result
+
+    def test_the_rule_and_level_asked_for_judge_every_zone(self, capsys):
+        yearly = xr.DataArray(
+            np.full((2, 3, 2, 2), 0.4),
+            dims=("correction", "year", "dim_0", "dim_1"),
+            coords={"correction": ["region", "roy2016"], "year": [2000, 2001, 2002]},
+            attrs={"harmonize": "region"},
+        )
+        options = ("--imagery", "landsat", "--trend-rule", "both", "--trend-alpha", "0.01")
+        gain, loss = self._run(*options, describe_result=self._with_trend(yearly))
+        assert gain == loss == {"trend_rule": "both", "alpha": 0.01}
+        imagery = next(line for line in capsys.readouterr().out.splitlines() if "imagery:" in line)
+        assert "by the both rule" in imagery and "alpha 0.01" in imagery
+
+    def test_by_default_the_sign_rule_judges(self, capsys):
+        gain, _ = self._run("--imagery", "landsat", describe_result=self._with_trend())
+        assert gain == {"trend_rule": "sign", "alpha": 0.05}
+        assert "by the sign rule" in capsys.readouterr().out
+
+    def test_each_zone_says_what_its_cells_showed(self, capsys):
+        self._run("--imagery", "landsat", describe_result=self._with_trend())
+        zones = [line for line in capsys.readouterr().out.splitlines() if "confidence=" in line]
+        with_cells = [line for line in zones if " 0 cells" not in line]
+        assert with_cells and all("trend +0.0030 NDVI/yr" in line for line in with_cells)
+        assert all("no trend in its cells" in line for line in zones if " 0 cells" in line)
+
+    def test_a_rule_without_a_landsat_trend_is_refused(self):
+        with pytest.raises(SystemExit, match="--imagery landsat"):
+            self._run("--trend-rule", "size")
+
+    def test_a_level_for_a_rule_without_a_test_is_refused(self):
+        with pytest.raises(SystemExit, match="significance"):
+            self._run("--imagery", "landsat", "--trend-rule", "size", "--trend-alpha", "0.1")
+
+    def test_a_level_outside_zero_to_one_is_refused(self):
+        with pytest.raises(SystemExit, match="between 0 and 1"):
+            self._run("--imagery", "landsat", "--trend-rule", "significance", "--trend-alpha", "5")
+
+    def test_a_rule_the_download_cannot_serve_says_how_to_fix_it(self):
+        with pytest.raises(SystemExit, match="download_landsat.py"):
+            self._run(
+                "--imagery", "landsat", "--trend-rule", "significance",
+                describe_result=self._with_trend(),
+            )  # fmt: skip
+
+    def test_other_phases_refuse_it(self):
+        from groundshift.cli import _refuse_options_not_read
+
+        for phase in ("describe", "predict"):
+            argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", phase]
+            args = build_arg_parser().parse_args([*argv, "--trend-rule", "size"])
+            with pytest.raises(SystemExit, match="prescribe"):
+                _refuse_options_not_read(args)
+
+
+class TestZoneEvidence:
+    def test_it_shows_the_trend_floor_and_test_it_has(self):
+        from groundshift.cli import _zone_evidence
+        from groundshift.core.imagery.mann_kendall import TrendTest
+        from groundshift.models.zone_trend import ZoneTrend
+
+        test = TrendTest(s=-40, variance=1.0, factor=1.0, z=-1.2, p=0.234, slope=-0.0004, years=39)
+        assert _zone_evidence(ZoneTrend(-0.00052, 0.00041, test)) == (
+            "  trend -0.0005 NDVI/yr, floor 0.0004, p=0.23"
+        )
+        assert _zone_evidence(ZoneTrend(0.0003, None, None)) == "  trend +0.0003 NDVI/yr"
+
+    def test_without_a_trend_it_shows_nothing(self):
+        from groundshift.cli import _zone_evidence
+        from groundshift.models.zone_trend import ZoneTrend
+
+        assert _zone_evidence(None) == ""
+        assert _zone_evidence(ZoneTrend(None, None, None)) == "  no trend in its cells"
