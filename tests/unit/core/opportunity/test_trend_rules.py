@@ -215,3 +215,12 @@ class TestTheYardsticks:
         assert shuffled.evidence(ZONE).floor == pytest.approx(judge.evidence(ZONE).floor)
         expected = np.polyfit(YEARS, _rising(0.004)[order], 1)[0]
         assert shuffled.evidence(ZONE).slope == pytest.approx(expected)
+
+    def test_shuffled_years_are_tested_in_their_new_order(self):
+        from groundshift.core.imagery.mann_kendall import mann_kendall
+
+        judge = ZoneJudge(self._describe(), rule="significance")
+        order = np.random.default_rng(1).permutation(YEARS.size)
+        assert judge.evidence(ZONE).test.s == 190  # a steady rise: every pair rises
+        shuffled = judge.shuffled(order).evidence(ZONE).test
+        assert shuffled.s == mann_kendall(YEARS, _rising(0.004)[order]).s

@@ -149,33 +149,46 @@ class ZoneJudge:
         return years
 
     def _slope(self, correction: str | None) -> xr.DataArray:
+        """The per-cell trend on the score's cells: the trend file's own for its
+        correction and real years, else fitted on the yearly NDVI."""
         if self._trend.yearly is None or (correction == self.harmonize and self._order is None):
-            return self._on_score(self._trend.slope)
-        return self._slopes[correction]
+            return self._trend_on_score
+        return self._fitted(correction)
 
     @cached_property
-    def _slopes(self) -> dict[str, xr.DataArray]:
-        return {
-            c: self._on_score(ols_slope(self._years(c).rename(year="time")))
-            for c in self._trend.yearly.correction.values.tolist()
-        }
+    def _trend_on_score(self) -> xr.DataArray:
+        return self._on_score(self._trend.slope)
+
+    def _fitted(self, correction: str) -> xr.DataArray:
+        if correction not in self._maps["fitted"]:
+            slope = ols_slope(self._years(correction).rename(year="time"))
+            self._maps["fitted"][correction] = self._on_score(slope)
+        return self._maps["fitted"][correction]
 
     def _floor(self, mask: xr.DataArray) -> float | None:
         if not set(FLOOR_BETWEEN) <= set(self._trend.yearly.correction.values.tolist()):
             return None
-        own, roy = (_median(self._slopes[c], mask) for c in FLOOR_BETWEEN)
+        own, roy = (_median(self._fitted(c), mask) for c in FLOOR_BETWEEN)
         return None if own is None or roy is None else abs(own - roy)
 
     def _anomalies(self, correction: str) -> xr.DataArray:
-        if correction not in self._anomaly_maps:
-            years = self._on_score(self._years(correction).rename(year="band"))
-            years = years.rename(band="year")
-            self._anomaly_maps[correction] = years - years.mean(dim="year")
-        return self._anomaly_maps[correction]
+        """Each cell's yearly NDVI less its own mean, on the score's cells. Shuffled,
+        the real anomalies reordered: putting years on the cells and shuffling them
+        commute, and a cell's mean does not depend on the order."""
+        if correction not in self._maps["anomalies"]:
+            if self._floors is not None:
+                real = self._floors._anomalies(correction)
+                anomalies = real.isel(year=self._order).assign_coords(year=real.year.values)
+            else:
+                years = self._on_score(self._years(correction).rename(year="band"))
+                years = years.rename(band="year")
+                anomalies = years - years.mean(dim="year")
+            self._maps["anomalies"][correction] = anomalies
+        return self._maps["anomalies"][correction]
 
     @cached_property
-    def _anomaly_maps(self) -> dict[str, xr.DataArray]:
-        return {}
+    def _maps(self) -> dict[str, dict[str, xr.DataArray]]:
+        return {"fitted": {}, "anomalies": {}}
 
     def _on_score(self, layer: xr.DataArray) -> xr.DataArray:
         placed = on_grid(layer, self._score)
