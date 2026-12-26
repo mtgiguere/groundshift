@@ -312,3 +312,63 @@ def test_the_script_takes_the_clis_imagery_choice(monkeypatch, tmp_path):
     )
     module.main()
     assert seen["imagery"] == ["landsat"]
+
+
+class TestTheTrendRule:
+    """The JSON says which rule judged the zones' Landsat trend, and what each zone's
+    cells showed, so the API can say it too."""
+
+    def test_the_rule_and_level_are_recorded(self):
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B",
+            trend_rule="significance", trend_alpha=0.01,
+        )  # fmt: skip
+        assert (data["trend_rule"], data["trend_alpha"]) == ("significance", 0.01)
+
+    def test_by_default_the_sign_rule_with_no_level(self):
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
+        assert (data["trend_rule"], data["trend_alpha"]) == ("sign", None)
+
+    def test_each_zone_records_what_its_cells_showed(self):
+        from groundshift.core.imagery.mann_kendall import TrendTest
+        from groundshift.models.zone_trend import ZoneTrend
+
+        opportunity = _fake_opportunity()
+        test = TrendTest(s=30, variance=1.0, factor=1.0, z=2.1, p=0.036, slope=0.001, years=39)
+        opportunity.zones[0].trend = ZoneTrend(0.0012, 0.0004, test)
+        data = _build_result_data("coffee", "ethiopia", opportunity, gcms=GCMS, baseline="B")
+        assert data["zones"][0]["trend"] == {"slope": 0.0012, "floor": 0.0004, "p": 0.036}
+        assert data["zones"][1]["trend"] is None
+
+    def test_export_judges_by_the_rule_asked_for(self, tmp_path):
+        from unittest.mock import patch
+
+        from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
+
+        with patch("scripts.export_emerging.GainZoneDetector", wraps=GainZoneDetector) as gain:
+            _, data = _export_with(tmp_path, trend_rule="size", trend_alpha=None)
+        assert gain.call_args.kwargs == {"trend_rule": "size", "alpha": 0.05}
+        assert data["trend_rule"] == "size"
+
+    def test_the_script_takes_and_checks_the_clis_choice(self, monkeypatch, tmp_path):
+        import sys
+
+        import pytest
+
+        import scripts.export_emerging as module
+
+        seen = {}
+        monkeypatch.setattr(module, "export_emerging", lambda *a, **k: seen.update(k) or tmp_path)
+        argv = ["export_emerging", "--crop", "coffee", "--region", "ethiopia"]
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [*argv, "--imagery", "landsat", "--trend-rule", "both", "--trend-alpha", "0.1"],
+        )
+        module.main()
+        assert (seen["trend_rule"], seen["trend_alpha"]) == ("both", 0.1)
+        monkeypatch.setattr(sys, "argv", [*argv, "--trend-rule", "size"])
+        with pytest.raises(SystemExit, match="--imagery landsat"):
+            module.main()

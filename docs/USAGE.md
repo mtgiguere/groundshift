@@ -133,10 +133,10 @@ Each zone has a **confidence tier**:
 
 | Confidence | What it means |
 |---|---|
-| **Medium** | The climate projections, and the Landsat vegetation trend since 1985 in the zone's own cells points the same way (greening for an opportunity zone, browning for a loss zone) |
+| **Medium** | The climate projections and the Landsat vegetation trend since 1985 in the zone's own cells point the same way (greening for an opportunity zone, browning for a loss zone), by the rule the report names |
 | **Low** | Climate projections only: no Landsat trend was given (`--imagery landsat`), or the zone's cells are not trending its way |
 
-A trend that agrees fits a change in climate but does not prove one: irrigation, grazing and clearing change vegetation too. Sentinel-2 does not count. Its divergence from the climate score is mapped by Describe, but it reads negative wherever a crop scores low (bare ground already sits mid-scale), so it agreed with every opportunity zone and no loss zone, whatever the satellite saw: for all seven crops over Ethiopia, December 2026. There is no **High** tier until there is a sound second test.
+How strong a trend must be to count is a choice, and the report names the one it used. By default any trend counts if it points the right way. A stricter rule asks that it be larger than the uncertainty in how the satellites are joined up, or unlikely to be chance, or both. Nobody yet knows which rule matches what happens on the ground. You might: your partner can run the same zones under each rule, and your observations from the field are what will decide between them. A trend that agrees fits a change in climate but does not prove one: irrigation, grazing and clearing change vegetation too. Sentinel-2 does not count. Its divergence from the climate score is mapped by Describe, but it reads negative wherever a crop scores low (bare ground already sits mid-scale), so it agreed with every opportunity zone and no loss zone, whatever the satellite saw: for all seven crops over Ethiopia, December 2026. There is no **High** tier until there is a sound second test.
 
 A low-confidence opportunity zone does not mean it is wrong: it means there is not yet observational evidence that supports it. Medium-confidence loss zones, where the projections and the zone's own vegetation trend agree, are the ones to look at first.
 
@@ -410,6 +410,30 @@ loss zones (currently viable, meaningfully declining):
 Cells at 0.3 or more now and losing more than 0.1. These are the priority for early transition support conversations with farmers. A loss zone is medium where the Landsat trend in its own cells is browning (`--imagery landsat`): the projections and the vegetation seen since 1985 agree.
 
 With `--imagery sentinel2 landsat` (December 25, 2026), every coffee zone in Ethiopia stays low, because the vegetation has moved against the projections: the opportunity zones' cells browned (median −0.0005 NDVI a year; 29–34% of cells greening) and the loss zones' cells greened (median +0.0003 to +0.0008; 61–75% greening). That does not refute the projections, which are about the climate to come, and green cover is not coffee; it means the satellite record does not yet support them.
+
+**Choosing the trend rule.** What "agrees" means is a choice, `--trend-rule`, and the report names the one used. No source sets one for this use, and which reads the ground best is for observations from the ground to say:
+- `sign` (the default): the median of the per-cell trends over the zone's cells points the zone's way.
+- `size`: that median is also larger than the floor, how far the choice of sensor correction moves it (the region's own fit against Roy et al.'s line).
+- `significance`: the zone's yearly NDVI has a Mann-Kendall trend its way at `--trend-alpha` (0.05 by default), corrected for years that follow each other.
+- `both`: size and significance.
+
+Size and significance read each year's NDVI, which `download_landsat.py` keeps beside the trend (`landsat_ndvi_years_{region}.tif`). A trend downloaded before December 26, 2026 has no such file: running the download again makes both from the kept scenes (46 s for Ethiopia). Each zone's line shows what its cells showed:
+
+```bash
+groundshift run --crop coffee --region ethiopia --phase prescribe --imagery landsat --trend-rule significance
+```
+
+```
+  imagery: landsat_ndvi_trend_ethiopia.tif (zone confidence counts the Landsat trend in each zone's cells by the significance rule, alpha 0.05; the Sentinel-2 divergence is mapped by describe, not counted)
+  ...
+  opportunity zones (emerging — currently low suitability, meaningfully gaining):
+  [ssp245 / 2021-2040]    86 cells  confidence=low  trend -0.0005 NDVI/yr, floor 0.0009, p=0.51
+  ...
+  loss zones (currently viable, meaningfully declining):
+  [ssp245 / 2021-2040]   262 cells  confidence=low  trend +0.0007 NDVI/yr, floor 0.0009, p=0.23
+```
+
+(December 26, 2026, 4.5 minutes.) The trend is the zone's median, in NDVI a year. The floor is printed whenever the download kept both corrections, and p whenever it kept the years. A p near 0 would mean a trend unlikely to be chance; here the loss zone's greening has p = 0.23, and every coffee zone stays low under every rule. `python -m scripts.check_trend_rules --crop coffee --region ethiopia` measures what each rule costs, how often it agrees on shuffled years and whether its answer holds under each sensor correction (docs/ARCHITECTURE.md, Phase 3).
 
 **Alternative crops:**
 
@@ -737,7 +761,7 @@ python scripts/export_emerging.py --crop coffee --region ethiopia
 # Available via GET /api/v1/crops/coffee/emerging?region=ethiopia
 ```
 
-Each zone the endpoint returns carries what its file records: the climate dataset and models, the baseline, the water regime (rain-fed) and the profile's caveats. A file exported before the last three were recorded says they were not; re-run the export to record them.
+Each zone the endpoint returns carries what its file records: the climate dataset and models, the baseline, the water regime (rain-fed), the profile's caveats, and the trend rule that judged its confidence (`trend_rule`, e.g. `"significance, alpha 0.05"`). With `--imagery landsat` it also carries what its cells showed (`trend`: the median slope in NDVI a year, and the size rule's `floor` and the test's `p` where read). The export takes the CLI's `--imagery`, `--trend-rule` and `--trend-alpha`. A file exported before any of these were recorded says it was not; re-run the export to record them.
 
 **MBTiles and KMZ (planned).** Writers for both formats exist: `scripts/export_mbtiles.py` (a zoomable tile archive, zoom 4–10, one overlay colour) and `scripts/export_kmz.py` (one polygon per zone cell, for CivTAK's polygon overlays). They are Python functions with no command line. They take a zone mask grid in degrees (the engine's `y`/`x`, or `lat`/`lon`), not the JSON above, and nothing calls them yet. The tiles paint only the mask's own cells, with rows spaced as web maps space them (web mercator). Wiring them into a run is planned.
 

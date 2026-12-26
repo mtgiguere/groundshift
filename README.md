@@ -54,6 +54,7 @@ Additional crop profiles (tea, cacao, maize, wine grape, olive, wheat) are inclu
 - **Landsat historical NDVI trend** — per-pixel OLS slope of annual NDVI from 1985 to the download's end year (2023 by default); add `--imagery landsat`
 - **Loss zone detection** — cells at 0.3 or more now and losing more than 0.1 under projected scenarios; appended to every Prescribe run alongside opportunity zones
 - **Confidence tiers** — zone confidence is `"low"` (projections only) or `"medium"` (the Landsat vegetation trend in the zone's own cells agrees, with `--imagery landsat`); Sentinel-2 is mapped but not counted, as it agreed with every gain whatever it saw
+- **Trend rules, as options** — what "agrees" means is chosen with `--trend-rule`: the trend's sign (the default), a size beyond what the sensor correction moves it by, a Mann-Kendall test corrected for autocorrelation (`--trend-alpha`), or both. No source sets one for this use, so `scripts/check_trend_rules.py` measures what each costs (how often it agrees on shuffled years, whether its answer holds under each sensor correction), and observations from the ground are to decide
 - **Alternative crops** — every Prescribe run scores the other crops on the same projections, under the same water regime and input level, and ranks them by their mean projected suitability in the crop's loss zones, one column per scenario and period. Each crop is named with its method, as scores from different methods are not the same scale (see Known Limitations)
 - **Transition recommendations API** — `GET /api/v1/crops/{id}/transitions` has no region or climate to score crops on, so it ranks them by the Jaccard overlap of their profiles' `thresholds` instead; wheat, maize, cacao and coffee are compared there on annual rainfall alone
 - **REST API** — FastAPI service; crops, regions, emerging, runs, packages, transitions and plugins endpoints all live; `GET /api/v1/packages/{crop_id}/{region_id}` streams an MBTiles file from `data/mbtiles/` for offline download
@@ -124,7 +125,8 @@ python scripts/ingest/download_worldclim_future.py
 
 # Landsat Collection 2 NDVI trend surface — free, no account required (uses Microsoft Planetary Computer)
 # Computes the per-pixel OLS slope of annual NDVI from 1985 to --end-year (2023 by default),
-# TM, ETM+ and OLI put on one scale fitted on the region (--harmonize region|roy2016|none)
+# TM, ETM+ and OLI put on one scale fitted on the region (--harmonize region|roy2016|none);
+# each year's NDVI is kept too, under every correction, for prescribe's --trend-rule
 # Ethiopia 1985-2023: 67,922 scenes in about two hours, 131 MB kept in data/landsat/years (December 2026)
 python scripts/ingest/download_landsat.py --region ethiopia
 
@@ -437,7 +439,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low, or medium where the Landsat trend in the zone's own cells agrees with the projections, given with `--imagery landsat`), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low, or medium where the Landsat trend in the zone's own cells agrees with the projections, given with `--imagery landsat`, by a trend rule the user chooses), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones, runs, packages (MBTiles download), transition recommendations, and plugin availability. Writers for two offline formats exist, `export_mbtiles.py` (zone tiles) and `export_kmz.py` (zone polygons), but nothing calls them yet. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -497,7 +499,8 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | REST API — GET /api/v1/crops, GET /api/v1/crops/{id} | ✓ Complete |
 | REST API — GET /api/v1/regions, GET /api/v1/regions/{id} | ✓ Complete |
 | REST API — GET /api/v1/crops/{id}/emerging (pre-computed results, ?region= filter) | ✓ Complete |
-| Emerging zone export script (`scripts/export_emerging.py --crop --region [--imagery]`) | ✓ Complete |
+| Emerging zone export script (`scripts/export_emerging.py --crop --region [--imagery] [--trend-rule] [--trend-alpha]`) | ✓ Complete |
+| Zone trend rules (sign, size, significance, both) and their yardstick (`scripts/check_trend_rules.py`) | ✓ Complete (the default awaits observations from the ground) |
 | REST API — GET /api/v1/runs (?crop_id= and ?region_id= filters) | ✓ Complete |
 | MBTiles writer (`scripts/export_mbtiles.py` — CivTAK offline delivery, TMS y-flip; a library function) | Written, not wired in |
 | REST API — GET /api/v1/packages, GET /api/v1/packages/{crop_id}/{region_id} (streams MBTiles) | ✓ Complete |

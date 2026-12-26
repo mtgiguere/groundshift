@@ -15,8 +15,9 @@ scripts/ingest (docs/USAGE.md).
   alternative crops, and land tenure as context (not scored).
 
 --source and --gaez are read by describe only (prescribe takes --source
-worldclim, the default), --imagery and --baseline by describe and prescribe, and
---gcm by predict and prescribe. A phase refuses an option it does not read.
+worldclim, the default), --imagery and --baseline by describe and prescribe,
+--gcm by predict and prescribe, and --trend-rule and --trend-alpha by prescribe
+with --imagery landsat. A phase refuses an option it does not read.
 """
 
 import argparse
@@ -75,6 +76,7 @@ from groundshift.core.opportunity.alternatives import (
 )
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
+from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
@@ -89,6 +91,7 @@ from groundshift.models.loss_zone import LossZoneResult
 from groundshift.models.predict_result import PredictResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
+from groundshift.models.zone_trend import ZoneTrend
 from groundshift.outputs.gis import GisOutput
 from groundshift.plugins.auto_registry import build_plugin_registry
 from groundshift.regions.resolver import (
@@ -168,6 +171,20 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         choices=IMAGERY,
         help="Imagery source(s): sentinel2, landsat, or both.",
+    )
+    run.add_argument(
+        "--trend-rule",
+        default=None,
+        choices=TREND_RULES,
+        help="prescribe with --imagery landsat: how a zone's own Landsat trend is judged to "
+        "agree with it: sign (the default), size, significance or both "
+        "(core/opportunity/trend_rules.py)",
+    )
+    run.add_argument(
+        "--trend-alpha",
+        type=float,
+        default=None,
+        help=f"the significance test's level for --trend-rule significance or both ({ALPHA})",
     )
     run.add_argument(
         "--gcm",
@@ -706,6 +723,7 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
             "--gaez compares today's suitability with FAO GAEZ v5 (1981-2000): run it "
             "with --phase describe."
         )
+    refuse_trend_options_not_read(args)
     if args.phase == "prescribe" and args.source == "era5":
         raise SystemExit(
             "Prescribe measures change from WorldClim's baseline to its CMIP6 "
@@ -724,6 +742,52 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
                     f"{option} {what}; predict scores WorldClim's CMIP6 projections alone. "
                     f"Run predict without {option}."
                 )
+
+
+def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
+    """--trend-rule and --trend-alpha judge prescribe's zones against the Landsat
+    trend: refused (SystemExit) in another phase or without --imagery landsat, and
+    a level for a rule that reads no test or outside 0-1. scripts/export_emerging.py
+    checks its own options here too."""
+    given = [
+        o
+        for o, v in (("--trend-rule", args.trend_rule), ("--trend-alpha", args.trend_alpha))
+        if v is not None
+    ]
+    if not given:
+        return
+    if args.phase != "prescribe":
+        raise SystemExit(
+            f"{given[0]} judges zones against the Landsat trend, and only prescribe draws "
+            f"zones. Run {args.phase} without {given[0]}."
+        )
+    if "landsat" not in (args.imagery or []):
+        raise SystemExit(
+            f"{given[0]} judges zones against the Landsat trend: add --imagery landsat."
+        )
+    if args.trend_alpha is not None:
+        rule = args.trend_rule or "sign"
+        if rule not in ("significance", "both"):
+            raise SystemExit(
+                f"--trend-alpha sets the significance test's level, and the {rule} rule reads "
+                "no test: choose --trend-rule significance or both, or leave it out."
+            )
+        if not 0 < args.trend_alpha < 1:
+            raise SystemExit(f"--trend-alpha is a level between 0 and 1, not {args.trend_alpha:g}.")
+
+
+def _zone_evidence(trend: ZoneTrend | None) -> str:
+    """What a zone's own cells showed of the Landsat trend, for its report line."""
+    if trend is None:
+        return ""
+    if trend.slope is None:
+        return "  no trend in its cells"
+    text = f"  trend {trend.slope:+.4f} NDVI/yr"
+    if trend.floor is not None:
+        text += f", floor {trend.floor:.4f}"
+    if trend.test is not None:
+        text += f", p={trend.test.p:.2g}"
+    return text
 
 
 def imagery_sources(
@@ -815,8 +879,11 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
 
     The baseline is scored with the imagery --imagery asks for. A zone's confidence
     counts the CMIP6 signal, "low", and the Landsat trend in the zone's own cells,
-    "medium" where it agrees; the Sentinel-2 divergence is not counted
-    (core/opportunity/zone_confidence.py). The other crops are scored on the same
+    "medium" where it agrees by --trend-rule (sign by default;
+    core/opportunity/trend_rules.py); the Sentinel-2 divergence is not counted
+    (core/opportunity/zone_confidence.py). Each zone's line shows what its cells
+    showed: the trend, and the size rule's floor and the test's p where the
+    download kept each year's NDVI. The other crops are scored on the same
     projections, under this run's water regime and input level, and ranked by
     their mean score in each loss zone (core/opportunity/alternatives.py).
     """
@@ -858,9 +925,15 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
         raise SystemExit(f"Baseline data: {exc}")
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
-    gain_detector, loss_detector = GainZoneDetector(), LossZoneDetector()
-    opportunity = gain_detector.detect(describe_result, result)
-    loss = loss_detector.detect(describe_result, result)
+    rule = args.trend_rule or "sign"
+    alpha = args.trend_alpha if args.trend_alpha is not None else ALPHA
+    gain_detector = GainZoneDetector(trend_rule=rule, alpha=alpha)
+    loss_detector = LossZoneDetector(trend_rule=rule, alpha=alpha)
+    try:
+        opportunity = gain_detector.detect(describe_result, result)
+        loss = loss_detector.detect(describe_result, result)
+    except ValueError as exc:  # a rule the Landsat download cannot serve says why
+        raise SystemExit(f"--trend-rule {rule}: {exc}")
     alternatives, not_scored = _alternatives(args, profile, region, future, predict_result, loss)
 
     print("Groundshift — Prescribe phase")
@@ -870,9 +943,11 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     print(_climate_provenance(future, profile))
     imagery = imagery_files(imagery_source, landsat_source)
     if imagery:
+        level = f", alpha {alpha:g}" if rule in ("significance", "both") else ""
         print(
             f"  imagery: {', '.join(imagery)} (zone confidence counts the Landsat trend in "
-            "each zone's cells; the Sentinel-2 divergence is mapped by describe, not counted)"
+            f"each zone's cells by the {rule} rule{level}; the Sentinel-2 divergence is mapped "
+            "by describe, not counted)"
         )
     _print_water(args, profile)
     _print_caveats(profile)
@@ -901,14 +976,20 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     for zone in opportunity.zones:
         cell_count = int(zone.mask.values.sum())
         label = f"[{zone.scenario} / {period_label(zone.horizon_year)}]"
-        print(f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}")
+        print(
+            f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}"
+            f"{_zone_evidence(zone.trend)}"
+        )
 
     print()
     print("  loss zones (currently viable, meaningfully declining):")
     for zone in loss.zones:
         cell_count = int(zone.mask.values.sum())
         label = f"[{zone.scenario} / {period_label(zone.horizon_year)}]"
-        print(f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}")
+        print(
+            f"  {label:<18}  {cell_count:>4} cells  confidence={zone.confidence}"
+            f"{_zone_evidence(zone.trend)}"
+        )
 
     _print_alternatives(profile["name"], alternatives, not_scored)
 

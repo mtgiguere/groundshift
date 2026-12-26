@@ -94,3 +94,41 @@ def test_a_missing_file_says_how_to_get_it_and_ignores_another_regions(tmp_path)
     assert "landsat_ndvi_trend_ethiopia.tif" in message
     assert "python scripts/ingest/download_landsat.py --region ethiopia" in message
     assert "landsat_ndvi_trend.tif" in message
+
+
+def _write_years(path: Path) -> None:
+    """A yearly file as scripts/ingest/download_landsat.py writes it: two corrections,
+    three years, on 1-degree cells over 30-50 E, -5-20 N."""
+    from scripts.ingest.download_landsat import _write_years as write
+
+    y, x = np.arange(19.5, -5, -1.0), np.arange(30.5, 50, 1.0)
+    stacks = {
+        correction: xr.DataArray(
+            np.stack([np.full((y.size, x.size), offset + 0.01 * n) for n in range(3)]),
+            dims=("time", "y", "x"),
+            coords={"time": [2000, 2001, 2002], "y": y, "x": x},
+        )
+        for correction, offset in (("region", 0.4), ("none", 0.3))
+    }
+    write(path, stacks, {"harmonize": "region"}, {"region": "fitted", "none": "as delivered"})
+
+
+class TestTheYears:
+    def test_each_years_ndvi_is_read_by_correction_and_year(self, tmp_path):
+        _write_years(tmp_path / "landsat_ndvi_years_ethiopia.tif")
+        years = _make_source(tmp_path).fetch("ndvi_years", REGION, TIME_RANGE)
+        assert years.dims == ("correction", "year", "y", "x")
+        assert list(years.correction.values) == ["region", "none"]
+        assert list(years.year.values) == [2000, 2001, 2002]
+        assert float(years.sel(correction="none", year=2002)[0, 0]) == pytest.approx(0.32)
+        assert years.attrs["harmonize"] == "region"
+
+    def test_the_years_are_clipped_to_the_region(self, tmp_path):
+        _write_years(tmp_path / "landsat_ndvi_years_ethiopia.tif")
+        years = _make_source(tmp_path).fetch("ndvi_years", REGION, TIME_RANGE)
+        assert float(years.x.min()) >= REGION.min_lon - 1
+        assert float(years.x.max()) <= REGION.max_lon + 1
+
+    def test_without_the_file_it_says_how_to_make_it(self, tmp_path):
+        with pytest.raises(FileNotFoundError, match="download_landsat.py --region ethiopia"):
+            _make_source(tmp_path).fetch("ndvi_years", REGION, TIME_RANGE)

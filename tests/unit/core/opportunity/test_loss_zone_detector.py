@@ -182,3 +182,68 @@ class TestDefinition:
         assert LossZoneDetector(current_threshold=0.25, delta_threshold=0.15).definition == (
             "suitability now 0.25 or more and falling by more than 0.15"
         )
+
+
+def _yearly(series_by_cell, shape) -> xr.DataArray:
+    """Each year's NDVI under the region's correction, (correction, year, y, x), from
+    {(row, col): 20 yearly values}; other cells flat."""
+    years = np.arange(2000, 2020)
+    out = np.full((1, years.size, *shape), 0.3)
+    for (row, col), values in series_by_cell.items():
+        out[0, :, row, col] = values
+    return xr.DataArray(
+        out,
+        dims=("correction", "year", "y", "x"),
+        coords={"correction": ["region"], "year": years},
+        attrs={"harmonize": "region"},
+    )
+
+
+# Falling a little most years but rising as often: browning by its sign, not by
+# Mann-Kendall's test.
+_NOISY = 0.8 - np.array(
+    [0.41, 0.38, 0.43, 0.40, 0.37, 0.42, 0.39, 0.44, 0.36, 0.41,
+     0.40, 0.43, 0.38, 0.42, 0.37, 0.39, 0.44, 0.36, 0.41, 0.40]
+)  # fmt: skip
+
+
+def _on_yx(prescribe: PrescribeResult) -> PrescribeResult:
+    """The same change with y/x dims, as the score's in TestTheTrendRule."""
+    for proj in prescribe.change_projections:
+        proj.delta = proj.delta.rename(dim_0="y", dim_1="x")
+    return prescribe
+
+
+class TestTheTrendRule:
+    def _describe(self):
+        score = xr.DataArray(np.array([[0.9, 0.1]]), dims=("y", "x"))
+        d = DescribeResult(suitability=SuitabilityResult(score=score, confidence=score))
+        d.trend = TrendResult(
+            slope=xr.DataArray(np.array([[-0.003, 0.01]]), dims=("y", "x")),
+            yearly=_yearly({(0, 0): _NOISY}, (1, 2)),
+        )
+        return d
+
+    def test_by_default_the_sign_decides(self):
+        result = LossZoneDetector().detect(self._describe(), _on_yx(_prescribe([[-0.5, 0]])))
+        assert result.zones[0].confidence == "medium"
+
+    def test_another_rule_can_be_chosen(self):
+        detector = LossZoneDetector(trend_rule="significance")
+        result = detector.detect(self._describe(), _on_yx(_prescribe([[-0.5, 0]])))
+        assert result.zones[0].confidence == "low"
+        assert result.zones[0].trend.test.p > 0.5
+
+    def test_the_zone_carries_what_its_cells_show(self):
+        result = LossZoneDetector().detect(self._describe(), _on_yx(_prescribe([[-0.5, 0]])))
+        assert result.zones[0].trend.slope == -0.003
+
+    def test_without_a_trend_the_zone_carries_none(self):
+        result = LossZoneDetector().detect(_describe([[0.9]]), _prescribe([[-0.5]]))
+        assert result.zones[0].trend is None
+
+    def test_an_unknown_rule_is_refused_at_once(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="sign, size, significance or both"):
+            LossZoneDetector(trend_rule="median")

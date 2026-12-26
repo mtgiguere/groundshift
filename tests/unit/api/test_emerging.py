@@ -124,8 +124,10 @@ class TestWhatTheFilesRecord:
             "baseline": "WorldClim 2.1, 1970-2000 normals",
             "water": "rain-fed",
             "caveats": ["growing_season_temp_c has no citation"],
+            "trend_rule": "significance",
+            "trend_alpha": 0.05,
             "climate": climate,
-            "zones": [zone],
+            "zones": [{**zone, "trend": {"slope": -0.0005, "floor": 0.0004, "p": 0.31}}],
         }
         older = {"crop_id": "wine_grape", "region": "colombia", "climate": climate}
         older["zones"] = [zone]
@@ -147,6 +149,12 @@ class TestWhatTheFilesRecord:
         rerun = "not recorded: re-run scripts/export_emerging.py"
         assert rerun in zone["baseline"] and rerun in zone["water"]
         assert len(zone["caveats"]) == 1 and rerun in zone["caveats"][0]
+        assert rerun in zone["trend_rule"] and zone["trend"] is None
+
+    def test_a_zone_carries_the_trend_rule_and_what_its_cells_showed(self, zones):
+        zone = zones["ethiopia"]
+        assert zone["trend_rule"] == "significance, alpha 0.05"
+        assert zone["trend"] == {"slope": -0.0005, "floor": 0.0004, "p": 0.31}
 
     def test_a_crop_is_not_served_another_crops_files(self, zones):
         # wine_*.json matches wine_grape_ethiopia.json; the file says whose it is.

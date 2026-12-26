@@ -4,8 +4,9 @@ scripts/export_emerging.py.
 Reads every data/results/emerging/{crop_id}_*.json that the file's own crop_id
 says is the crop's, on each request; no pipeline runs. Each zone carries what
 the file it came from records: the climate dataset and models, the baseline,
-the water regime and the caveats. A file from before the last three were
-recorded says they were not.
+the water regime, the caveats and the trend rule that judged its confidence,
+with what its cells showed of the Landsat trend. A file from before the
+baseline, water regime, caveats or trend rule were recorded says so.
 """
 
 import json
@@ -15,10 +16,21 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 
+class ZoneTrendOut(BaseModel):
+    """What a zone's cells showed of the Landsat trend: the median trend (NDVI a
+    year), the size rule's floor and the significance test's p, each None where not
+    had (core/opportunity/trend_rules.py)."""
+
+    slope: float | None
+    floor: float | None
+    p: float | None
+
+
 class EmergingZone(BaseModel):
     """One region's opportunity zone for one scenario and period: its size in cells and
     its confidence (low: the projections alone; medium: the Landsat trend in its cells
-    agrees; core/opportunity/zone_confidence.py)."""
+    agrees by the trend rule; core/opportunity/zone_confidence.py), with what its cells
+    showed (None without the Landsat trend)."""
 
     region: str
     scenario: str
@@ -33,6 +45,8 @@ class EmergingZone(BaseModel):
     baseline: str
     water: str
     caveats: list[str]
+    trend_rule: str
+    trend: ZoneTrendOut | None = None
 
 
 class EmergingResponse(BaseModel):
@@ -55,9 +69,14 @@ def _load_result_files(results_dir: Path, crop_id: str) -> list[dict]:
 
 
 def _recorded(result_file: dict) -> dict:
-    """The baseline, water regime and caveats the file records, each said to be not
-    recorded when the file predates them: no caveats recorded is not no caveats."""
+    """The baseline, water regime, caveats and trend rule the file records, each said
+    to be not recorded when the file predates it: no caveats recorded is not no
+    caveats."""
+    rule = result_file.get("trend_rule")
+    if rule and result_file.get("trend_alpha") is not None:
+        rule = f"{rule}, alpha {result_file['trend_alpha']:g}"
     return {
+        "trend_rule": rule or f"Trend rule {_NOT_RECORDED}",
         "baseline": result_file.get("baseline") or f"Baseline {_NOT_RECORDED}",
         "water": result_file.get("water") or f"Water regime {_NOT_RECORDED}",
         "caveats": result_file["caveats"]

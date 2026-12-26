@@ -5,8 +5,8 @@ import xarray as xr
 from scripts.ingest.download_landsat import (
     _all_files_present,
     _compute_ndvi,
-    _compute_trend,
     _expected_filename,
+    _years_filename,
     download_landsat,
 )
 
@@ -33,9 +33,16 @@ class TestAllFilesPresent:
     def test_returns_false_when_dir_empty(self, tmp_path):
         assert _all_files_present(tmp_path, "ethiopia") is False
 
-    def test_returns_true_when_file_exists(self, tmp_path):
+    def test_returns_true_when_both_files_exist(self, tmp_path):
         (tmp_path / _expected_filename("ethiopia")).touch()
+        (tmp_path / _years_filename("ethiopia")).touch()
         assert _all_files_present(tmp_path, "ethiopia") is True
+
+    def test_a_trend_without_its_years_is_made_again(self, tmp_path):
+        # Trends written before December 26, 2026 have no yearly file: the run
+        # rebuilds both from the kept years, reading nothing again.
+        (tmp_path / _expected_filename("ethiopia")).touch()
+        assert _all_files_present(tmp_path, "ethiopia") is False
 
 
 class TestComputeNdvi:
@@ -59,73 +66,6 @@ class TestComputeNdvi:
         result = _compute_ndvi(red, nir)
         assert float(result.min()) >= -1.0
         assert float(result.max()) <= 1.0
-
-
-class TestComputeTrend:
-    def test_returns_dataarray(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        data = np.stack([np.full((2, 2), 0.4 + i * 0.01) for i in range(5)])
-        ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
-        result = _compute_trend(ndvi)
-        assert isinstance(result, xr.DataArray)
-
-    def test_positive_trend_for_increasing_ndvi(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        data = np.stack([np.full((1, 1), 0.4 + i * 0.01) for i in range(5)])
-        ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
-        slope = _compute_trend(ndvi)
-        assert float(slope.values[0, 0]) > 0
-
-    def test_negative_trend_for_declining_ndvi(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        data = np.stack([np.full((1, 1), 0.6 - i * 0.01) for i in range(5)])
-        ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
-        slope = _compute_trend(ndvi)
-        assert float(slope.values[0, 0]) < 0
-
-    def test_slope_magnitude_is_correct(self):
-        # Perfect linear increase of 0.01 NDVI/year
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        data = np.stack([np.full((1, 1), 0.4 + i * 0.01) for i in range(5)])
-        ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
-        slope = _compute_trend(ndvi)
-        assert float(slope.values[0, 0]) == pytest.approx(0.01, abs=1e-6)
-
-
-class TestComputeTrendWithMissingYears:
-    # The slope summed ndvi x (year - mean year) over all years: a year with no
-    # clear scene counted as NDVI 0, and the years were centred on all of them.
-    def test_a_missing_year_is_left_out_not_counted_as_zero(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        values = np.array([0.40, np.nan, 0.42, 0.43, 0.44])
-        ndvi = xr.DataArray(
-            values.reshape(5, 1, 1), dims=["time", "y", "x"], coords={"time": years}
-        )
-        seen = np.isfinite(values)
-        expected = np.polyfit(years[seen], values[seen], 1)[0]
-        assert float(_compute_trend(ndvi).values[0, 0]) == pytest.approx(expected)
-
-    def test_each_pixel_is_fitted_on_its_own_years(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014, 2015])
-        a = np.array([0.30, 0.35, np.nan, 0.31, np.nan, 0.40])
-        b = np.array([np.nan, 0.60, 0.58, 0.55, 0.57, np.nan])
-        ndvi = xr.DataArray(
-            np.stack([a, b], axis=1).reshape(6, 1, 2),
-            dims=["time", "y", "x"],
-            coords={"time": years},
-        )
-        slope = _compute_trend(ndvi).values[0]
-        for got, values in zip(slope, (a, b), strict=True):
-            seen = np.isfinite(values)
-            assert got == pytest.approx(np.polyfit(years[seen], values[seen], 1)[0])
-
-    def test_a_pixel_seen_in_fewer_than_two_years_has_no_trend(self):
-        years = np.array([2010, 2011, 2012])
-        values = np.array([np.nan, 0.5, np.nan])
-        ndvi = xr.DataArray(
-            values.reshape(3, 1, 1), dims=["time", "y", "x"], coords={"time": years}
-        )
-        assert np.isnan(_compute_trend(ndvi).values[0, 0])
 
 
 def test_the_source_reads_the_file_the_download_writes(tmp_path):
@@ -502,6 +442,39 @@ class TestOneScale:
         slope, tags = self._run(monkeypatch, tmp_path, harmonize="none")
         assert slope == pytest.approx(0.03, abs=1e-5)
         assert "not harmonized" in tags["sensors"]
+
+    def _years(self, tmp_path):
+        import rasterio
+
+        with rasterio.open(tmp_path / _years_filename("ethiopia")) as ds:
+            return dict(zip(ds.descriptions, ds.read()[:, 1, 0], strict=True)), ds.tags()
+
+    def test_each_years_ndvi_is_kept_under_each_sensor_correction(self, monkeypatch, tmp_path):
+        self._run(monkeypatch, tmp_path, min_pairs=3)
+        years, tags = self._years(tmp_path)
+        assert list(years) == [
+            "region 2015",
+            "region 2016",
+            "roy2016 2015",
+            "roy2016 2016",
+            "none 2015",
+            "none 2016",
+        ]
+        assert years["region 2015"] == pytest.approx(0.43, abs=1e-5)
+        assert years["roy2016 2015"] == pytest.approx(0.0235 + 0.9723 * 0.40, abs=1e-5)
+        assert years["none 2015"] == pytest.approx(0.40, abs=1e-5)
+        for correction in ("region", "roy2016", "none"):
+            assert years[f"{correction} 2016"] == pytest.approx(0.43, abs=1e-5)
+        assert tags["harmonize"] == "region"
+        assert "ETM+ to OLI +0.0300 + 1.0000 x" in tags["sensors_region"]
+        assert "Roy et al. 2016" in tags["sensors_roy2016"]
+
+    def test_a_correction_the_region_cannot_fit_is_left_out_and_said(self, monkeypatch, tmp_path):
+        self._run(monkeypatch, tmp_path, harmonize="roy2016")  # 3 cell-months, 1000 asked
+        years, tags = self._years(tmp_path)
+        assert [name.split()[0] for name in years] == ["roy2016"] * 2 + ["none"] * 2
+        assert tags["harmonize"] == "roy2016"
+        assert "fewer than 1000" in tags["sensors_region"]
 
     def test_too_few_overlap_months_stop_the_run_after_the_years_are_kept(
         self, monkeypatch, tmp_path

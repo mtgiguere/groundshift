@@ -48,10 +48,19 @@ class _ConstantSource(ClimateDataSource):
 
 
 class _ConstantImagerySource(ImagerySource):
-    def __init__(self, value: float) -> None:
+    """One value everywhere, for "ndvi" and "ndvi_trend"; with years, each year's
+    NDVI too ("ndvi_years", as LandsatSource gives it), else a KeyError as from a
+    source that has none."""
+
+    def __init__(self, value: float, years: xr.DataArray | None = None) -> None:
         self._value = value
+        self._years = years
 
     def fetch(self, variable: str, region: BoundingBox, time_range: TimeRange) -> xr.DataArray:
+        if variable == "ndvi_years":
+            if self._years is None:
+                raise KeyError(variable)
+            return self._years
         return xr.DataArray(np.full((4, 4), self._value))
 
 
@@ -182,6 +191,34 @@ def test_trend_slope_is_dataarray():
     runner = _make_runner(source, landsat_source=landsat)
     result = runner.run(_PROFILE, REGION, TIME_RANGE)
     assert isinstance(result.trend.slope, xr.DataArray)
+
+
+def test_each_years_ndvi_comes_with_the_trend_when_the_source_has_it():
+    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
+    years = xr.DataArray(
+        np.zeros((1, 2, 4, 4)), dims=("correction", "year", "y", "x"), attrs={"harmonize": "none"}
+    )
+    result = _make_runner(source, landsat_source=_ConstantImagerySource(-0.003, years)).run(
+        _PROFILE, REGION, TIME_RANGE
+    )
+    assert result.trend.yearly is years
+
+
+def test_a_trend_without_its_years_still_loads():
+    # A trend downloaded before December 26, 2026 has no yearly file: the sign rule
+    # still reads it; the size and significance rules ask for the file.
+    class _NoYearlyFile(_ConstantImagerySource):
+        def fetch(self, variable, region, time_range):
+            if variable == "ndvi_years":
+                raise FileNotFoundError("landsat_ndvi_years_ethiopia.tif")
+            return super().fetch(variable, region, time_range)
+
+    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
+    result = _make_runner(source, landsat_source=_NoYearlyFile(-0.003)).run(
+        _PROFILE, REGION, TIME_RANGE
+    )
+    assert result.trend.yearly is None
+    assert float(result.trend.slope.mean()) == pytest.approx(-0.003)
 
 
 def test_trend_slope_values_match_landsat_fetch():

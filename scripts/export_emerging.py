@@ -7,14 +7,17 @@ update to keep the API current.
 It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
 2081-2100) and prescribe with the CLI's defaults, rain-fed, and keeps the
 opportunity (gain) zones. With --imagery landsat, as with the CLI's, a zone's
-confidence counts the Landsat trend in its cells; without it every zone is
-"low" (core/opportunity/zone_confidence.py). The JSON names the baseline, the
-climate models and the imagery files, and carries the crop's caveats. It reads the same data as
+confidence counts the Landsat trend in its cells, judged by --trend-rule (sign
+by default) at --trend-alpha; without it every zone is "low"
+(core/opportunity/zone_confidence.py). The JSON names the baseline, the climate
+models, the imagery files and the trend rule, carries the crop's caveats, and
+gives each zone what its cells showed of the trend. It reads the same data as
 `groundshift run --phase prescribe`, the WorldClim baseline and CMIP6
 projections among them (docs/USAGE.md).
 
 Usage:
-    python scripts/export_emerging.py --crop coffee --region ethiopia [--imagery sentinel2 landsat]
+    python scripts/export_emerging.py --crop coffee --region ethiopia \
+        [--imagery sentinel2 landsat] [--trend-rule significance] [--trend-alpha 0.05]
 """
 
 import argparse
@@ -23,7 +26,14 @@ from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
-from groundshift.cli import IMAGERY, baseline_source, future_source, imagery_files, imagery_sources
+from groundshift.cli import (
+    IMAGERY,
+    baseline_source,
+    future_source,
+    imagery_files,
+    imagery_sources,
+    refuse_trend_options_not_read,
+)
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
 from groundshift.core.envelope.climate_envelope import scored_variables
@@ -35,11 +45,13 @@ from groundshift.core.envelope.worldclim_future_source import (
 )
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
+from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
 from groundshift.models.opportunity_zone import OpportunityZoneResult
 from groundshift.models.time_range import TimeRange
+from groundshift.models.zone_trend import ZoneTrend
 from groundshift.plugins.registry import PluginRegistry
 from groundshift.regions.resolver import UnknownRegionError, resolve_region
 
@@ -60,8 +72,11 @@ def _build_result_data(
     baseline: str,
     caveats: list[str] | None = None,
     imagery: Sequence[str] = (),
+    trend_rule: str = "sign",
+    trend_alpha: float | None = None,
 ) -> dict:
-    """The exported JSON: provenance, then one entry per zone with its cell count."""
+    """The exported JSON: provenance, then one entry per zone with its cell count,
+    confidence, and what its cells showed of the Landsat trend (None without)."""
     return {
         "crop_id": crop_id,
         "region": region_id,
@@ -76,6 +91,10 @@ def _build_result_data(
         "climate": {"dataset": DATASET, "models": list(gcms)},
         # Provenance: the imagery whose agreement zone confidence counts (none: "low").
         "imagery": list(imagery),
+        # Provenance: how a zone's own Landsat trend was judged to agree
+        # (core/opportunity/trend_rules.py); the level only for a rule with a test.
+        "trend_rule": trend_rule,
+        "trend_alpha": trend_alpha,
         "zones": [
             {
                 "scenario": z.scenario,
@@ -83,9 +102,22 @@ def _build_result_data(
                 "period": period_label(z.horizon_year),
                 "cell_count": int(z.mask.values.sum()),
                 "confidence": z.confidence,
+                "trend": _trend(z.trend),
             }
             for z in opportunity.zones
         ],
+    }
+
+
+def _trend(trend: ZoneTrend | None) -> dict | None:
+    """What a zone's cells showed: the median trend (NDVI a year), the size rule's
+    floor and the significance test's p, each None where not had."""
+    if trend is None:
+        return None
+    return {
+        "slope": trend.slope,
+        "floor": trend.floor,
+        "p": trend.test.p if trend.test is not None else None,
     }
 
 
@@ -99,10 +131,14 @@ def export_emerging(
     results_dir: Path = _DEFAULT_RESULTS_DIR,
     gcms: list[str] = DEFAULT_GCMS,
     imagery: Sequence[str] = (),
+    trend_rule: str = "sign",
+    trend_alpha: float | None = None,
 ) -> Path:
     """Run the pipeline for one crop and region and write its JSON; returns the path.
 
-    imagery names the imagery to read, as the CLI's --imagery does.
+    imagery names the imagery to read, as the CLI's --imagery does, and trend_rule
+    and trend_alpha judge the zones' Landsat trend as its --trend-rule and
+    --trend-alpha do (alpha 5% when None).
 
     Raises UnknownRegionError for an unknown region and FileNotFoundError when
     WorldClim data or a chosen imagery file is missing.
@@ -125,7 +161,9 @@ def export_emerging(
     ).run(profile, region, _CMIP6_TIME_RANGE)
 
     prescribe_result = PrescribePhaseRunner().run(describe_result, predict_result)
-    opportunity = GainZoneDetector().detect(describe_result, prescribe_result)
+    alpha = trend_alpha if trend_alpha is not None else ALPHA
+    detector = GainZoneDetector(trend_rule=trend_rule, alpha=alpha)
+    opportunity = detector.detect(describe_result, prescribe_result)
 
     data = _build_result_data(
         crop_id,
@@ -135,6 +173,8 @@ def export_emerging(
         baseline=baseline.provenance_for(scored_variables(profile)),
         caveats=profile_caveats(profile, load_calculators(), load_et0()),
         imagery=imagery_files(sentinel2, landsat),
+        trend_rule=trend_rule,
+        trend_alpha=alpha if trend_rule in ("significance", "both") else None,
     )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)
@@ -151,17 +191,28 @@ def main() -> None:
     parser.add_argument(
         "--imagery", nargs="+", default=[], choices=IMAGERY, help="Imagery source(s), as the CLI's."
     )
+    parser.add_argument("--trend-rule", default=None, choices=TREND_RULES, help="As the CLI's.")
+    parser.add_argument("--trend-alpha", type=float, default=None, help="As the CLI's.")
     args = parser.parse_args()
+    refuse_trend_options_not_read(argparse.Namespace(phase="prescribe", **vars(args)))
 
     try:
         path = export_emerging(
-            args.crop, args.region, results_dir=args.output_dir, gcms=args.gcm, imagery=args.imagery
+            args.crop,
+            args.region,
+            results_dir=args.output_dir,
+            gcms=args.gcm,
+            imagery=args.imagery,
+            trend_rule=args.trend_rule or "sign",
+            trend_alpha=args.trend_alpha,
         )
         print(f"Wrote {path}")
     except UnknownRegionError:
         raise SystemExit(f"Unknown region '{args.region}'.")
     except FileNotFoundError as exc:
         raise SystemExit(f"Required data not found: {exc}")
+    except ValueError as exc:  # a trend rule the Landsat download cannot serve says why
+        raise SystemExit(f"--trend-rule {args.trend_rule}: {exc}")
 
 
 if __name__ == "__main__":

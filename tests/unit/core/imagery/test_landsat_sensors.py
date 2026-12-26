@@ -11,7 +11,17 @@ from groundshift.core.imagery.landsat_sensors import (
     fit_region,
     paired,
     roy_2016,
+    scene_month,
 )
+
+
+class TestSceneMonth:
+    def test_the_month_is_read_from_the_acquisition_date(self):
+        assert scene_month("LC08_L2SP_168055_20231229_20240108_02_T1") == 12
+
+    def test_an_id_without_a_date_is_refused_by_name(self):
+        with pytest.raises(ValueError, match="'a15'"):
+            scene_month("a15")
 
 
 def _kept(records):

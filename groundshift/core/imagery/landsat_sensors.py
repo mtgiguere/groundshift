@@ -44,8 +44,12 @@ ROY_2016 = {"ols": (0.0235, 0.9723), "rma": (0.0149, 1.0035)}
 
 def scene_month(scene_id: str) -> int:
     """The month a Landsat Collection 2 scene was taken, from its id
-    (e.g. LC08_L2SP_168055_20231229_20240108_02_T1)."""
-    return int(scene_id.split("_")[3][4:6])
+    (e.g. LC08_L2SP_168055_20231229_20240108_02_T1). Raises ValueError for an id
+    without one."""
+    parts = scene_id.split("_")
+    if len(parts) < 4 or not parts[3][4:6].isdigit():
+        raise ValueError(f"{scene_id!r} is not a Landsat Collection 2 scene id with a date")
+    return int(parts[3][4:6])
 
 
 def record_sensors(kept: Mapping[str, np.ndarray]) -> np.ndarray:

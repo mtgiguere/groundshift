@@ -15,6 +15,9 @@ groundshift/core/imagery/landsat_sensors.py). A year's NDVI is each cell's media
 of its scenes' NDVI. An OLS line is fitted per cell
 over the years it was seen, and the slope is saved as a GeoTIFF to
 data/landsat/landsat_ndvi_trend_{region}.tif, with how it was made in its tags.
+Each year's NDVI is saved beside it, under each sensor correction the region
+allows, in landsat_ndvi_years_{region}.tif (bands named "{correction} {year}"),
+for zone confidence's trend rules (groundshift/core/opportunity/trend_rules.py).
 
 Planetary Computer's files refuse unsigned reads. Its token endpoint is
 anonymous, and a token lasts about an hour, so one is fetched again before it
@@ -61,6 +64,7 @@ from groundshift.core.imagery.scene_reader import (
     median_by_cell,
     region_grid,
 )
+from groundshift.core.imagery.trend import ols_slope
 
 DATA_DIR = Path(__file__).parents[2] / "data" / "landsat"
 
@@ -129,34 +133,21 @@ def _expected_filename(region: str) -> str:
     return f"landsat_ndvi_trend_{region}.tif"
 
 
+def _years_filename(region: str) -> str:
+    return f"landsat_ndvi_years_{region}.tif"
+
+
 def _year_path(dest_dir: Path, region: str, year: int) -> Path:
     return dest_dir / "years" / f"landsat_scenes_{region}_{year}.npz"
 
 
 def _all_files_present(dest_dir: Path, region: str) -> bool:
-    return (dest_dir / _expected_filename(region)).exists()
+    return all((dest_dir / name(region)).exists() for name in (_expected_filename, _years_filename))
 
 
 def _compute_ndvi(red, nir):
     """Compute NDVI = (NIR − Red) / (NIR + Red). Result ∈ [−1, 1]."""
     return (nir - red) / (nir + red)
-
-
-def _compute_trend(annual_ndvi: xr.DataArray) -> xr.DataArray:
-    """OLS slope per pixel (NDVI/year) over the years the pixel was seen.
-
-    annual_ndvi has a 'time' dimension of integer years; a year with no clear
-    scene is NaN. Each pixel is fitted on its own years, with its own means:
-    slope = sum((year - mean year)(ndvi - mean ndvi)) / sum((year - mean year)²).
-    A missing year is left out, not read as NDVI 0. A pixel seen in fewer than two
-    years has no slope (NaN): one point fixes no line.
-    """
-    seen = annual_ndvi.notnull()
-    years = xr.DataArray(annual_ndvi.coords["time"].values.astype(float), dims=["time"]).where(seen)
-    from_mean_year = years - years.mean(dim="time")
-    from_mean_ndvi = annual_ndvi - annual_ndvi.mean(dim="time")
-    spread = (from_mean_year**2).sum(dim="time").where(seen.sum(dim="time") >= 2)
-    return (from_mean_year * from_mean_ndvi).sum(dim="time") / spread
 
 
 def _refuse_impossible_ndvi(ndvi: np.ndarray, what: str) -> None:
@@ -331,7 +322,8 @@ def download_landsat(
 ) -> None:
     """Download Landsat NDVI trend surface for the named region.
 
-    Skips download if landsat_ndvi_trend_{region}.tif already exists. A year kept
+    Skips download if landsat_ndvi_trend_{region}.tif and landsat_ndvi_years_{region}.tif
+    already exist. A year kept
     in data/landsat/years/ under the same settings is not read again. harmonize
     puts the sensors on one scale: "region" fits lines on the region's own overlap
     (at least min_pairs cell-months a pair of sensors), "roy2016" uses Roy et al.
@@ -391,21 +383,36 @@ def download_landsat(
             f"with cloud cover < {max_cloud_cover}%. Try a higher cloud cover threshold."
         )
 
-    harmonization = _harmonization(harmonize, [path for _, path in kept_years], min_pairs)
+    paths = [path for _, path in kept_years]
+    harmonization = _harmonization(harmonize, paths, min_pairs)
     print(f"  Sensors {harmonization.method}")
-    years = []
+    # Each year under every sensor correction, for the zone trend rules: the size
+    # rule's floor is how far the corrections alone move a zone's trend.
+    corrections, methods = {}, {}
+    for choice in HARMONIZE:
+        try:
+            corrections[choice] = (
+                harmonization if choice == harmonize else _harmonization(choice, paths, min_pairs)
+            )
+            methods[choice] = corrections[choice].method
+        except ValueError as exc:
+            methods[choice] = f"not fitted: {exc}"
+    years = {choice: [] for choice in corrections}
     for year, path in kept_years:
         with np.load(path) as kept:
             records = {key: kept[key] for key in kept.files}
-        years.append(_year_ndvi(records, bbox, year, harmonization).expand_dims(time=[year]))
+        for choice, correction in corrections.items():
+            ndvi = _year_ndvi(records, bbox, year, correction)
+            years[choice].append(ndvi.expand_dims(time=[year]))
+    # Every year is read onto the same cells; join="exact" refuses any that differ.
+    stacks = {c: xr.concat(ndvi, dim="time", join="exact") for c, ndvi in years.items()}
 
     print("  Fitting per-cell OLS trend...")
-    # Every year is read onto the same cells; join="exact" refuses any that differ.
-    slope = _compute_trend(xr.concat(years, dim="time", join="exact")).transpose("y", "x")
+    slope = ols_slope(stacks[harmonize]).transpose("y", "x")
     tags = {
         "catalog": f"{_STAC_URL} {_COLLECTION}",
         "years": f"{_FIRST_YEAR}-{end_year}",
-        "years_with_scenes": str(len(years)),
+        "years_with_scenes": str(len(kept_years)),
         "max_cloud_cover": str(max_cloud_cover),
         "scenes": str(total),
         "set_aside": scene_reader.describe_set_aside(set_aside),
@@ -425,7 +432,36 @@ def download_landsat(
     out_path = dest_dir / _expected_filename(region)
     slope.astype("float32").rio.write_crs("EPSG:4326").rio.to_raster(out_path, tags=tags)
     print(f"  -> {out_path}")
+    years_path = dest_dir / _years_filename(region)
+    _write_years(years_path, stacks, tags, methods)
+    print(f"  -> {years_path}")
     print("Landsat download complete.")
+
+
+def _write_years(
+    path: Path,
+    stacks: dict[str, xr.DataArray],
+    tags: dict[str, str],
+    methods: dict[str, str],
+) -> None:
+    """Each year's NDVI on the region's cells, one band a correction and year, named
+    "{correction} {year}" (in HARMONIZE's order), with the trend file's provenance
+    and each correction's lines or why it was not fitted."""
+    import rasterio
+
+    bands = xr.concat(list(stacks.values()), dim="time").rename(time="band")
+    names = [f"{c} {int(y)}" for c, stack in stacks.items() for y in stack.time.values]
+    bands = bands.assign_coords(band=np.arange(1, len(names) + 1)).transpose("band", "y", "x")
+    year_tags = {
+        **{k: v for k, v in tags.items() if k not in ("composite", "sensors")},
+        "composite": "each cell's NDVI of each year, the median of its scenes' NDVI, under "
+        f"each sensor correction (band names: correction and year); {_METHOD}",
+        "corrections": ", ".join(stacks),
+        **{f"sensors_{choice}": method for choice, method in methods.items()},
+    }
+    bands.astype("float32").rio.write_crs("EPSG:4326").rio.to_raster(path, tags=year_tags)
+    with rasterio.open(path, "r+") as ds:
+        ds.descriptions = tuple(names)
 
 
 def main() -> None:
