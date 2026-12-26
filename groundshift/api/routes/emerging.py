@@ -4,8 +4,9 @@ scripts/export_emerging.py.
 Reads every data/results/emerging/{crop_id}_*.json that the file's own crop_id
 says is the crop's, on each request; no pipeline runs. Each zone carries what
 the file it came from records: the climate dataset and models, the baseline,
-the water regime and the caveats. A file from before the last three were
-recorded says they were not.
+the water regime, the caveats and the trend rule that judged its confidence,
+with what its cells showed of the Landsat trend. A file from before the
+baseline, water regime, caveats or trend rule were recorded says so.
 """
 
 import json
