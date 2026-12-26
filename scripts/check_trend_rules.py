@@ -122,7 +122,8 @@ def _has_floor(corrections: list[str]) -> bool:
 
 
 def report(measured: list[Measured], harmonize: str, alpha: float, shuffles: int) -> None:
-    """Print each zone's measures, then each rule's over all zones."""
+    """Print each zone's measures, then each rule's over the zones with cells: a zone
+    with none has nothing to judge, and its 0% chance would lower the rest."""
     rules = list(measured[0].agrees) if measured else []
     corrections = list(measured[0].by_correction) if measured else []
     print(f"Trend under the {harmonize} correction; significance at alpha {alpha:g}.")
@@ -130,6 +131,9 @@ def report(measured: list[Measured], harmonize: str, alpha: float, shuffles: int
     print(f"By correction ({', '.join(corrections)}): + agrees, . does not.")
     print()
     for m in measured:
+        if m.cells == 0:
+            print(f"  {m.zone.label}  0 cells: nothing to judge")
+            continue
         e = m.evidence
         slope = "n/a" if e.slope is None else f"{e.slope:+.5f}"
         floor = "" if e.floor is None else f"  floor {e.floor:.5f}"
@@ -140,15 +144,19 @@ def report(measured: list[Measured], harmonize: str, alpha: float, shuffles: int
             answer = "agrees" if m.agrees[rule] else "does not"
             chance = f"chance {m.chance[rule]:6.1%}"
             print(f"      {rule:<12} {answer:<9} {chance}   by correction {under}")
+    judged = [m for m in measured if m.cells > 0]
     print()
-    print("Over all zones:")
+    print(f"Over the {len(judged)} zones with cells:")
     for rule in rules:
-        agree = sum(m.agrees[rule] for m in measured)
-        chance = np.mean([m.chance[rule] for m in measured]) if measured else float("nan")
-        turns = sum(len({m.by_correction[c][rule] for c in corrections}) > 1 for m in measured)
+        agree = sum(m.agrees[rule] for m in judged)
+        chances = [m.chance[rule] for m in judged]
+        turns = sum(len({m.by_correction[c][rule] for c in corrections}) > 1 for m in judged)
+        by = {c: sum(m.by_correction[c][rule] for m in judged) for c in corrections}
+        under = ", ".join(f"{c} {n}" for c, n in by.items())
+        spread = f"{min(chances):.1%}-{max(chances):.1%}" if chances else "n/a"
         print(
-            f"  {rule:<12} agrees in {agree} of {len(measured)} zones; chance {chance:.1%} on "
-            f"average; the answer turns with the correction in {turns}"
+            f"  {rule:<12} agrees in {agree}; chance {spread}; agrees by correction: {under}; "
+            f"the answer turns with the correction in {turns}"
         )
 
 

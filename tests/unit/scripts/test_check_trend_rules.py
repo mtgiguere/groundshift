@@ -78,8 +78,20 @@ def test_the_report_gives_each_zone_and_each_rule(capsys):
     out = capsys.readouterr().out
     assert "opportunity ssp245 2021-2040  2 cells  trend +0.0028" in out
     assert "by correction ++." in out
-    assert "sign         agrees in 1 of 1 zones" in out
+    assert "Over the 1 zones with cells:" in out
+    assert "sign         agrees in 1; chance" in out
+    assert "agrees by correction: region 1, roy2016 1, none 0" in out
     assert "the answer turns with the correction in 1" in out
+
+
+def test_a_zone_with_no_cells_is_left_out_of_the_summary(capsys):
+    describe = _describe({"region": 0.003, "roy2016": 0.0028, "none": 0.003})
+    empty = Zone("loss        ssp245 2021-2040", ZONE.mask & False, -1)
+    report(measure(describe, [ZONE, empty], shuffles=20), "region", 0.05, 20)
+    out = capsys.readouterr().out
+    assert "loss        ssp245 2021-2040  0 cells: nothing to judge" in out
+    assert "Over the 1 zones with cells:" in out
+    assert "sign         agrees in 1; chance 0.0%-" not in out  # its 0% left out
 
 
 class TestFalseAlarms:
