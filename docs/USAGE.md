@@ -164,6 +164,22 @@ If your organization is using Groundshift, here are useful questions to ask when
 
 ---
 
+### Telling Groundshift What You See
+
+Nobody has yet checked Groundshift's satellite rules against what happens on farms. You can. A field observation records something your organisation has seen, such as coffee failing or land greening, with:
+- an area at least 0.1° (about 11 km) on each side;
+- the years it happened over;
+- how you know it: a field visit, a farmer survey, extension records or a published study;
+- where the record comes from.
+
+- **No farm and no person can be found from a record.** A record has no field for a name or a farm's location, and a smaller area is refused.
+- **Records are shared under CC BY 4.0 by default,** so anyone may use them if they credit you. You may choose another licence. A file that may not be shared stays on your partner's computer and is never published.
+- **When the records are read against the zones,** the report will say where they agree and where they don't ("2 observations agree, 1 disagrees"). They will not lower a zone's confidence: how reliable each kind of record is, is not known yet either. Nothing reads them yet; checking the satellite rules against them comes first.
+
+Your technical partner copies `field_observations/TEMPLATE.yaml`, fills it in with you, and checks it (Part 2, "Field observations").
+
+---
+
 ## Part 2 — For Field Agronomists and NGO Staff
 
 ### Prerequisites
@@ -721,6 +737,39 @@ central_america
 These are defined in `groundshift/regions/resolver.py`, and `groundshift list` shows them with the countries each is for. Any other value stops the run with "Unknown region", pointing to that file. If you need a region that is not listed, open an issue on GitHub.
 
 ---
+
+### Field observations
+
+Field observations are what people on the ground have seen, for checking the satellite trend rules against and, later, the zones. Each contributing organisation has one file per region: `field_observations/<region>/<your-organisation>.yaml`, copied from `field_observations/TEMPLATE.yaml`, which lists every field and every choice. A file whose licence does not let it be shared goes in `field_observations/local/<region>/` instead. It is read from there, and git ignores it.
+
+```bash
+python -m scripts.check_field_observations
+```
+
+```
+No field observations yet: field_observations/TEMPLATE.yaml says how to add some.
+```
+
+That is the repository today (December 31, 2026). Here is the same check with the template copied unchanged to `field_observations/ethiopia/your-organisation.yaml`, then with its box narrowed to 0.05°:
+
+```
+1 record in 1 file:
+  ethiopia  your-organisation.yaml  Your organisation  CC-BY-4.0  1 record: crop_declining 1
+```
+
+```
+Refused: field_observations\ethiopia\your-organisation.yaml: record example-record: area: [38.1, 5.9, 38.15, 6.2] is too small to keep a farm from being found; give bbox: [west, south, east, north] in degrees, at least 0.1° a side
+```
+
+The format refuses (`core/observations/field_observations.py`):
+- **Places too fine to share.** A box smaller than 0.1° a side is refused, and so is a point. Administrative units are not read yet: give a box, and name the district in `place:`.
+- **Fields it does not have.** A name, a contact or a farm's location has nowhere to go.
+- **Records it cannot place or source.** Every record needs a source and its years. It is refused if the years end after the record was written, if its date is in the future, or if its box lies outside its region.
+- **Values off the lists.** The lists cover what was seen, its causes and how it is known. A crop record must name its crop, and `crop_switched` also needs `to:`.
+- **A licence that forbids sharing,** outside `local/`. CC0-1.0, PDDL-1.0, CC-BY-4.0, ODC-By-1.0, CC-BY-SA-4.0 and ODbL-1.0 allow it.
+- **A file outside a region's folder,** which would otherwise go unread without anyone knowing.
+
+The 0.1° side and the lists are Groundshift's own choices; no source sets them. CI checks every committed file, and checks that the template still passes and lists every choice. Nothing reads the records against the trend rules or the zones yet.
 
 ### Using the REST API
 
