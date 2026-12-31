@@ -16,6 +16,8 @@ yet which one the ground bears out (docs/ARCHITECTURE.md, "Zone confidence").
   mean, so a cell that drops out of some years cannot make a trend.
 - both: size and significance.
 
+The default is significance (DEFAULT_TREND_RULE).
+
 Every map is put on the score's cells first (core/grid.py on_grid).
 scripts/check_trend_rules.py measures each rule on real zones: how often it says
 "agrees" with the years shuffled (chance), and whether its answer survives a
@@ -36,6 +38,11 @@ from groundshift.models.describe_result import DescribeResult
 from groundshift.models.zone_trend import ZoneTrend
 
 TREND_RULES = ("sign", "size", "significance", "both")
+# The only rule whose chance rate holds where it is set: on shuffled years, over
+# Ethiopia's 78 zones of seven crops, sign agreed in 47.6-52.9% of them and the test
+# in 1.2-3.5% (scripts/check_trend_rules.py, December 26, 2026). A Groundshift
+# choice; no source sets one, and observations from the ground may overturn it.
+DEFAULT_TREND_RULE = "significance"
 ALPHA = 0.05
 # The size rule's floor: the region's own fit against Roy et al.'s published line.
 FLOOR_BETWEEN = ("region", "roy2016")
@@ -61,7 +68,7 @@ class ZoneJudge:
     def __init__(
         self,
         describe_result: DescribeResult,
-        rule: str = "sign",
+        rule: str = DEFAULT_TREND_RULE,
         alpha: float = ALPHA,
         *,
         _order: np.ndarray | None = None,

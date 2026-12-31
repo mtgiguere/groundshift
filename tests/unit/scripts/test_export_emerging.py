@@ -325,11 +325,11 @@ class TestTheTrendRule:
         )  # fmt: skip
         assert (data["trend_rule"], data["trend_alpha"]) == ("significance", 0.01)
 
-    def test_by_default_the_sign_rule_with_no_level(self):
+    def test_by_default_the_significance_rule_at_five_percent(self):
         data = _build_result_data(
             "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
         )
-        assert (data["trend_rule"], data["trend_alpha"]) == ("sign", None)
+        assert (data["trend_rule"], data["trend_alpha"]) == ("significance", 0.05)
 
     def test_each_zone_records_what_its_cells_showed(self):
         from groundshift.core.imagery.mann_kendall import TrendTest
@@ -352,6 +352,28 @@ class TestTheTrendRule:
         assert gain.call_args.kwargs == {"trend_rule": "size", "alpha": 0.05}
         assert data["trend_rule"] == "size"
 
+    def test_export_judges_by_the_test_unless_asked_otherwise(self, tmp_path):
+        from unittest.mock import patch
+
+        from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
+
+        with patch("scripts.export_emerging.GainZoneDetector", wraps=GainZoneDetector) as gain:
+            _, data = _export_with(tmp_path)
+        assert gain.call_args.kwargs == {"trend_rule": "significance", "alpha": 0.05}
+        assert (data["trend_rule"], data["trend_alpha"]) == ("significance", 0.05)
+
+    def test_the_script_passes_the_default_rule_when_none_is_given(self, monkeypatch, tmp_path):
+        import sys
+
+        import scripts.export_emerging as module
+
+        seen = {}
+        monkeypatch.setattr(module, "export_emerging", lambda *a, **k: seen.update(k) or tmp_path)
+        argv = ["export_emerging", "--crop", "coffee", "--region", "ethiopia"]
+        monkeypatch.setattr(sys, "argv", [*argv, "--imagery", "landsat"])
+        module.main()
+        assert (seen["trend_rule"], seen["trend_alpha"]) == ("significance", None)
+
     def test_the_script_takes_and_checks_the_clis_choice(self, monkeypatch, tmp_path):
         import sys
 
@@ -371,4 +393,20 @@ class TestTheTrendRule:
         assert (seen["trend_rule"], seen["trend_alpha"]) == ("both", 0.1)
         monkeypatch.setattr(sys, "argv", [*argv, "--trend-rule", "size"])
         with pytest.raises(SystemExit, match="--imagery landsat"):
+            module.main()
+
+    def test_the_script_names_the_default_rule_it_could_not_serve(self, monkeypatch):
+        import sys
+
+        import pytest
+
+        import scripts.export_emerging as module
+
+        def no_years(*args, **kwargs):
+            raise ValueError("the significance rule reads each year's NDVI")
+
+        monkeypatch.setattr(module, "export_emerging", no_years)
+        argv = ["export_emerging", "--crop", "coffee", "--region", "ethiopia"]
+        monkeypatch.setattr(sys, "argv", [*argv, "--imagery", "landsat"])
+        with pytest.raises(SystemExit, match=r"^--trend-rule significance \(the default\): "):
             module.main()

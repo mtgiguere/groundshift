@@ -34,7 +34,7 @@ def zone_confidence(
 ) -> str:
     """ "low" or "medium": the projection, and the zone's own Landsat trend if it
     points the zone's way (direction GAINING or LOSING) by the judge's rule (the
-    sign rule without one; core/opportunity/trend_rules.py)."""
+    default rule without one; core/opportunity/trend_rules.py)."""
     judge = judge or ZoneJudge(describe_result)
     return tier(judge, judge.evidence(mask), direction)
 

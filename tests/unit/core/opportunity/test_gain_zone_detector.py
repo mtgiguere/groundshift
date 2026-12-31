@@ -15,6 +15,12 @@ def _describe(current_scores) -> DescribeResult:
     return DescribeResult(suitability=SuitabilityResult(score=score, confidence=score))
 
 
+def _by_sign() -> GainZoneDetector:
+    """The sign rule, which needs no yearly NDVI: it shows what every rule shares,
+    judging each zone on its own cells."""
+    return GainZoneDetector(trend_rule="sign")
+
+
 def _prescribe(deltas) -> PrescribeResult:
     return PrescribeResult(
         change_projections=[
@@ -83,14 +89,14 @@ class TestGainZoneDetector:
         # The zone is the first cell; the region's median trend is browning.
         d = _describe([[0.1, 0.9, 0.9, 0.9, 0.9]])
         d.trend = TrendResult(slope=xr.DataArray(np.array([[0.003, -0.01, -0.01, -0.01, -0.01]])))
-        result = GainZoneDetector().detect(d, _prescribe([[0.5, 0, 0, 0, 0]]))
+        result = _by_sign().detect(d, _prescribe([[0.5, 0, 0, 0, 0]]))
         assert result.zones[0].confidence == "medium"
 
     def test_confidence_stays_low_where_the_zones_own_cells_are_browning(self):
         # The region's median trend is greening; the zone's cells are not.
         d = _describe([[0.1, 0.9, 0.9, 0.9, 0.9]])
         d.trend = TrendResult(slope=xr.DataArray(np.array([[-0.003, 0.01, 0.01, 0.01, 0.01]])))
-        result = GainZoneDetector().detect(d, _prescribe([[0.5, 0, 0, 0, 0]]))
+        result = _by_sign().detect(d, _prescribe([[0.5, 0, 0, 0, 0]]))
         assert result.zones[0].confidence == "low"
 
     def test_each_zone_is_judged_on_its_own_cells(self):
@@ -102,7 +108,7 @@ class TestGainZoneDetector:
                 ChangeProjection("ssp585", 2040, xr.DataArray(np.array([[0.0, 0.5]]))),
             ]
         )
-        result = GainZoneDetector().detect(d, prescribe)
+        result = _by_sign().detect(d, prescribe)
         assert [z.confidence for z in result.zones] == ["medium", "low"]
 
     def test_sentinel2_divergence_does_not_count(self):
@@ -110,15 +116,15 @@ class TestGainZoneDetector:
         # median was negative for every crop over Ethiopia (December 2026).
         d = _describe([[0.1]])
         d.divergence = DivergenceResult(surface=xr.DataArray(np.array([[-0.5]])))
-        assert GainZoneDetector().detect(d, _prescribe([[0.5]])).zones[0].confidence == "low"
+        assert _by_sign().detect(d, _prescribe([[0.5]])).zones[0].confidence == "low"
         d.trend = TrendResult(slope=xr.DataArray(np.array([[0.003]])))
-        assert GainZoneDetector().detect(d, _prescribe([[0.5]])).zones[0].confidence == "medium"
+        assert _by_sign().detect(d, _prescribe([[0.5]])).zones[0].confidence == "medium"
 
     def test_a_zone_without_cells_or_without_a_trend_in_them_is_low(self):
         d = _describe([[0.1, 0.1]])
         d.trend = TrendResult(slope=xr.DataArray(np.array([[np.nan, 0.003]])))
-        assert GainZoneDetector().detect(d, _prescribe([[0.0, 0.0]])).zones[0].confidence == "low"
-        assert GainZoneDetector().detect(d, _prescribe([[0.5, 0.0]])).zones[0].confidence == "low"
+        assert _by_sign().detect(d, _prescribe([[0.0, 0.0]])).zones[0].confidence == "low"
+        assert _by_sign().detect(d, _prescribe([[0.5, 0.0]])).zones[0].confidence == "low"
 
     def test_a_finer_trend_is_averaged_onto_the_score_cells(self):
         # Score cells 0.2 degrees across; the trend's 0.1. The zone is the north-west
@@ -143,7 +149,7 @@ class TestGainZoneDetector:
             np.array([[0.5, 0.0], [0.0, 0.0]]), dims=("y", "x"), coords=score.coords
         )
         prescribe = PrescribeResult(change_projections=[ChangeProjection("ssp245", 2040, delta)])
-        assert GainZoneDetector().detect(d, prescribe).zones[0].confidence == "medium"
+        assert _by_sign().detect(d, prescribe).zones[0].confidence == "medium"
 
     def test_custom_current_threshold_respected(self):
         # current=0.5 — above default 0.3 but below custom 0.6 → should detect
@@ -223,15 +229,16 @@ class TestTheTrendRule:
         )
         return d
 
-    def test_by_default_the_sign_decides(self):
+    def test_by_default_the_test_decides(self):
+        # The zone's cell points its way by its sign but not by Mann-Kendall's test.
         result = GainZoneDetector().detect(self._describe(), _on_yx(_prescribe([[0.5, 0]])))
-        assert result.zones[0].confidence == "medium"
-
-    def test_another_rule_can_be_chosen(self):
-        detector = GainZoneDetector(trend_rule="significance")
-        result = detector.detect(self._describe(), _on_yx(_prescribe([[0.5, 0]])))
         assert result.zones[0].confidence == "low"
         assert result.zones[0].trend.test.p > 0.5
+
+    def test_another_rule_can_be_chosen(self):
+        detector = GainZoneDetector(trend_rule="sign")
+        result = detector.detect(self._describe(), _on_yx(_prescribe([[0.5, 0]])))
+        assert result.zones[0].confidence == "medium"
 
     def test_the_zone_carries_what_its_cells_show(self):
         result = GainZoneDetector().detect(self._describe(), _on_yx(_prescribe([[0.5, 0]])))

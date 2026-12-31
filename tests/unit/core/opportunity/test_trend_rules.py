@@ -5,7 +5,7 @@ import pytest
 import xarray as xr
 
 from groundshift.core.imagery.trend import ols_slope
-from groundshift.core.opportunity.trend_rules import TREND_RULES, ZoneJudge
+from groundshift.core.opportunity.trend_rules import DEFAULT_TREND_RULE, TREND_RULES, ZoneJudge
 from groundshift.core.opportunity.zone_confidence import GAINING, LOSING
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.suitability_result import SuitabilityResult
@@ -66,6 +66,17 @@ class TestTheRules:
     def test_an_unknown_rule_is_refused(self):
         with pytest.raises(ValueError, match="sign, size, significance or both"):
             ZoneJudge(_describe(None, slope=xr.DataArray(np.zeros((2, 2)))), rule="median")
+
+    def test_the_default_is_the_test(self):
+        # On shuffled years sign agreed in about half of Ethiopia's zones, the test in
+        # 1.2-3.5% (scripts/check_trend_rules.py, December 26, 2026).
+        assert DEFAULT_TREND_RULE == "significance"
+        assert ZoneJudge(_describe({"region": _cells({})})).rule == "significance"
+
+    def test_the_default_needs_each_years_ndvi(self):
+        slope = xr.DataArray(np.zeros((2, 2)), dims=("y", "x"), coords={"y": Y, "x": X})
+        with pytest.raises(ValueError, match="download_landsat.py"):
+            ZoneJudge(_describe(None, slope=slope))
 
 
 class TestSign:

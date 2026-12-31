@@ -1978,26 +1978,43 @@ class TestTrendRule:
         )
         return result
 
-    def test_the_rule_and_level_asked_for_judge_every_zone(self, capsys):
-        yearly = xr.DataArray(
+    @staticmethod
+    def _yearly():
+        return xr.DataArray(
             np.full((2, 3, 2, 2), 0.4),
             dims=("correction", "year", "dim_0", "dim_1"),
             coords={"correction": ["region", "roy2016"], "year": [2000, 2001, 2002]},
             attrs={"harmonize": "region"},
         )
+
+    def test_the_rule_and_level_asked_for_judge_every_zone(self, capsys):
         options = ("--imagery", "landsat", "--trend-rule", "both", "--trend-alpha", "0.01")
-        gain, loss = self._run(*options, describe_result=self._with_trend(yearly))
+        gain, loss = self._run(*options, describe_result=self._with_trend(self._yearly()))
         assert gain == loss == {"trend_rule": "both", "alpha": 0.01}
         imagery = next(line for line in capsys.readouterr().out.splitlines() if "imagery:" in line)
         assert "by the both rule" in imagery and "alpha 0.01" in imagery
 
-    def test_by_default_the_sign_rule_judges(self, capsys):
-        gain, _ = self._run("--imagery", "landsat", describe_result=self._with_trend())
-        assert gain == {"trend_rule": "sign", "alpha": 0.05}
-        assert "by the sign rule" in capsys.readouterr().out
+    def test_by_default_the_significance_rule_judges(self, capsys):
+        trend = self._with_trend(self._yearly())
+        gain, _ = self._run("--imagery", "landsat", describe_result=trend)
+        assert gain == {"trend_rule": "significance", "alpha": 0.05}
+        assert "by the significance rule, alpha 0.05" in capsys.readouterr().out
+
+    def test_a_level_alone_sets_the_default_rules_test(self):
+        options = ("--imagery", "landsat", "--trend-alpha", "0.01")
+        gain, _ = self._run(*options, describe_result=self._with_trend(self._yearly()))
+        assert gain == {"trend_rule": "significance", "alpha": 0.01}
+
+    def test_the_default_without_each_years_ndvi_says_how_to_fix_it(self):
+        # A Landsat download from before December 26, 2026 kept the trend alone.
+        with pytest.raises(SystemExit) as refused:
+            self._run("--imagery", "landsat", describe_result=self._with_trend())
+        message = str(refused.value)
+        assert message.startswith("--trend-rule significance (the default): ")
+        assert "download_landsat.py" in message and "--trend-rule sign" in message
 
     def test_each_zone_says_what_its_cells_showed(self, capsys):
-        self._run("--imagery", "landsat", describe_result=self._with_trend())
+        self._run("--imagery", "landsat", describe_result=self._with_trend(self._yearly()))
         zones = [line for line in capsys.readouterr().out.splitlines() if "confidence=" in line]
         with_cells = [line for line in zones if " 0 cells" not in line]
         assert with_cells and all("trend +0.0030 NDVI/yr" in line for line in with_cells)
