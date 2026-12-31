@@ -1,6 +1,7 @@
 """The zone trend rules measured without ground truth (scripts/check_trend_rules.py)."""
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from groundshift.core.opportunity.zone_confidence import GAINING
@@ -237,3 +238,208 @@ class TestAgainstFieldObservations:
         monkeypatch.setattr(sys, "argv", ["check_trend_rules", "--observations"])
         with pytest.raises(SystemExit, match="--region"):
             main()
+
+    def _rain(self):
+        import pandas as pd
+
+        times = pd.date_range("1999-01-01", "2019-12-01", freq="MS")
+        per_year = {y: 600 + 300 * np.sin(1.7 * y) for y in range(1999, 2020)}
+        values = np.array([per_year[t.year] / 12 for t in times])
+        return xr.DataArray(
+            np.broadcast_to(values[:, None, None], (times.size, 2, 2)).copy(),
+            dims=("time", "y", "x"),
+            coords={"time": times, "y": [6.05, 5.95], "x": [38.15, 38.25]},
+        ), per_year
+
+    def _rainy_yearly(self):
+        rain, per_year = self._rain()
+        wet = np.array([per_year[int(y)] for y in self._YEARS])
+        yearly = self._yearly()
+        return yearly + (0.0004 * wet)[None, :, None, None], rain
+
+    def test_with_rain_taken_out_the_rules_judge_the_residuals(self, tmp_path):
+        from groundshift.core.imagery.restrend import RainChoice
+        from scripts.check_trend_rules import observation_checks
+
+        self._write(tmp_path, "ethiopia", [self._record("up", "greening", (2000, 2019))])
+        yearly, rain = self._rainy_yearly()
+
+        class Landsat:
+            def fetch(self, variable, region, time_range):
+                return yearly
+
+        _, checks = observation_checks(
+            "ethiopia", 0.05, tmp_path, Landsat(), restrend=RainChoice(), rain=rain
+        )
+        assert (checks[0].explained, checks[0].falls) == (4, 0)
+        assert checks[0].verdicts["significance"] == "greening"
+
+    def test_the_rain_is_read_only_with_records_to_check(self, tmp_path, monkeypatch):
+        import scripts.check_trend_rules as ctr
+        from groundshift.core.imagery.restrend import RainChoice
+
+        def no_read(region):
+            raise AssertionError("read the rain with nothing to check")
+
+        monkeypatch.setattr(ctr, "monthly_rain", no_read)
+        assert ctr.observation_checks("ethiopia", 0.05, tmp_path, restrend=RainChoice()) == (
+            None,
+            [],
+        )
+
+    def test_the_region_rain_is_read_when_none_is_given(self, tmp_path, monkeypatch):
+        import scripts.check_trend_rules as ctr
+        from groundshift.core.imagery.restrend import RainChoice
+
+        self._write(tmp_path, "ethiopia", [self._record("up", "greening", (2000, 2019))])
+        yearly, rain = self._rainy_yearly()
+        asked = []
+        monkeypatch.setattr(ctr, "monthly_rain", lambda region: asked.append(region) or rain)
+
+        class Landsat:
+            def fetch(self, variable, region, time_range):
+                return yearly
+
+        _, checks = ctr.observation_checks(
+            "ethiopia", 0.05, tmp_path, Landsat(), restrend=RainChoice()
+        )
+        assert asked == ["ethiopia"]
+        assert checks[0].explained == 4
+
+    def test_the_report_says_the_rain_was_taken_out(self, capsys):
+        from datetime import date
+        from pathlib import Path
+
+        from groundshift.core.imagery.restrend import RainChoice
+        from groundshift.core.observations.rule_check import check_record
+        from groundshift.models.bounding_box import BoundingBox
+        from groundshift.models.field_observation import FieldObservation
+        from scripts.check_trend_rules import report_observations
+
+        yearly, rain = self._rainy_yearly()
+        record = FieldObservation(
+            id="up", region="ethiopia", contributor="A Union", licence="CC-BY-4.0",
+            file=Path("a-union.yaml"), local=False, area=BoundingBox(38.1, 5.9, 38.3, 6.1),
+            years=(2000, 2019), seen="greening", how_known="published_study",
+            recorded=date(2026, 12, 1), source="A study",
+        )  # fmt: skip
+        flat = yearly * 0 + 0.3 + (0.01 * np.cos(2.3 * self._YEARS))[None, :, None, None]
+        checks = [
+            check_record(yearly, record, ("sign", "significance"), 0.05, rain=rain),
+            check_record(flat, record, ("sign", "significance"), 0.05, rain=rain),
+        ]
+        report_observations(checks, "ethiopia", "region", 0.05, restrend=RainChoice())
+        out = capsys.readouterr().out.splitlines()
+        assert out[:3] == [
+            "Field observations against the trend rules, ethiopia: each record's own years,",
+            "the trend under the region correction, significance at alpha 0.05,",
+            "with rain taken out (RESTREND: calendar-year rain, linear fit; CHIRPS v3).",
+        ]
+        assert out[4].startswith(
+            "  a-union: up  greening 2000-2019  4 cells, rain explains 4 (0 fall with rain), "
+            "20 years  trend +0.00"
+        )
+        assert out[6] == (
+            "  a-union: up  greening 2000-2019  not judged: rain explains the NDVI of none of "
+            "its 4 cells (0 fall with rain)"
+        )
+
+    def test_rain_options_without_restrend_are_refused(self, monkeypatch):
+        import sys
+
+        import pytest
+
+        from scripts.check_trend_rules import main
+
+        for option in (["--rain-window", "best"], ["--rain-fit", "log"]):
+            monkeypatch.setattr(
+                sys,
+                "argv",
+                ["check_trend_rules", "--observations", "--region", "ethiopia", *option],
+            )
+            with pytest.raises(SystemExit, match="--restrend"):
+                main()
+
+    def test_restrend_passes_its_choices(self, monkeypatch):
+        import sys
+
+        import scripts.check_trend_rules as ctr
+
+        seen = {}
+
+        def fake(region, alpha, *args, restrend=None, **kwargs):
+            seen["restrend"] = restrend
+            return "region", []
+
+        monkeypatch.setattr(ctr, "observation_checks", fake)
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["c", "--observations", "--region", "ethiopia", "--restrend", "--rain-window",
+             "best", "--rain-fit", "log"],
+        )  # fmt: skip
+        ctr.main()
+        assert (seen["restrend"].window, seen["restrend"].fit) == ("best", "log")
+
+    def test_restrend_defaults(self, monkeypatch):
+        import sys
+
+        import scripts.check_trend_rules as ctr
+
+        seen = {}
+        monkeypatch.setattr(
+            ctr,
+            "observation_checks",
+            lambda region, alpha, *a, restrend=None, **k: seen.update(r=restrend) or ("r", []),
+        )
+        monkeypatch.setattr(sys, "argv", ["c", "--observations", "--region", "x", "--restrend"])
+        ctr.main()
+        assert (seen["r"].window, seen["r"].fit) == ("year", "linear")
+
+
+class TestZonesWithRainTakenOut:
+    """--restrend in the zone measures: the zones' trend is RESTREND's."""
+
+    def _run(self, monkeypatch, argv, rain):
+        import sys
+
+        import scripts.check_trend_rules as ctr
+        from groundshift.models.describe_result import DescribeResult
+        from groundshift.models.suitability_result import SuitabilityResult
+        from groundshift.models.trend_result import TrendResult
+
+        helper = TestAgainstFieldObservations()
+        yearly, monthly = helper._rainy_yearly()
+        score = yearly.isel(correction=0, year=0, drop=True) * 0 + 1.0
+        describe = DescribeResult(
+            suitability=SuitabilityResult(score=score, confidence=score),
+            trend=TrendResult(slope=score * 0 + 9.0, yearly=yearly),
+        )
+        seen = {}
+        monkeypatch.setattr(ctr, "real_zones", lambda crop, region: (describe, []))
+        monkeypatch.setattr(ctr, "monthly_rain", rain(monthly))
+        monkeypatch.setattr(ctr, "measure", lambda d, zones, **k: seen.update(trend=d.trend) or [])
+        monkeypatch.setattr(ctr, "report", lambda *a: None)
+        monkeypatch.setattr(sys, "argv", ["c", "--crop", "coffee", "--region", "ethiopia", *argv])
+        ctr.main()
+        return seen["trend"]
+
+    def test_the_zones_are_judged_on_the_residuals(self, monkeypatch, capsys):
+        trend = self._run(monkeypatch, ["--restrend"], lambda m: lambda region: m)
+        assert "RESTREND" in trend.yearly.attrs["restrend"]
+        assert float(trend.slope.median()) == pytest.approx(0.004, rel=0.05)
+        assert "With rain taken out (RESTREND: calendar-year rain" in capsys.readouterr().out
+
+    def test_without_restrend_the_trend_is_the_ndvis(self, monkeypatch):
+        trend = self._run(monkeypatch, [], lambda m: lambda region: m)
+        assert float(trend.slope.median()) == 9.0
+
+    def test_no_rain_file_says_what_to_run(self, monkeypatch):
+        def missing(monthly):
+            def read(region):
+                raise FileNotFoundError("CHIRPS file not found: run download_chirps.py")
+
+            return read
+
+        with pytest.raises(SystemExit, match="Required data not found: CHIRPS"):
+            self._run(monkeypatch, ["--restrend"], missing)

@@ -9,15 +9,18 @@ It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
 opportunity (gain) zones. With --imagery landsat, as with the CLI's, a zone's
 confidence counts the Landsat trend in its cells, judged by --trend-rule
 (significance by default) at --trend-alpha; without it every zone is "low"
-(core/opportunity/zone_confidence.py). The JSON names the baseline, the climate
-models, the imagery files and the trend rule, carries the crop's caveats, and
+(core/opportunity/zone_confidence.py). --restrend judges the zones on RESTREND's
+residuals instead (--rain-window, --rain-fit), as the CLI's does. The JSON names
+the baseline, the climate models, the imagery files, the trend rule and how the
+rain was taken out, carries the crop's caveats, and
 gives each zone what its cells showed of the trend. It reads the same data as
 `groundshift run --phase prescribe`, the WorldClim baseline and CMIP6
 projections among them (docs/USAGE.md).
 
 Usage:
     python scripts/export_emerging.py --crop coffee --region ethiopia \
-        [--imagery sentinel2 landsat] [--trend-rule both] [--trend-alpha 0.05]
+        [--imagery sentinel2 landsat] [--trend-rule both] [--trend-alpha 0.05] \
+        [--restrend [--rain-window best] [--rain-fit log]]
 """
 
 import argparse
@@ -32,8 +35,10 @@ from groundshift.cli import (
     future_source,
     imagery_files,
     imagery_sources,
+    rain_choice,
     refuse_trend_options_not_read,
     trend_rule_refused,
+    without_rain,
 )
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
@@ -45,6 +50,7 @@ from groundshift.core.envelope.worldclim_future_source import (
     period_label,
 )
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
+from groundshift.core.imagery.restrend import RAIN_FITS, RAIN_WINDOWS, RainChoice
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.core.opportunity.trend_rules import ALPHA, DEFAULT_TREND_RULE, TREND_RULES
 from groundshift.core.phases.describe import DescribePhaseRunner
@@ -75,6 +81,7 @@ def _build_result_data(
     imagery: Sequence[str] = (),
     trend_rule: str = DEFAULT_TREND_RULE,
     trend_alpha: float | None = ALPHA,
+    restrend: str | None = None,
 ) -> dict:
     """The exported JSON: provenance, then one entry per zone with its cell count,
     confidence, and what its cells showed of the Landsat trend (None without)."""
@@ -96,6 +103,8 @@ def _build_result_data(
         # (core/opportunity/trend_rules.py); the level only for a rule with a test.
         "trend_rule": trend_rule,
         "trend_alpha": trend_alpha,
+        # Provenance: how the rain was taken out of that trend (None: it was not).
+        "restrend": restrend,
         "zones": [
             {
                 "scenario": z.scenario,
@@ -134,12 +143,14 @@ def export_emerging(
     imagery: Sequence[str] = (),
     trend_rule: str = DEFAULT_TREND_RULE,
     trend_alpha: float | None = None,
+    restrend: RainChoice | None = None,
 ) -> Path:
     """Run the pipeline for one crop and region and write its JSON; returns the path.
 
     imagery names the imagery to read, as the CLI's --imagery does, and trend_rule
     and trend_alpha judge the zones' Landsat trend as its --trend-rule and
-    --trend-alpha do (alpha 5% when None).
+    --trend-alpha do (alpha 5% when None), on RESTREND's residuals under restrend
+    as its --restrend does.
 
     Raises UnknownRegionError for an unknown region and FileNotFoundError when
     WorldClim data or a chosen imagery file is missing.
@@ -163,6 +174,8 @@ def export_emerging(
 
     prescribe_result = PrescribePhaseRunner().run(describe_result, predict_result)
     alpha = trend_alpha if trend_alpha is not None else ALPHA
+    if restrend is not None:
+        describe_result = without_rain(describe_result, region_id, restrend, alpha)
     detector = GainZoneDetector(trend_rule=trend_rule, alpha=alpha)
     opportunity = detector.detect(describe_result, prescribe_result)
 
@@ -176,6 +189,7 @@ def export_emerging(
         imagery=imagery_files(sentinel2, landsat),
         trend_rule=trend_rule,
         trend_alpha=alpha if trend_rule in ("significance", "both") else None,
+        restrend=None if restrend is None else restrend.describe(alpha),
     )
     results_dir.mkdir(parents=True, exist_ok=True)
     path = _output_path(results_dir, crop_id, region_id)
@@ -194,6 +208,9 @@ def main() -> None:
     )
     parser.add_argument("--trend-rule", default=None, choices=TREND_RULES, help="As the CLI's.")
     parser.add_argument("--trend-alpha", type=float, default=None, help="As the CLI's.")
+    parser.add_argument("--restrend", action="store_true", help="As the CLI's.")
+    parser.add_argument("--rain-window", default=None, choices=RAIN_WINDOWS, help="As the CLI's.")
+    parser.add_argument("--rain-fit", default=None, choices=RAIN_FITS, help="As the CLI's.")
     args = parser.parse_args()
     refuse_trend_options_not_read(argparse.Namespace(phase="prescribe", **vars(args)))
 
@@ -206,6 +223,7 @@ def main() -> None:
             imagery=args.imagery,
             trend_rule=args.trend_rule or DEFAULT_TREND_RULE,
             trend_alpha=args.trend_alpha,
+            restrend=rain_choice(args),
         )
         print(f"Wrote {path}")
     except UnknownRegionError:

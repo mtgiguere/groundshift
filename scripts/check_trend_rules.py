@@ -20,6 +20,11 @@ judged on the Landsat cells in its box, over its own years, and each rule's hits
 misses and false alarms are counted. This is the yardstick the other two stand in
 for.
 
+--restrend takes the rain out first, in either measure: the rules judge RESTREND's
+residuals (core/imagery/restrend.py), each cell's NDVI less what its rain explains,
+from CHIRPS v3 (scripts/ingest/download_chirps.py). --rain-window (year or best)
+and --rain-fit (linear or log) choose how; each is read only with --restrend.
+
 --simulate instead measures the significance test itself on simulated series with
 no trend (39 years, lag-1 autocorrelation 0, 0.3 and 0.6): how often Mann-Kendall,
 Hamed and Rao's correction as published, and Groundshift's version
@@ -27,7 +32,7 @@ Hamed and Rao's correction as published, and Groundshift's version
 
 Usage:
     python -m scripts.check_trend_rules --crop coffee --region ethiopia [--shuffles 1000]
-    python -m scripts.check_trend_rules --observations --region ethiopia
+    python -m scripts.check_trend_rules --observations --region ethiopia [--restrend]
     python -m scripts.check_trend_rules --simulate
 """
 
@@ -35,18 +40,25 @@ from __future__ import annotations
 
 import argparse
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import xarray as xr
 
+from groundshift.core.imagery.chirps import monthly_rain
 from groundshift.core.imagery.mann_kendall import (
     autocorrelation,
     average_ranks,
     mann_kendall,
     sen_slope,
+)
+from groundshift.core.imagery.restrend import (
+    RAIN_FITS,
+    RAIN_WINDOWS,
+    RainChoice,
+    trend_without_rain,
 )
 from groundshift.core.observations.field_observations import ObservationError, load_observations
 from groundshift.core.observations.rule_check import RecordCheck, check_record, tally
@@ -179,13 +191,20 @@ _OBSERVATIONS = Path(__file__).parents[1] / "field_observations"
 
 
 def observation_checks(
-    region: str, alpha: float, folder: Path = _OBSERVATIONS, landsat=None
+    region: str,
+    alpha: float,
+    folder: Path = _OBSERVATIONS,
+    landsat=None,
+    restrend: RainChoice | None = None,
+    rain: xr.DataArray | None = None,
 ) -> tuple[str | None, list[RecordCheck]]:
     """The trend's own correction, and each of the region's field observations
-    judged by every rule the Landsat download can serve.
+    judged by every rule the Landsat download can serve: on RESTREND's residuals
+    under restrend, with rain (monthly) read from the region's CHIRPS file unless
+    given.
 
-    Raises FileNotFoundError without the yearly Landsat file, and ObservationError
-    for a file the format refuses."""
+    Raises FileNotFoundError without the yearly Landsat file (or, with restrend,
+    the CHIRPS file), and ObservationError for a file the format refuses."""
     from groundshift.cli import imagery_sources
     from groundshift.models.time_range import TimeRange
     from groundshift.regions.resolver import resolve_region
@@ -198,8 +217,14 @@ def observation_checks(
     # The source reads the whole yearly file; it does not use the time range.
     whole = TimeRange(start=datetime(1985, 1, 1), end=datetime(2023, 12, 31))
     yearly = landsat.fetch("ndvi_years", resolve_region(region), whole)
+    if restrend is None:
+        return yearly.attrs.get("harmonize"), [
+            check_record(yearly, o, TREND_RULES, alpha) for o in records
+        ]
+    if rain is None:
+        rain = monthly_rain(region)
     return yearly.attrs.get("harmonize"), [
-        check_record(yearly, o, TREND_RULES, alpha) for o in records
+        check_record(yearly, o, TREND_RULES, alpha, rain, restrend) for o in records
     ]
 
 
@@ -208,7 +233,11 @@ def _count(n: int, noun: str) -> str:
 
 
 def report_observations(
-    checks: list[RecordCheck], region: str, harmonize: str | None, alpha: float
+    checks: list[RecordCheck],
+    region: str,
+    harmonize: str | None,
+    alpha: float,
+    restrend: RainChoice | None = None,
 ) -> None:
     """Print each record with what its cells showed and each rule's verdict, then
     each rule's tally over the records judged."""
@@ -219,7 +248,11 @@ def report_observations(
         )
         return
     print(f"Field observations against the trend rules, {region}: each record's own years,")
-    print(f"the trend under the {harmonize} correction, significance at alpha {alpha:g}.")
+    if restrend is None:
+        print(f"the trend under the {harmonize} correction, significance at alpha {alpha:g}.")
+    else:
+        print(f"the trend under the {harmonize} correction, significance at alpha {alpha:g},")
+        print(f"with rain taken out (RESTREND: {restrend.label()}; CHIRPS v3).")
     print()
     for c in checks:
         o = c.observation
@@ -231,7 +264,12 @@ def report_observations(
         slope = "n/a" if e.slope is None else f"{e.slope:+.5f}"
         floor = "" if e.floor is None else f"  floor {e.floor:.5f}"
         p = "" if e.test is None else f"  p {e.test.p:.3f}"
-        print(f"{label}  {c.cells} cells, {c.years} years  trend {slope}/yr{floor}{p}")
+        rain = (
+            ""
+            if c.explained is None
+            else f", rain explains {c.explained} ({c.falls} fall with rain)"
+        )
+        print(f"{label}  {c.cells} cells{rain}, {c.years} years  trend {slope}/yr{floor}{p}")
         print("      " + ", ".join(f"{rule} {verdict}" for rule, verdict in c.verdicts.items()))
     rules = list(next((c.verdicts for c in checks if c.verdicts), {}))
     print()
@@ -364,7 +402,15 @@ def main() -> None:
     parser.add_argument("--simulate", action="store_true")
     parser.add_argument("--trials", type=int, default=3000)
     parser.add_argument("--observations", action="store_true")
+    parser.add_argument("--restrend", action="store_true")
+    parser.add_argument("--rain-window", choices=RAIN_WINDOWS)
+    parser.add_argument("--rain-fit", choices=RAIN_FITS)
     args = parser.parse_args()
+    if not args.restrend and (args.rain_window or args.rain_fit):
+        raise SystemExit("--rain-window and --rain-fit choose how --restrend takes the rain out.")
+    restrend = (
+        RainChoice(args.rain_window or "year", args.rain_fit or "linear") if args.restrend else None
+    )
     if args.simulate:
         simulate(args.trials, seed=1)
         return
@@ -372,18 +418,26 @@ def main() -> None:
         if not args.region:
             raise SystemExit("--observations reads a region's field observations: add --region.")
         try:
-            harmonize, checks = observation_checks(args.region, args.alpha)
+            harmonize, checks = observation_checks(args.region, args.alpha, restrend=restrend)
         except FileNotFoundError as exc:
             raise SystemExit(f"Required data not found: {exc}")
         except ObservationError as exc:
             raise SystemExit(f"Refused: {exc}")
-        report_observations(checks, args.region, harmonize, args.alpha)
+        report_observations(checks, args.region, harmonize, args.alpha, restrend)
         return
     if not (args.crop and args.region):
         raise SystemExit("--crop and --region name the zones to measure (or --simulate).")
     describe, zones = real_zones(args.crop, args.region)
     if describe.trend is None or describe.trend.yearly is None:
         raise SystemExit("No yearly Landsat NDVI: run python scripts/ingest/download_landsat.py.")
+    if restrend is not None:
+        try:
+            rain = monthly_rain(args.region)
+        except FileNotFoundError as exc:
+            raise SystemExit(f"Required data not found: {exc}")
+        trend = trend_without_rain(describe.trend, rain, restrend, args.alpha)
+        describe = replace(describe, trend=trend)
+        print(f"With rain taken out (RESTREND: {restrend.label()}; CHIRPS v3).")
     measured = measure(describe, zones, alpha=args.alpha, shuffles=args.shuffles, seed=args.seed)
     report(measured, describe.trend.yearly.attrs.get("harmonize", "?"), args.alpha, args.shuffles)
 

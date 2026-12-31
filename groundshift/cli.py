@@ -16,8 +16,9 @@ scripts/ingest (docs/USAGE.md).
 
 --source and --gaez are read by describe only (prescribe takes --source
 worldclim, the default), --imagery and --baseline by describe and prescribe,
---gcm by predict and prescribe, and --trend-rule and --trend-alpha by prescribe
-with --imagery landsat. A phase refuses an option it does not read.
+--gcm by predict and prescribe, and --trend-rule, --trend-alpha and --restrend
+(with --rain-window and --rain-fit) by prescribe with --imagery landsat. A phase
+refuses an option it does not read.
 """
 
 import argparse
@@ -27,6 +28,7 @@ import json
 import math
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -66,7 +68,14 @@ from groundshift.core.envelope.worldclim_monthly_provider import (
 from groundshift.core.envelope.worldclim_source import WorldClimElevationSource
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.grid import on_grid
+from groundshift.core.imagery.chirps import monthly_rain
 from groundshift.core.imagery.landsat_source import LandsatSource
+from groundshift.core.imagery.restrend import (
+    RAIN_FITS,
+    RAIN_WINDOWS,
+    RainChoice,
+    trend_without_rain,
+)
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 from groundshift.core.opportunity.alternatives import (
     AlternativesResult,
@@ -185,6 +194,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help=f"the significance test's level for --trend-rule significance or both ({ALPHA})",
+    )
+    run.add_argument(
+        "--restrend",
+        action="store_true",
+        help="prescribe with --imagery landsat: judge each zone on RESTREND's residuals, the "
+        "NDVI less what each year's CHIRPS rain explains (core/imagery/restrend.py)",
+    )
+    run.add_argument(
+        "--rain-window",
+        default=None,
+        choices=RAIN_WINDOWS,
+        help="--restrend's rain: each calendar year's, or each cell's best window (year)",
+    )
+    run.add_argument(
+        "--rain-fit",
+        default=None,
+        choices=RAIN_FITS,
+        help="--restrend's fit of NDVI on rain: linear, or on the log of rain (linear)",
     )
     run.add_argument(
         "--gcm",
@@ -745,13 +772,29 @@ def _refuse_options_not_read(args: argparse.Namespace) -> None:
 
 
 def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
-    """--trend-rule and --trend-alpha judge prescribe's zones against the Landsat
-    trend: refused (SystemExit) in another phase or without --imagery landsat, and
-    a level for a rule that reads no test or outside 0-1. scripts/export_emerging.py
-    checks its own options here too."""
+    """--trend-rule, --trend-alpha and --restrend judge prescribe's zones against the
+    Landsat trend: refused (SystemExit) in another phase or without --imagery
+    landsat, and a level for a rule that reads no test or outside 0-1, and a rain
+    option without --restrend. scripts/export_emerging.py checks its own options
+    here too."""
+    restrend = getattr(args, "restrend", False)
+    rain = [
+        o
+        for o, v in (
+            ("--rain-window", getattr(args, "rain_window", None)),
+            ("--rain-fit", getattr(args, "rain_fit", None)),
+        )
+        if v is not None
+    ]
+    if rain and not restrend:
+        raise SystemExit(f"{rain[0]} chooses how --restrend takes the rain out: add --restrend.")
     given = [
         o
-        for o, v in (("--trend-rule", args.trend_rule), ("--trend-alpha", args.trend_alpha))
+        for o, v in (
+            ("--trend-rule", args.trend_rule),
+            ("--trend-alpha", args.trend_alpha),
+            ("--restrend", restrend or None),
+        )
         if v is not None
     ]
     if not given:
@@ -774,6 +817,30 @@ def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
             )
         if not 0 < args.trend_alpha < 1:
             raise SystemExit(f"--trend-alpha is a level between 0 and 1, not {args.trend_alpha:g}.")
+
+
+def rain_choice(args: argparse.Namespace) -> RainChoice | None:
+    """How --restrend takes the rain out, or None without it."""
+    if not getattr(args, "restrend", False):
+        return None
+    return RainChoice(args.rain_window or "year", args.rain_fit or "linear")
+
+
+def without_rain(describe_result: DescribeResult, region: str, choice: RainChoice, alpha: float):
+    """describe_result with its Landsat trend made RESTREND's, from the region's
+    CHIRPS rain. Refuses (SystemExit) without the rain file, or a trend it cannot
+    take the rain out of. scripts/export_emerging.py calls it too."""
+    try:
+        rain = monthly_rain(region)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"Required data not found: {exc}")
+    if describe_result.trend is None:
+        raise SystemExit("--restrend: this run has no Landsat trend to take the rain out of.")
+    try:
+        trend = trend_without_rain(describe_result.trend, rain, choice, alpha)
+    except ValueError as exc:
+        raise SystemExit(f"--restrend: {exc}")
+    return replace(describe_result, trend=trend)
 
 
 def trend_rule_refused(chosen: str | None, exc: ValueError) -> SystemExit:
@@ -940,6 +1007,9 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     result = PrescribePhaseRunner().run(describe_result, predict_result)
     rule = args.trend_rule or DEFAULT_TREND_RULE
     alpha = args.trend_alpha if args.trend_alpha is not None else ALPHA
+    restrend = rain_choice(args)
+    if restrend is not None:
+        describe_result = without_rain(describe_result, args.region, restrend, alpha)
     gain_detector = GainZoneDetector(trend_rule=rule, alpha=alpha)
     loss_detector = LossZoneDetector(trend_rule=rule, alpha=alpha)
     try:
@@ -957,10 +1027,16 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
     imagery = imagery_files(imagery_source, landsat_source)
     if imagery:
         level = f", alpha {alpha:g}" if rule in ("significance", "both") else ""
+        rain = (
+            ""
+            if restrend is None
+            else f", on RESTREND's residuals ({restrend.label()}; CHIRPS v3, "
+            f"chirps_monthly_{args.region}.tif)"
+        )
         print(
             f"  imagery: {', '.join(imagery)} (zone confidence counts the Landsat trend in "
-            f"each zone's cells by the {rule} rule{level}; the Sentinel-2 divergence is mapped "
-            "by describe, not counted)"
+            f"each zone's cells by the {rule} rule{level}{rain}; the Sentinel-2 divergence is "
+            "mapped by describe, not counted)"
         )
     _print_water(args, profile)
     _print_caveats(profile)

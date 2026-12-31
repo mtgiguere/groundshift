@@ -16,6 +16,11 @@ A record is not judged, and says why, in three cases:
 - its years hold fewer than MIN_YEARS Landsat years;
 - its box holds no cell seen in those years.
 
+Given monthly rain, the rules judge RESTREND's residuals instead
+(core/imagery/restrend.py): each cell's NDVI less what its rain explains, the rain
+fitted over the record's own years too. Only the cells whose NDVI rises
+significantly with rain are read; a record with none is not judged either.
+
 MIN_YEARS, ten, is a Groundshift choice, and no source sets it.
 """
 
@@ -25,6 +30,7 @@ from dataclasses import dataclass, field
 
 import xarray as xr
 
+from groundshift.core.imagery.restrend import FALLS, FITS, RainChoice, residual_years
 from groundshift.core.imagery.trend import ols_slope
 from groundshift.core.observations.field_observations import VEGETATION_SEEN
 from groundshift.core.opportunity.trend_rules import FLOOR_BETWEEN, ZoneJudge
@@ -43,7 +49,9 @@ _NEEDS_FLOOR = ("size", "both")
 @dataclass(frozen=True)
 class RecordCheck:
     """A record, what its cells showed, and each rule's verdict (empty, with the
-    reason in skipped, when it was not judged)."""
+    reason in skipped, when it was not judged). With rain taken out, explained
+    counts the cells whose NDVI the rain explains, and falls those whose NDVI falls
+    with rain; both are None otherwise."""
 
     observation: FieldObservation
     cells: int = 0
@@ -51,6 +59,8 @@ class RecordCheck:
     evidence: ZoneTrend | None = None
     verdicts: dict[str, str] = field(default_factory=dict)
     skipped: str = ""
+    explained: int | None = None
+    falls: int | None = None
 
 
 @dataclass(frozen=True)
@@ -73,12 +83,18 @@ class Tally:
 
 
 def check_record(
-    yearly: xr.DataArray, observation: FieldObservation, rules: tuple[str, ...], alpha: float
+    yearly: xr.DataArray,
+    observation: FieldObservation,
+    rules: tuple[str, ...],
+    alpha: float,
+    rain: xr.DataArray | None = None,
+    choice: RainChoice = RainChoice(),
 ) -> RecordCheck:
     """Judge one record by each rule on yearly, the Landsat download's yearly NDVI
     (correction, year, y, x), whose attrs["harmonize"] names the trend's own
     correction. size and both are left out without the corrections their floor
-    reads."""
+    reads. Given rain, monthly (time, y, x) on the same cells, the rules judge
+    RESTREND's residuals under choice, with the trend test's alpha."""
     if observation.seen not in VEGETATION_SEEN:
         return RecordCheck(observation, skipped="a crop record: for the zones, not the rules")
     first, last = observation.years
@@ -106,6 +122,25 @@ def check_record(
             years=years,
             skipped=f"no Landsat cell seen in {first}-{last} has its centre in the box",
         )
+    explained = falls = None
+    if rain is not None:
+        window, status = residual_years(window, rain, choice, alpha)
+        status = status.sel(correction=yearly.attrs.get("harmonize"), drop=True)
+        status = status.transpose("y", "x").where(mask)
+        explained, falls = int((status == FITS).sum()), int((status == FALLS).sum())
+        if explained == 0:
+            return RecordCheck(
+                observation,
+                cells,
+                years,
+                skipped=f"rain explains the NDVI of none of its {cells} cells "
+                f"({falls} fall with rain)",
+                explained=explained,
+                falls=falls,
+            )
+        # The residuals are missing outside the cells the rain explains, so those
+        # cells drop out of the trend, the floor and the test by themselves.
+        own = window.sel(correction=yearly.attrs.get("harmonize"), drop=True)
 
     score = xr.ones_like(own.isel(year=0, drop=True)).transpose("y", "x")
     score.attrs = {}
@@ -122,7 +157,7 @@ def check_record(
         judge = ZoneJudge(describe, rule, alpha)
         agreed = [v for d, v in _VERDICTS.items() if judge.agrees(evidence, d)]
         verdicts[rule] = agreed[0] if agreed else NO_TREND
-    return RecordCheck(observation, cells, years, evidence, verdicts)
+    return RecordCheck(observation, cells, years, evidence, verdicts, "", explained, falls)
 
 
 def tally(checks: list[RecordCheck], rule: str) -> Tally:
