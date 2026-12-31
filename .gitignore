@@ -67,6 +67,8 @@ data/w5e5/
 data/gaez/
 # Each year's Landsat scenes, kept by download_landsat.py (about 5 MB a year); remade by it
 data/landsat/years/
+# Field observations whose licence does not let them be shared: read, never committed
+field_observations/local/
 
 # ── OS ────────────────────────────────────────────────────────────────────────
 .DS_Store
