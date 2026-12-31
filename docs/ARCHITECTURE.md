@@ -135,6 +135,8 @@ groundshift/
 │   │   │   └── transition_recommender.py  # other crops by overlap of their `thresholds` (the API's /transitions)
 │   │   ├── context/
 │   │   │   └── land_tenure.py           # Prindex national tenure insecurity: Prescribe context, never scored
+│   │   ├── observations/
+│   │   │   └── field_observations.py    # load_observations: field_observations/ read and checked (Field Observations)
 │   │   ├── aggregator.py                # plugin modifiers by threat tier; the envelope is the ceiling
 │   │   ├── scorer.py                    # runs a phase's plugins against the envelope; names each plugin's data
 │   │   ├── grid.py                      # require_same_grid, on_grid: no silent mixing of grids
@@ -159,6 +161,8 @@ groundshift/
 │   ├── maize.yaml                       # Zea mays: GAEZ v4's tropical lowland, tropical highland and temperate maize
 │   └── cacao.yaml                       # Theobroma cacao: GAEZ v4's common and hybrid cocoa, a perennial
 ├── climate_variables.yaml               # Run settings: ET0 method and wind height; dry-month fraction
+├── field_observations/                  # What people on the ground saw: <region>/<contributor>.yaml; TEMPLATE.yaml;
+│                                        #   local/ (gitignored) for files that may not be shared
 │
 ├── scripts/
 │   ├── ingest/                          # Downloads: WorldClim (normals, historical, CMIP6), ERA5, GAEZ v5 layers,
@@ -168,6 +172,7 @@ groundshift/
 │   ├── check_imagery_mask.py            # the downloads' overview cloud mask against full-resolution masking
 │   ├── check_landsat_sensors.py         # TM, ETM+ and OLI NDVI compared where they overlap (kept scenes)
 │   ├── check_trend_rules.py             # the zone trend rules' chance rates and robustness; the test simulated
+│   ├── check_field_observations.py      # checks the field observation files and says what they hold
 │   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
 │   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
 │   ├── export_emerging.py               # prescribe → zone JSON for the API
@@ -541,6 +546,20 @@ Mendoza and Jimma now pass: their alerts came from the box, not the model. Sfax 
 Huila (Colombia) was narrowed by elevation alone, also in December 2026, to 800–2,000 m: García, Posada-Suárez & Läderach (2014, *PLoS ONE* 9(12):e113510): "Coffee plantations are found at altitudes between 800 and 2000 masl", a range for Colombia's coffee, not Huila's alone. The crop map spreads Huila's coffee over all 108 cells of its box, the Magdalena valley floor (a mean of 24.6 °C in its 37 cells below 1,000 m) and páramo above 2,500 m (11.1 °C, 16 cells) included, where no coffee grows. As GAEZ's arabica the whole box scored 0.35: 0.11 below 1,000 m, 0.68–0.75 at 1,000–2,100 m, 0.25 at 2,100–2,500 m, 0 above. Within the band it scores 0.69 (46 cells), and the profile it replaced 0.67.
 
 ---
+
+### Field Observations
+
+What people on the ground saw: the yardstick the satellite cannot give. It is first for telling which trend rule reads the ground best (Phase 3), and later for telling whether a zone sits where people see its crop changing. Matt agreed the shape on December 31, 2026.
+
+- **Where they live.** They are in this repository, reviewed by pull request, at `field_observations/<region>/<contributor-id>.yaml`: one file per contributing organisation and region. Each file names its contributor, an organisation and never a person, and its licence, then lists its records (`models/field_observation.py`). `TEMPLATE.yaml` beside the region folders is the file to copy.
+- **Licence.** CC BY 4.0 by default, and a contributor may name another. A licence that does not let a file be shared (anything but CC0-1.0, PDDL-1.0, CC-BY-4.0, ODC-By-1.0, CC-BY-SA-4.0 and ODbL-1.0) is refused outside `field_observations/local/`. That folder is gitignored, so such a file is read but never committed, like the WorldClim data.
+- **A record.** Its crop, if it is about one, and its area, a box at least 0.1° a side. Then its years, what was seen and its cause from fixed lists, how it is known, its extent in words, the date it was recorded and its source. What can be seen: `crop_declining`, `crop_abandoned`, `crop_expanding`, `crop_switched` (with `to:`), `crop_unchanged`, `greening`, `browning`, `vegetation_unchanged`.
+- **Refused, so that no farm and no person can be found.** Boxes under 0.1° (about 11 km), points and, until they can be read, administrative units. Any field the format does not have, so a name or a phone number has nowhere to go.
+- **Refused otherwise.** A record with no source or no years, as an uncited threshold is refused. A box outside its region, a date in the future, years ending after the record was written, a value off a list, a duplicate id. A file outside a region's folder, which would otherwise go unread unnoticed.
+- **Cause.** Any cause counts when asking whether the satellite sees what people saw. A zone is a claim about climate, though, so only the climate causes (`drought`, `heat`, `erratic_rain`, `frost`) would count for or against one. Abandonment over prices, or clearing for a road, says nothing about climate.
+- **Disagreement.** It is reported, as "2 observations agree, 1 disagrees", and does not lower a zone's confidence: how reliable each kind of record is, is not known yet either.
+
+The 0.1° side and the lists are Groundshift's own choices; no source sets them. `scripts/check_field_observations.py` checks the files and says what they hold. CI checks every committed file, and checks that the template passes as it stands and lists every choice. There are no records yet, and nothing reads them against the trend rules or the zones.
 
 ## API Layer
 
