@@ -1,0 +1,91 @@
+# Records Groundshift drew from published fieldwork: ground repeat photography,
+# not satellite studies, so the trend rules are not checked against the satellite.
+# Each source was read on December 31, 2026; pages are the journal's.
+
+contributor: Groundshift, from published studies
+licence: CC-BY-4.0
+
+observations:
+  - id: tigray-1975-2006
+    area:
+      # The study area: "between 12°50' and 14°20'N, 39° and 40°E" (p. 293).
+      bbox: [39.0, 12.8333, 40.0, 14.3333]
+    place: Tigray highlands, northern Ethiopia, west of the Rift Valley
+    years: [1975, 2006]
+    seen: greening
+    cause: [conservation]
+    how_known: published_study
+    extent: >-
+      51 landscapes photographed in early 1975 and again in 2006, scored by six
+      experts; vegetation cover improved (Table 4), except in a few places such as
+      Des'a forest (tigray-desa-1975-2006)
+    recorded: 2026-12-31
+    source: >-
+      Nyssen J. et al. (2008), Effects of region-wide soil and water conservation in
+      semi-arid areas: the case of northern Ethiopia, Zeitschrift für Geomorphologie
+      52(3):291-315, doi:10.1127/0372-8854/2008/0052-0291, pp. 293, 295, 298, 301
+      ("These changes are not climate-driven", p. 298)
+
+  - id: tigray-desa-1975-2006
+    area:
+      # Des'a forest's extent: "13°20'-14°10'N and longitude of 39°32'-39°55'E"
+      # (Hishe et al. 2021, section 2.1; that paper is used for the extent only).
+      bbox: [39.5333, 13.3333, 39.9167, 14.1667]
+    place: Des'a forest, on the Rift Valley escarpment between Tigray and Afar
+    years: [1975, 2006]
+    seen: browning
+    cause: [land_clearing]
+    how_known: published_study
+    extent: >-
+      "all repeated photographs of Des'a forest" show ongoing deforestation; the
+      number of photographs is not given
+    recorded: 2026-12-31
+    source: >-
+      Nyssen J. et al. (2008), Zeitschrift für Geomorphologie 52(3):291-315,
+      doi:10.1127/0372-8854/2008/0052-0291, Fig. 8 (p. 304) and p. 301; extent from
+      Hishe S. et al. (2021), Land Use Policy 101:105039,
+      doi:10.1016/j.landusepol.2020.105039
+
+  - id: south-wollo-1997-2009
+    area:
+      # The Hayk polygon of Nyssen et al. (2014), Table 1: centre 11°20'N, 39°40'E,
+      # 15' a side. It holds Kundi (Fig. 5) and the 23 South Wollo landscapes.
+      bbox: [39.5417, 11.2083, 39.7917, 11.4583]
+    place: South Wollo, north of Dessie (around Hayk and Kundi)
+    years: [1997, 2009]
+    seen: greening
+    cause: [conservation]
+    how_known: published_study
+    extent: >-
+      23 landscapes photographed in 1937, again in 1997 and in 2009, rated by
+      experts; 88 informants interviewed
+    recorded: 2026-12-31
+    source: >-
+      Girmay Kassa, Crummey D., Descheemaeker K., Nyssen J. (2011), Land degradation
+      and resilience in Wollo from the 1930s onwards, in Nyssen J. et al. (eds),
+      Excursion guide, Ethiopian Association of Geomorphologists, pp. 22-29, hdl
+      1854/LU-1149275 ("an improved vegetation cover between 1937 and 1997 and again
+      after 1997", p. 25); Nyssen J. et al. (2014), Science of the Total Environment
+      485-486:164-179, doi:10.1016/j.scitotenv.2014.03.052, Table 1 and Fig. 5 (the
+      second repeat dated 1996 there)
+
+  - id: hinda-haswa-1997-2010
+    area:
+      # The Kwiha polygon of Nyssen et al. (2014), Table 1: centre 13°22.5'N,
+      # 39°33.75'E, 7.5' wide between the South Mekelle and Lahama polygons, 15' tall.
+      bbox: [39.5, 13.25, 39.625, 13.5]
+    place: Slopes of Mt. Hinda Haswa, east of Mekelle, looking towards Mt. Amba Aradam
+    years: [1997, 2010]
+    seen: greening
+    cause: [conservation, irrigation]
+    how_known: published_study
+    extent: >-
+      One repeat photograph (1936 and 2010): bushes regrew after an exclosure was
+      established in 1997, beside eucalyptus planting and agriculture irrigated
+      from an earth dam built in 1997
+    recorded: 2026-12-31
+    source: >-
+      Nyssen J. et al. (2014), Environmental conditions and human drivers for changes
+      to north Ethiopian mountain landscapes over 145 years, Science of the Total
+      Environment 485-486:164-179, doi:10.1016/j.scitotenv.2014.03.052, Fig. 12
+      (p. 176) and Table 1

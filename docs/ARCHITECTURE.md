@@ -136,7 +136,8 @@ groundshift/
 │   │   ├── context/
 │   │   │   └── land_tenure.py           # Prindex national tenure insecurity: Prescribe context, never scored
 │   │   ├── observations/
-│   │   │   └── field_observations.py    # load_observations: field_observations/ read and checked (Field Observations)
+│   │   │   ├── field_observations.py    # load_observations: field_observations/ read and checked (Field Observations)
+│   │   │   └── rule_check.py            # check_record: a vegetation record judged by each trend rule
 │   │   ├── aggregator.py                # plugin modifiers by threat tier; the envelope is the ceiling
 │   │   ├── scorer.py                    # runs a phase's plugins against the envelope; names each plugin's data
 │   │   ├── grid.py                      # require_same_grid, on_grid: no silent mixing of grids
@@ -171,7 +172,7 @@ groundshift/
 │   ├── check_et0.py                     # Hargreaves against Penman-Monteith in a region (FAO-56 asks for it)
 │   ├── check_imagery_mask.py            # the downloads' overview cloud mask against full-resolution masking
 │   ├── check_landsat_sensors.py         # TM, ETM+ and OLI NDVI compared where they overlap (kept scenes)
-│   ├── check_trend_rules.py             # the zone trend rules' chance rates and robustness; the test simulated
+│   ├── check_trend_rules.py             # the zone trend rules' chance rates, robustness, and field records; the test simulated
 │   ├── check_field_observations.py      # checks the field observation files and says what they hold
 │   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
 │   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
@@ -559,7 +560,33 @@ What people on the ground saw: the yardstick the satellite cannot give. It is fi
 - **Cause.** Any cause counts when asking whether the satellite sees what people saw. A zone is a claim about climate, though, so only the climate causes (`drought`, `heat`, `erratic_rain`, `frost`) would count for or against one. Abandonment over prices, or clearing for a road, says nothing about climate.
 - **Disagreement.** It is reported, as "2 observations agree, 1 disagrees", and does not lower a zone's confidence: how reliable each kind of record is, is not known yet either.
 
-The 0.1° side and the lists are Groundshift's own choices; no source sets them. `scripts/check_field_observations.py` checks the files and says what they hold. CI checks every committed file, and checks that the template passes as it stands and lists every choice. There are no records yet, and nothing reads them against the trend rules or the zones.
+The 0.1° side and the lists are Groundshift's own choices; no source sets them. `scripts/check_field_observations.py` checks the files and says what they hold. CI checks every committed file, and checks that the template passes as it stands and lists every choice.
+
+**The trend rules against the records** (`python -m scripts.check_trend_rules --observations --region ethiopia`; `core/observations/rule_check.py`). Each vegetation record is judged as a zone would be. It is read on the Landsat cells whose centres fall in its box, over its own years: the yearly NDVI is cut to them and the trend fitted on them. Each rule's verdict is greening, browning or no trend, and the report counts each rule's hits, misses, wrong ways and false alarms.
+- Records are read on the download's own 0.1° cells, since a box as small as the format allows always holds one 0.1° cell but may hold no 10′ cell.
+- A crop record is not judged, nor a record with fewer than ten Landsat years in its span (a Groundshift choice), nor one whose box holds no cell seen in those years.
+
+The repository's first four records come from published repeat photography (`field_observations/ethiopia/groundshift-published-studies.yaml`), each quote read in its source. They are ground evidence, not satellite studies, so the rules are not checked against the satellite itself. Run on December 31, 2026:
+
+| Record | Photographed | Landsat median trend (region fit) | p | sign | significance |
+|---|---|---|---|---|---|
+| Tigray highlands, 1975–2006 (Nyssen et al. 2008) | greening | +0.0017/yr, 150 cells | 0.14 | greening | no trend |
+| Des'a forest, 1975–2006 (same) | browning | +0.0018/yr, 36 cells | 0.07 | greening | no trend |
+| South Wollo, 1997–2009 (Girmay Kassa et al. 2011) | greening | −0.0064/yr, 9 cells | 0.10 | browning | no trend |
+| Mt. Hinda Haswa, 1997–2010 (Nyssen et al. 2014) | greening | −0.0015/yr, 3 cells | 0.23 | browning | no trend |
+
+- **What the rules saw.** Sign and size saw 1 of the 4 changes and 3 the wrong way. Significance and both missed all 4. The directions are the same under each sensor correction.
+- **Four records cannot choose a rule.** They do show that the satellite and the photographs disagree in three of the four places.
+- **Possible reasons, untested:**
+  - a box holds more than what was photographed (Des'a's 105,172 ha are about a quarter of its box);
+  - photographs rate woody cover in the dry season, while a year's NDVI follows crops, grass and rain;
+  - a span's end years tilt its trend.
+- **Left out of the four:**
+  - Gera (Ango et al. 2020) gives no coordinates in its text.
+  - Kuraz is grey literature, mixed in direction, with periods too short to judge.
+  - Simien (Jacob et al. 2017) is mixed, at sites smaller than a cell.
+
+Nothing reads the records against the zones yet.
 
 ## API Layer
 

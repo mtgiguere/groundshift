@@ -174,7 +174,7 @@ Nobody has yet checked Groundshift's satellite rules against what happens on far
 
 - **No farm and no person can be found from a record.** A record has no field for a name or a farm's location, and a smaller area is refused.
 - **Records are shared under CC BY 4.0 by default,** so anyone may use them if they credit you. You may choose another licence. A file that may not be shared stays on your partner's computer and is never published.
-- **When the records are read against the zones,** the report will say where they agree and where they don't ("2 observations agree, 1 disagrees"). They will not lower a zone's confidence: how reliable each kind of record is, is not known yet either. Nothing reads them yet; checking the satellite rules against them comes first.
+- **When the records are read against the zones,** the report will say where they agree and where they don't ("2 observations agree, 1 disagrees"). They will not lower a zone's confidence: how reliable each kind of record is, is not known yet either. The satellite rules are already checked against them; the zones are not yet.
 
 Your technical partner copies `field_observations/TEMPLATE.yaml`, fills it in with you, and checks it (Part 2, "Field observations").
 
@@ -747,10 +747,11 @@ python -m scripts.check_field_observations
 ```
 
 ```
-No field observations yet: field_observations/TEMPLATE.yaml says how to add some.
+4 records in 1 file:
+  ethiopia  groundshift-published-studies.yaml  Groundshift, from published studies  CC-BY-4.0  4 records: greening 3, browning 1
 ```
 
-That is the repository today (December 31, 2026). Here is the same check with the template copied unchanged to `field_observations/ethiopia/your-organisation.yaml`, then with its box narrowed to 0.05°:
+That is the repository today (December 31, 2026). Here is the same check on a folder holding only the template, copied unchanged to `ethiopia/your-organisation.yaml`, and then with its box narrowed to 0.05°:
 
 ```
 1 record in 1 file:
@@ -769,7 +770,43 @@ The format refuses (`core/observations/field_observations.py`):
 - **A licence that forbids sharing,** outside `local/`. CC0-1.0, PDDL-1.0, CC-BY-4.0, ODC-By-1.0, CC-BY-SA-4.0 and ODbL-1.0 allow it.
 - **A file outside a region's folder,** which would otherwise go unread without anyone knowing.
 
-The 0.1° side and the lists are Groundshift's own choices; no source sets them. CI checks every committed file, and checks that the template still passes and lists every choice. Nothing reads the records against the trend rules or the zones yet.
+The 0.1° side and the lists are Groundshift's own choices; no source sets them. CI checks every committed file, and checks that the template still passes and lists every choice.
+
+**The trend rules against the records.** `--observations` judges each vegetation record as a zone would be judged: on the Landsat cells whose centres fall in its box, over the record's own years. Two kinds of record are not judged, and the report says why: crop records, which are for the zones, and records with fewer than ten Landsat years in their span (a Groundshift choice).
+
+```bash
+python -m scripts.check_trend_rules --observations --region ethiopia
+```
+
+```
+Field observations against the trend rules, ethiopia: each record's own years,
+the trend under the region correction, significance at alpha 0.05.
+
+  groundshift-published-studies: tigray-1975-2006  greening 1975-2006  150 cells, 22 years  trend +0.00169/yr  floor 0.00018  p 0.143
+      sign greening, size greening, significance no trend, both no trend
+  groundshift-published-studies: tigray-desa-1975-2006  browning 1975-2006  36 cells, 22 years  trend +0.00175/yr  floor 0.00017  p 0.071
+      sign greening, size greening, significance no trend, both no trend
+  groundshift-published-studies: south-wollo-1997-2009  greening 1997-2009  9 cells, 13 years  trend -0.00643/yr  floor 0.00175  p 0.100
+      sign browning, size browning, significance no trend, both no trend
+  groundshift-published-studies: hinda-haswa-1997-2010  greening 1997-2010  3 cells, 14 years  trend -0.00152/yr  floor 0.00037  p 0.228
+      sign browning, size browning, significance no trend, both no trend
+
+Over 4 records of change and 0 of no change:
+  sign         saw 1 of 4 (3 the wrong way, 0 missed); called 0 of 0 unchanged a change
+  size         saw 1 of 4 (3 the wrong way, 0 missed); called 0 of 0 unchanged a change
+  significance saw 0 of 4 (0 the wrong way, 4 missed); called 0 of 0 unchanged a change
+  both         saw 0 of 4 (0 the wrong way, 4 missed); called 0 of 0 unchanged a change
+```
+
+(December 31, 2026, 3 seconds.) The four records come from published repeat photography, each with its source (`field_observations/ethiopia/groundshift-published-studies.yaml`). In three of them the satellite disagrees with the photographs:
+- Des'a forest was photographed losing trees, but the median NDVI of its box rose.
+- In South Wollo and at Mt. Hinda Haswa the photographs show greening, but the NDVI fell.
+- Over the Tigray highlands as a whole, the sign agrees with the photographs, but the test finds no trend (p 0.14).
+
+The directions are the same under each sensor correction. Four records cannot choose a rule. Possible reasons for the disagreement, none of them tested yet:
+- **A box holds more than what was photographed.** Des'a's 105,172 ha are about a quarter of its box.
+- **The two measure different things.** The photographs show woody cover in the dry season, while a year's NDVI follows crops, grass and that year's rain.
+- **The end years tilt the trend.** A span that starts or ends in an unusually wet or dry year leans that way.
 
 ### Using the REST API
 
