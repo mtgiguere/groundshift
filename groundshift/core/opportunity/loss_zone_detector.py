@@ -3,12 +3,18 @@
 A cell is in the zone when its baseline score is at least current_threshold
 (default 0.3) and its projected change is below -delta_threshold (default 0.1).
 Confidence is counted as for opportunity zones, on the zone's own cells, with
-the Landsat trend browning there (zone_confidence.py).
+the Landsat trend browning there by the trend rule (trend_rules.py;
+zone_confidence.py).
 """
 
 from __future__ import annotations
 
-from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES, ZoneJudge
+from groundshift.core.opportunity.trend_rules import (
+    ALPHA,
+    DEFAULT_TREND_RULE,
+    TREND_RULES,
+    ZoneJudge,
+)
 from groundshift.core.opportunity.zone_confidence import LOSING, tier
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.loss_zone import LossZone, LossZoneResult
@@ -22,12 +28,12 @@ class LossZoneDetector:
         self,
         current_threshold: float = 0.3,
         delta_threshold: float = 0.1,
-        trend_rule: str = "sign",
+        trend_rule: str = DEFAULT_TREND_RULE,
         alpha: float = ALPHA,
     ):
         """trend_rule judges whether the zone's own Landsat trend agrees (sign, size,
-        significance or both, at alpha; trend_rules.py). Raises ValueError for
-        another rule."""
+        significance or both, at alpha; significance by default; trend_rules.py).
+        Raises ValueError for another rule."""
         if trend_rule not in TREND_RULES:
             raise ValueError(
                 f"the trend rule is sign, size, significance or both, not {trend_rule!r}"

@@ -76,7 +76,7 @@ from groundshift.core.opportunity.alternatives import (
 )
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
-from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES
+from groundshift.core.opportunity.trend_rules import ALPHA, DEFAULT_TREND_RULE, TREND_RULES
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
@@ -177,8 +177,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         choices=TREND_RULES,
         help="prescribe with --imagery landsat: how a zone's own Landsat trend is judged to "
-        "agree with it: sign (the default), size, significance or both "
-        "(core/opportunity/trend_rules.py)",
+        f"agree with it: sign, size, significance or both ({DEFAULT_TREND_RULE}; "
+        "core/opportunity/trend_rules.py)",
     )
     run.add_argument(
         "--trend-alpha",
@@ -766,7 +766,7 @@ def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
             f"{given[0]} judges zones against the Landsat trend: add --imagery landsat."
         )
     if args.trend_alpha is not None:
-        rule = args.trend_rule or "sign"
+        rule = args.trend_rule or DEFAULT_TREND_RULE
         if rule not in ("significance", "both"):
             raise SystemExit(
                 f"--trend-alpha sets the significance test's level, and the {rule} rule reads "
@@ -774,6 +774,19 @@ def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
             )
         if not 0 < args.trend_alpha < 1:
             raise SystemExit(f"--trend-alpha is a level between 0 and 1, not {args.trend_alpha:g}.")
+
+
+def trend_rule_refused(chosen: str | None, exc: ValueError) -> SystemExit:
+    """The SystemExit for a trend rule the Landsat download cannot serve (exc says
+    why): it names the rule chosen, or says the default was used and that sign
+    reads the trend alone. scripts/export_emerging.py raises it too."""
+    if chosen is not None:
+        return SystemExit(f"--trend-rule {chosen}: {exc}")
+    return SystemExit(
+        f"--trend-rule {DEFAULT_TREND_RULE} (the default): {exc}; or choose --trend-rule "
+        "sign, which reads the trend alone (where there is no trend it agrees about half "
+        "the time; docs/ARCHITECTURE.md, Phase 3)"
+    )
 
 
 def _zone_evidence(trend: ZoneTrend | None) -> str:
@@ -879,7 +892,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
 
     The baseline is scored with the imagery --imagery asks for. A zone's confidence
     counts the CMIP6 signal, "low", and the Landsat trend in the zone's own cells,
-    "medium" where it agrees by --trend-rule (sign by default;
+    "medium" where it agrees by --trend-rule (significance by default;
     core/opportunity/trend_rules.py); the Sentinel-2 divergence is not counted
     (core/opportunity/zone_confidence.py). Each zone's line shows what its cells
     showed: the trend, and the size rule's floor and the test's p where the
@@ -925,7 +938,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
         raise SystemExit(f"Baseline data: {exc}")
 
     result = PrescribePhaseRunner().run(describe_result, predict_result)
-    rule = args.trend_rule or "sign"
+    rule = args.trend_rule or DEFAULT_TREND_RULE
     alpha = args.trend_alpha if args.trend_alpha is not None else ALPHA
     gain_detector = GainZoneDetector(trend_rule=rule, alpha=alpha)
     loss_detector = LossZoneDetector(trend_rule=rule, alpha=alpha)
@@ -933,7 +946,7 @@ def run_prescribe(args: argparse.Namespace, gis: GisOutput | None = None) -> Non
         opportunity = gain_detector.detect(describe_result, result)
         loss = loss_detector.detect(describe_result, result)
     except ValueError as exc:  # a rule the Landsat download cannot serve says why
-        raise SystemExit(f"--trend-rule {rule}: {exc}")
+        raise trend_rule_refused(args.trend_rule, exc)
     alternatives, not_scored = _alternatives(args, profile, region, future, predict_result, loss)
 
     print("Groundshift — Prescribe phase")

@@ -7,8 +7,8 @@ update to keep the API current.
 It runs describe, predict (CMIP6 SSP2-4.5 and SSP5-8.5, 2021-2040, 2041-2060 and
 2081-2100) and prescribe with the CLI's defaults, rain-fed, and keeps the
 opportunity (gain) zones. With --imagery landsat, as with the CLI's, a zone's
-confidence counts the Landsat trend in its cells, judged by --trend-rule (sign
-by default) at --trend-alpha; without it every zone is "low"
+confidence counts the Landsat trend in its cells, judged by --trend-rule
+(significance by default) at --trend-alpha; without it every zone is "low"
 (core/opportunity/zone_confidence.py). The JSON names the baseline, the climate
 models, the imagery files and the trend rule, carries the crop's caveats, and
 gives each zone what its cells showed of the trend. It reads the same data as
@@ -17,7 +17,7 @@ projections among them (docs/USAGE.md).
 
 Usage:
     python scripts/export_emerging.py --crop coffee --region ethiopia \
-        [--imagery sentinel2 landsat] [--trend-rule significance] [--trend-alpha 0.05]
+        [--imagery sentinel2 landsat] [--trend-rule both] [--trend-alpha 0.05]
 """
 
 import argparse
@@ -33,6 +33,7 @@ from groundshift.cli import (
     imagery_files,
     imagery_sources,
     refuse_trend_options_not_read,
+    trend_rule_refused,
 )
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.caveats import profile_caveats
@@ -45,7 +46,7 @@ from groundshift.core.envelope.worldclim_future_source import (
 )
 from groundshift.core.envelope.yaml_loader import load_profile_from_yaml
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
-from groundshift.core.opportunity.trend_rules import ALPHA, TREND_RULES
+from groundshift.core.opportunity.trend_rules import ALPHA, DEFAULT_TREND_RULE, TREND_RULES
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.core.phases.predict import PredictPhaseRunner
 from groundshift.core.phases.prescribe import PrescribePhaseRunner
@@ -72,8 +73,8 @@ def _build_result_data(
     baseline: str,
     caveats: list[str] | None = None,
     imagery: Sequence[str] = (),
-    trend_rule: str = "sign",
-    trend_alpha: float | None = None,
+    trend_rule: str = DEFAULT_TREND_RULE,
+    trend_alpha: float | None = ALPHA,
 ) -> dict:
     """The exported JSON: provenance, then one entry per zone with its cell count,
     confidence, and what its cells showed of the Landsat trend (None without)."""
@@ -131,7 +132,7 @@ def export_emerging(
     results_dir: Path = _DEFAULT_RESULTS_DIR,
     gcms: list[str] = DEFAULT_GCMS,
     imagery: Sequence[str] = (),
-    trend_rule: str = "sign",
+    trend_rule: str = DEFAULT_TREND_RULE,
     trend_alpha: float | None = None,
 ) -> Path:
     """Run the pipeline for one crop and region and write its JSON; returns the path.
@@ -203,7 +204,7 @@ def main() -> None:
             results_dir=args.output_dir,
             gcms=args.gcm,
             imagery=args.imagery,
-            trend_rule=args.trend_rule or "sign",
+            trend_rule=args.trend_rule or DEFAULT_TREND_RULE,
             trend_alpha=args.trend_alpha,
         )
         print(f"Wrote {path}")
@@ -212,7 +213,7 @@ def main() -> None:
     except FileNotFoundError as exc:
         raise SystemExit(f"Required data not found: {exc}")
     except ValueError as exc:  # a trend rule the Landsat download cannot serve says why
-        raise SystemExit(f"--trend-rule {args.trend_rule}: {exc}")
+        raise trend_rule_refused(args.trend_rule, exc)
 
 
 if __name__ == "__main__":
