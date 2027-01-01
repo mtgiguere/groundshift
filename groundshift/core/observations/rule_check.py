@@ -28,9 +28,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import xarray as xr
 
-from groundshift.core.imagery.restrend import FALLS, FITS, RainChoice, residual_years
+from groundshift.core.imagery.restrend import (
+    FALLS,
+    FITS,
+    RainChoice,
+    check_cells,
+    residual_years,
+)
 from groundshift.core.imagery.trend import ols_slope
 from groundshift.core.observations.field_observations import VEGETATION_SEEN
 from groundshift.core.opportunity.trend_rules import FLOOR_BETWEEN, ZoneJudge
@@ -124,7 +131,14 @@ def check_record(
         )
     explained = falls = None
     if rain is not None:
-        window, status = residual_years(window, rain, choice, alpha)
+        # Only the box's cells are fitted: the rest of the region is not read.
+        check_cells(window, rain)
+        rows, cols = (np.flatnonzero(mask.any(d).values) for d in ("x", "y"))
+        fitted, status = residual_years(
+            window.isel(y=rows, x=cols), rain.isel(y=rows, x=cols), choice, alpha
+        )
+        window = fitted.reindex(y=window.y, x=window.x)
+        status = status.reindex(y=window.y, x=window.x)
         status = status.sel(correction=yearly.attrs.get("harmonize"), drop=True)
         status = status.transpose("y", "x").where(mask)
         explained, falls = int((status == FITS).sum()), int((status == FALLS).sum())

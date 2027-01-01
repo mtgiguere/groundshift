@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from groundshift.core.observations.rule_check import (
@@ -218,6 +219,34 @@ class TestRainTakenOut:
             rain=_monthly_rain(_RAIN.get),
         )  # fmt: skip
         assert check.explained == 4
+
+    def test_only_the_boxs_cells_are_fitted(self, monkeypatch):
+        # The best-window search over a whole region takes minutes; a box, seconds.
+        from groundshift.core.observations import rule_check
+
+        fitted = []
+        real = rule_check.residual_years
+
+        def watched(yearly, *args):
+            fitted.append((yearly.y.values.tolist(), yearly.x.values.tolist()))
+            return real(yearly, *args)
+
+        monkeypatch.setattr(rule_check, "residual_years", watched)
+        ndvi = 0.2 + 0.0004 * _WET + 0.004 * (YEARS - YEARS[0])
+        one = BoundingBox(38.2, 5.9, 38.3, 6.0)  # the cell at 5.95, 38.25
+        check = check_record(
+            _yearly(ndvi), _record(area=one), RULES, 0.05, rain=_monthly_rain(_RAIN.get)
+        )
+        assert fitted == [([5.95], [38.25])]
+        assert (check.cells, check.explained) == (1, 1)
+        assert check.verdicts["significance"] == "greening"
+
+    def test_rain_on_other_cells_is_refused(self):
+        rain = _monthly_rain(_RAIN.get)
+        with pytest.raises(ValueError, match="not on the NDVI's cells"):
+            check_record(
+                _yearly(_FLAT), _record(), RULES, 0.05, rain=rain.assign_coords(x=rain.x + 0.1)
+            )
 
     def test_without_rain_nothing_is_counted(self):
         check = check_record(_yearly(_rising(0.004)), _record(), RULES, 0.05)

@@ -189,6 +189,18 @@ def rain_fit(
     )
 
 
+def check_cells(yearly: xr.DataArray, monthly: xr.DataArray) -> None:
+    """Raises ValueError if the rain (monthly) is not on the NDVI's cells (yearly)."""
+    for axis in ("y", "x"):
+        if yearly[axis].size != monthly[axis].size or not np.allclose(
+            yearly[axis].values, monthly[axis].values
+        ):
+            raise ValueError(
+                "the rain is not on the NDVI's cells: read it onto the Landsat download's "
+                "0.1° cells first (core/imagery/chirps.py)"
+            )
+
+
 def residual_years(
     yearly: xr.DataArray,
     monthly: xr.DataArray,
@@ -199,14 +211,7 @@ def residual_years(
     residuals, each correction fitted on its own, with each correction's status
     (correction, y, x). The attrs are kept, with how the residuals were made
     under "restrend". Raises ValueError if monthly is not on the NDVI's cells."""
-    for axis in ("y", "x"):
-        if yearly[axis].size != monthly[axis].size or not np.allclose(
-            yearly[axis].values, monthly[axis].values
-        ):
-            raise ValueError(
-                "the rain is not on the NDVI's cells: read it onto the Landsat download's "
-                "0.1° cells first (core/imagery/chirps.py)"
-            )
+    check_cells(yearly, monthly)
     monthly = monthly.assign_coords(y=yearly.y, x=yearly.x)
     fits = {
         c: rain_fit(yearly.sel(correction=c, drop=True), monthly, choice, alpha)
