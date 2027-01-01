@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from groundshift.core.observations.rule_check import (
@@ -219,6 +220,45 @@ class TestRainTakenOut:
         )  # fmt: skip
         assert check.explained == 4
 
+    def test_only_the_boxs_cells_are_fitted(self, monkeypatch):
+        # The best-window search over a whole region takes minutes; a box, seconds.
+        from groundshift.core.observations import rule_check
+
+        fitted = []
+        real = rule_check.residual_years
+
+        def watched(yearly, *args):
+            fitted.append((yearly.y.values.tolist(), yearly.x.values.tolist()))
+            return real(yearly, *args)
+
+        monkeypatch.setattr(rule_check, "residual_years", watched)
+        ndvi = 0.2 + 0.0004 * _WET + 0.004 * (YEARS - YEARS[0])
+        one = BoundingBox(38.2, 5.9, 38.3, 6.0)  # the cell at 5.95, 38.25
+        check = check_record(
+            _yearly(ndvi), _record(area=one), RULES, 0.05, rain=_monthly_rain(_RAIN.get)
+        )
+        assert fitted == [([5.95], [38.25])]
+        assert (check.cells, check.explained) == (1, 1)
+        assert check.verdicts["significance"] == "greening"
+
+    def test_the_same_cells_trend_with_the_rain_in_is_kept(self):
+        # Two cells the rain explains, rising 0.004 a year beyond it; two it does not,
+        # falling. The trend with the rain in is the first two's alone.
+        ndvi = 0.2 + 0.0004 * _WET + 0.004 * (YEARS - YEARS[0])
+        yearly = _yearly(ndvi, corrections=("region",))
+        other = 0.9 + 0.01 * np.cos(2.3 * YEARS) - 0.02 * (YEARS - YEARS[0])
+        yearly.loc[{"y": 5.95}] = np.broadcast_to(other[:, None], (YEARS.size, 2))
+        check = check_record(yearly, _record(), RULES, 0.05, rain=_monthly_rain(_RAIN.get))
+        assert check.explained == 2
+        assert check.with_rain == pytest.approx(np.polyfit(YEARS, ndvi, 1)[0])
+
+    def test_rain_on_other_cells_is_refused(self):
+        rain = _monthly_rain(_RAIN.get)
+        with pytest.raises(ValueError, match="not on the NDVI's cells"):
+            check_record(
+                _yearly(_FLAT), _record(), RULES, 0.05, rain=rain.assign_coords(x=rain.x + 0.1)
+            )
+
     def test_without_rain_nothing_is_counted(self):
         check = check_record(_yearly(_rising(0.004)), _record(), RULES, 0.05)
-        assert (check.explained, check.falls) == (None, None)
+        assert (check.explained, check.falls, check.with_rain) == (None, None, None)

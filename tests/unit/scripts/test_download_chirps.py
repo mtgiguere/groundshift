@@ -36,6 +36,14 @@ def _write_month(folder, year, month, origin=(-180.0, 60.0), shape=(40, 60)):
     return values
 
 
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch):
+    """The pauses asked for, in seconds, without waiting them out."""
+    asked = []
+    monkeypatch.setattr(dc.time, "sleep", asked.append)
+    return asked
+
+
 @pytest.fixture
 def source(tmp_path):
     folder = tmp_path / "source"
@@ -117,7 +125,7 @@ class TestDownload:
         dest = tmp_path / "chirps"
         (source / "chirps-v3.0.2001.12.cog").unlink()
         with pytest.raises(Exception):
-            _run(source, dest, workers=1)
+            _run(source, dest)
         assert (dest / "months" / "testland" / "2001-11.npy").exists()
         assert not (dest / "chirps_monthly_testland.tif").exists()
 
@@ -133,31 +141,68 @@ class TestDownload:
             path.unlink()
         assert _run(source, dest) == first
 
+    def test_a_pause_between_one_read_and_the_next(self, source, tmp_path, pauses):
+        _run(source, tmp_path / "chirps", pause=3.0)
+        assert pauses == [3.0] * 23
+
+    def test_no_pause_for_a_month_already_kept(self, source, tmp_path, pauses):
+        cache = tmp_path / "chirps" / "months" / "testland"
+        cache.mkdir(parents=True)
+        for month in range(1, 13):
+            np.save(cache / f"2000-{month:02d}.npy", np.zeros((30, 40), dtype="float32"))
+        _run(source, tmp_path / "chirps", pause=3.0)
+        assert pauses == [3.0] * 11
+
+    def test_a_month_cut_off_while_saving_is_read_again(self, source, tmp_path, monkeypatch):
+        dest = tmp_path / "chirps"
+        save = np.save
+
+        def cut_off(path, values):
+            with open(path, "wb") as f:
+                f.write(b"half a file")
+            raise OSError("the power went")
+
+        monkeypatch.setattr(dc.np, "save", cut_off)
+        with pytest.raises(OSError, match="the power went"):
+            _run(source, dest)
+        monkeypatch.setattr(dc.np, "save", save)
+        with rasterio.open(_run(source, dest)) as ds:
+            assert ds.read(1)[0, 0] == pytest.approx(200001)
+
 
 class TestMain:
     def test_the_region_and_years_are_passed(self, monkeypatch):
         seen = {}
 
-        def fake(region, bbox, start, end, *args, workers=None, **kwargs):
-            seen.update(region=region, bbox=bbox, start=start, end=end, workers=workers)
+        def fake(region, bbox, start, end, *args, pause=None, **kwargs):
+            seen.update(region=region, bbox=bbox, start=start, end=end, pause=pause)
 
         monkeypatch.setattr(dc, "download_chirps", fake)
-        dc.main(["--region", "ethiopia", "--start", "1990", "--end", "2000", "--workers", "1"])
+        dc.main(["--region", "ethiopia", "--start", "1990", "--end", "2000", "--pause", "9"])
         assert seen == {
             "region": "ethiopia",
             "bbox": [33.0, 3.0, 48.0, 15.0],
             "start": 1990,
             "end": 2000,
-            "workers": 1,
+            "pause": 9.0,
         }
 
-    def test_two_at_a_time_by_default(self, monkeypatch):
-        seen = {}
-        monkeypatch.setattr(
-            dc, "download_chirps", lambda *a, workers=None, **k: seen.update(w=workers)
-        )
-        dc.main(["--region", "ethiopia"])
-        assert seen == {"w": 2}
+    def test_a_read_the_server_refuses_says_how_to_go_on(self, monkeypatch):
+        def refused(*args, **kwargs):
+            raise rasterio.errors.RasterioIOError("HTTP response code: 429")
+
+        monkeypatch.setattr(dc, "download_chirps", refused)
+        with pytest.raises(SystemExit, match="429.*months read so far are kept.*again"):
+            dc.main(["--region", "ethiopia"])
+
+    def test_the_cause_of_a_failed_read_is_named(self, monkeypatch):
+        def failed(*args, **kwargs):
+            cause = RuntimeError("HTTP response code: 503")
+            raise rasterio.errors.RasterioIOError("Read failed.") from cause
+
+        monkeypatch.setattr(dc, "download_chirps", failed)
+        with pytest.raises(SystemExit, match="Read failed.*503"):
+            dc.main(["--region", "ethiopia"])
 
     def test_landsats_years_by_default(self, monkeypatch):
         seen = {}

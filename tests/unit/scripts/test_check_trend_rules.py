@@ -339,6 +339,7 @@ class TestAgainstFieldObservations:
             "  a-union: up  greening 2000-2019  4 cells, rain explains 4 (0 fall with rain), "
             "20 years  trend +0.00"
         )
+        assert "/yr (+0.00" in out[4] and " with the rain in)" in out[4]
         assert out[6] == (
             "  a-union: up  greening 2000-2019  not judged: rain explains the NDVI of none of "
             "its 4 cells (0 fall with rain)"
