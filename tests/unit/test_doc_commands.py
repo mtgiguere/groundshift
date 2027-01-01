@@ -3,14 +3,17 @@
 The README and docs/*.md show commands in ```bash blocks. A command that names
 an option, crop, region or script that does not exist is caught here, without
 running it: `groundshift run` lines go through the CLI's own parser, and
-`python scripts/...` lines must name a script with a command line that takes
-each option shown. (USAGE.md once showed MBTiles and KMZ commands for scripts
-that have no command line at all.) Whether the documented output is still what
-a run prints is a separate check: rerun the commands on real data.
+`python scripts/...` lines through the script's own, which stops there. (USAGE.md
+once showed MBTiles and KMZ commands for scripts that have no command line at
+all.) Whether the documented output is still what a run prints is a separate
+check: rerun the commands on real data.
 """
 
+import argparse
 import re
+import runpy
 import shlex
+import sys
 from pathlib import Path
 
 import pytest
@@ -79,11 +82,22 @@ def _script_path(command: str) -> Path:
     return _ROOT / target
 
 
+class _ParsedError(Exception):
+    """The script's parser took the command; nothing after it runs."""
+
+
 @pytest.mark.parametrize(("doc", "command"), _SCRIPTS, ids=[f"{d}: {c}" for d, c in _SCRIPTS])
-def test_every_documented_script_has_a_command_line_taking_its_options(doc, command):
+def test_every_documented_script_command_parses(doc, command, monkeypatch):
     path = _script_path(command)
     assert path.exists(), f"{doc} names {path.relative_to(_ROOT)}, which does not exist"
-    source = path.read_text(encoding="utf-8")
-    assert 'if __name__ == "__main__":' in source, f"{path.name} has no command line"
-    for option in re.findall(r"(?<!\S)(--[a-z][a-z0-9-]*)", command):
-        assert f'"{option}"' in source, f"{path.name} takes no {option}"
+    words = shlex.split(command)
+    real = argparse.ArgumentParser.parse_args
+
+    def parse_only(self, args=None, namespace=None):
+        real(self, args, namespace)
+        raise _ParsedError
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parse_only)
+    monkeypatch.setattr(sys, "argv", [str(path), *words[3 if words[1] == "-m" else 2 :]])
+    with pytest.raises(_ParsedError):
+        runpy.run_path(str(path), run_name="__main__")

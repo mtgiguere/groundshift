@@ -1,0 +1,4 @@
+# Stored with LF, checked out with each system's own line endings.
+* text=auto
+# Run by bash or a Linux runner wherever they are checked out.
+*.sh text eol=lf

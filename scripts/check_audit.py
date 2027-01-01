@@ -21,6 +21,7 @@ Usage (CI): pip-audit --skip-editable --format json --output audit.json
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from dataclasses import dataclass, field
@@ -115,8 +116,10 @@ def reasons_broken(ignored: dict[str, Ignored], roots: list[Path], exclude: Path
 
 
 def main(argv: list[str]) -> int:
-    """Judge the report at argv[0] and the code; 1 if there is any problem or no report."""
-    path = Path(argv[0])
+    """Judge the report named in argv and the code; 1 if there is any problem or no report."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
+    parser.add_argument("report", type=Path, help="pip-audit's JSON report")
+    path = parser.parse_args(argv).report
     try:
         report = json.loads(path.read_text(encoding="utf-8"))
         report["dependencies"]  # only to check it is a pip-audit report

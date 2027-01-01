@@ -20,6 +20,7 @@ Usage:
     python scripts/ingest/download_worldclim.py
 """
 
+import argparse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -130,4 +131,7 @@ def download_worldclim(dest_dir: Path = DATA_DIR, resolution: str = "10m") -> No
 
 
 if __name__ == "__main__":
+    # No options; the parser answers --help, and refuses what it does not know,
+    # before anything is downloaded.
+    argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip()).parse_args()
     download_worldclim()

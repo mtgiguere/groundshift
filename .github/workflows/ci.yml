@@ -21,10 +21,8 @@ jobs:
           python-version: "3.12"
       - name: Install ruff
         run: pip install "ruff==0.15.5"  # keep in step with pyproject.toml
-      - name: Check formatting
-        run: ruff format --check .
-      - name: Check linting
-        run: ruff check .
+      - name: Check formatting and linting
+        run: python -m scripts.check format lint
 
   security:
     name: Security scan
@@ -53,9 +51,18 @@ jobs:
           python -m scripts.check_audit audit.json
 
   test:
-    name: Tests
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    # Weekly too: the dependencies are not pinned, so a release can break us when
+    # nothing is pushed. On Windows too: paths, encodings and line endings differ.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            os: ubuntu-latest
+          - name: Tests (Windows)
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -64,20 +71,14 @@ jobs:
       - name: Install dependencies
         run: pip install -e ".[dev]"
       - name: Run unit tests
-        # Exit code 5 = no tests collected (expected for an empty repo).
-        # CI will go red the moment there is code without tests — correct behaviour.
-        run: |
-          set +e
-          pytest -m "not integration" --cov=groundshift --cov-report=xml -v
-          EXIT=$?
-          if [ $EXIT -eq 5 ]; then
-            echo "No tests collected yet."
-            exit 0
-          fi
-          exit $EXIT
+        run: python -m scripts.check tests
+      - name: Real-data tests skip without their data
+        # None of data/ is here, so each must skip: a failure is a test that would
+        # break for anyone who has not downloaded it.
+        run: python -m pytest -q -m integration
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coverage-report
+          name: coverage-report-${{ matrix.os }}
           path: coverage.xml

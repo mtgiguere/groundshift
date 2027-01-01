@@ -43,7 +43,11 @@ line-length = 100
 per-file-target-version = { "qgis_plugin/**" = "py39", "tests/in_qgis/**" = "py39" }
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "UP"]
+# PLW1514: text opened without an encoding, which Windows reads as cp1252. A preview
+# rule, so it is named in full, and no other preview rule comes with it.
+select = ["E", "F", "I", "N", "W", "UP", "PLW1514"]
+preview = true
+explicit-preview-rules = true
 
 [tool.pytest.ini_options]
 markers = [
