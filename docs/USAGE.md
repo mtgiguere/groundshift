@@ -3,7 +3,7 @@
 This guide has two parts. Jump to the one that fits you.
 
 - **[Part 1 — For Cooperative and Smallholder Partners](#part-1--for-cooperative-and-smallholder-partners):** Plain-language explanation of what Groundshift produces, what the numbers mean, and what questions to ask your technical partner.
-- **[Part 2 — For Field Agronomists and NGO Staff](#part-2--for-field-agronomists-and-ngo-staff):** How to install, run, and interpret results; common workflows; API and offline package delivery.
+- **[Part 2 — For Field Agronomists and NGO Staff](#part-2--for-field-agronomists-and-ngo-staff):** How to install, run, and interpret results; common workflows; the API.
 
 ---
 
@@ -476,7 +476,7 @@ Each column is one scenario and period's loss zone, and each value a crop's mean
 - **A crop whose data is missing** is listed as `not scored`, with the reason and how to get the data, and the rest are still ranked. For example, cacao, coffee, maize and wheat need GAEZ's tables from `python scripts/ingest/download_gaez_tables.py`.
 - **Method**, at the end of each row: tea, wine grape and olive are scored on their cited climate limits, wheat and maize on GAEZ v4 crop cycles, and cacao and coffee as GAEZ v4 perennials. These scales differ, so compare crops of the same method first.
 
-Soil type, market access, seed and farmer skills all need their own assessment. The API's `/transitions` has no region or climate to score crops on, so it ranks them by how far their climate limits overlap instead.
+Soil type, market access, seed and farmer skills all need their own assessment.
 
 **Context (not scored):**
 
@@ -826,18 +826,9 @@ Key endpoints:
 | `GET /api/v1/crops` | All available crop profiles |
 | `GET /api/v1/crops/coffee` | Coffee's `thresholds`: for coffee, wheat, maize and cacao only part of what is scored (the annual rainfall `--rainfall annual` scores, and wheat's frost index); their seasons, water balance and constraints are not included |
 | `GET /api/v1/regions` | All named regions with bounding boxes |
-| `GET /api/v1/plugins` | All plugins with `available` or `unavailable` status based on data files present |
 | `GET /api/v1/crops/coffee/emerging?region=ethiopia` | Pre-computed opportunity zones for coffee in Ethiopia |
-| `GET /api/v1/crops/coffee/transitions` | Other crops ranked by the Jaccard overlap of their `thresholds` with coffee's, from the profiles as written. It has no region or climate, so it is not Prescribe's ranking, and it compares wheat, maize, cacao and coffee on annual rainfall alone |
-| `GET /api/v1/packages/coffee/ethiopia` | Download a pre-generated MBTiles file for offline use |
 
-The `/api/v1/plugins` endpoint is useful for checking which plugins are active before running an analysis. If a plugin shows `unavailable`, the corresponding data file is missing from `data/plugin_data/` and the plugin will not fire.
-
----
-
-### Generating Offline Packages
-
-Offline packages are for teams working with CivTAK or in low-connectivity field environments.
+### Exporting Zones for the API
 
 **Generate a pre-computed opportunity zone export (JSON):**
 
@@ -848,10 +839,6 @@ python scripts/export_emerging.py --crop coffee --region ethiopia
 ```
 
 Each zone the endpoint returns carries what its file records: the climate dataset and models, the baseline, the water regime (rain-fed), the profile's caveats, and the trend rule that judged its confidence (`trend_rule`, e.g. `"significance, alpha 0.05"`). With `--imagery landsat` it also carries what its cells showed (`trend`: the median slope in NDVI a year, and the size rule's `floor` and the test's `p` where read). The export takes the CLI's `--imagery`, `--trend-rule` and `--trend-alpha`. A file exported before any of these were recorded says it was not; re-run the export to record them.
-
-**MBTiles and KMZ (planned).** Writers for both formats exist: `scripts/export_mbtiles.py` (a zoomable tile archive, zoom 4–10, one overlay colour) and `scripts/export_kmz.py` (one polygon per zone cell, for CivTAK's polygon overlays). They are Python functions with no command line. They take a zone mask grid in degrees (the engine's `y`/`x`, or `lat`/`lon`), not the JSON above, and nothing calls them yet. The tiles paint only the mask's own cells, with rows spaced as web maps space them (web mercator). Wiring them into a run is planned.
-
-An MBTiles file placed in `data/mbtiles/` as `<crop>_<region>.mbtiles` can be downloaded through `GET /api/v1/packages/<crop>/<region>`. Either id may hold an underscore: the listing splits the name after a known crop (a profile in `crop_profiles/`) or before a registered region, so `wine_grape_central_america` reads as `wine_grape` and `central_america`. A name with one underscore splits only one way. One that could split more ways (an unknown crop and an unknown region, both with underscores) is not listed.
 
 ---
 
@@ -870,18 +857,7 @@ See the full crop profile specification in [PLUGIN.md](PLUGIN.md).
 
 ### Checking Which Plugins Are Active
 
-```bash
-# Via the API (start the server first):
-curl http://localhost:8000/api/v1/plugins
-
-# Response shows each plugin's status:
-# {
-#   "plugins": [],
-#   "total": 0
-# }
-```
-
-No plugin ships today, so the list is empty. Once one does, `unavailable` means its data file is missing from `data/plugin_data/`. The CLI's `plugins:` line, printed with every describe, predict and prescribe result, is the record of what changed a score.
+No plugin ships today. The CLI's `plugins:` line, printed with every describe, predict and prescribe result, is the record of what changed a score.
 
 ---
 

@@ -4,15 +4,10 @@ import xarray as xr
 
 from scripts.ingest.download_landsat import (
     _all_files_present,
-    _compute_ndvi,
     _expected_filename,
     _years_filename,
     download_landsat,
 )
-
-
-def _da(values) -> xr.DataArray:
-    return xr.DataArray(np.array(values, dtype=float))
 
 
 class TestExpectedFilename:
@@ -43,29 +38,6 @@ class TestAllFilesPresent:
         # rebuilds both from the kept years, reading nothing again.
         (tmp_path / _expected_filename("ethiopia")).touch()
         assert _all_files_present(tmp_path, "ethiopia") is False
-
-
-class TestComputeNdvi:
-    def test_returns_dataarray(self):
-        red = _da([[0.1, 0.2]])
-        nir = _da([[0.4, 0.5]])
-        result = _compute_ndvi(red, nir)
-        assert isinstance(result, xr.DataArray)
-
-    def test_formula_is_correct(self):
-        # NDVI = (NIR - Red) / (NIR + Red)
-        red = _da([[0.1]])
-        nir = _da([[0.3]])
-        result = _compute_ndvi(red, nir)
-        expected = (0.3 - 0.1) / (0.3 + 0.1)
-        assert float(result.values[0, 0]) == pytest.approx(expected)
-
-    def test_values_in_range(self):
-        red = _da([[0.05, 0.2], [0.15, 0.3]])
-        nir = _da([[0.35, 0.1], [0.45, 0.25]])
-        result = _compute_ndvi(red, nir)
-        assert float(result.min()) >= -1.0
-        assert float(result.max()) <= 1.0
 
 
 def test_the_source_reads_the_file_the_download_writes(tmp_path):

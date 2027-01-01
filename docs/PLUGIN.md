@@ -635,7 +635,7 @@ emergence_criteria:
 
 ## Plugin Registry
 
-Plugins register automatically when their data files are present in `data/plugin_data/`. There is no configuration file to edit, but a new plugin is added in two places in code (below).
+Plugins register automatically when their data files are present in `data/plugin_data/`. There is no configuration file to edit, but a new plugin is added in code (below).
 
 The registration logic lives in `groundshift/plugins/auto_registry.py`:
 
@@ -650,11 +650,10 @@ def build_plugin_registry(plugin_data_dir: Path) -> PluginRegistry:
 
 To ship a new plugin:
 
-1. Implement `GroundshiftPlugin` and place the file in `groundshift/plugins/`. Its constructor takes the data folder, `YourPlugin(plugin_data_dir)`, which is how the API's plugins endpoint builds it.
+1. Implement `GroundshiftPlugin` and place the file in `groundshift/plugins/`. Its constructor takes the data folder, `YourPlugin(plugin_data_dir)`.
 2. Define a sentinel file pattern that uniquely matches your plugin's data files (e.g. `my_plugin_variable_*.nc`).
 3. Add a glob check for that pattern in `build_plugin_registry`.
-4. Add `(YourPlugin, "my_plugin_variable_*.nc")` to `_KNOWN_PLUGINS` in `groundshift/api/routes/plugins.py`, so the API's plugins endpoint lists it.
-5. Run your ingest script to place data files in `data/plugin_data/`.
+4. Run your ingest script to place data files in `data/plugin_data/`.
 
 The CLI runs the plugin on the next run, with no flags or environment variables.
 

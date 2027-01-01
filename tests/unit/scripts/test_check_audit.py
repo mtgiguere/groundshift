@@ -85,12 +85,12 @@ class TestMain:
         path.write_text(json.dumps(report), encoding="utf-8")
         return path
 
-    def test_passes_on_a_clean_report(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("scripts.check_audit.IGNORED", {})
+    def test_passes_on_a_clean_report(self, tmp_path):
         assert main([str(self._write(tmp_path, _report(("pyyaml", "6.0.2", []))))]) == 0
 
-    def test_judges_against_the_shipped_ignores(self, tmp_path, capsys):
-        # With no ignores patched in, the shipped Pillow entry is judged too.
+    def test_judges_against_the_module_ignores(self, tmp_path, capsys, monkeypatch):
+        # An ignore whose advisory is no longer reported fails a clean report.
+        monkeypatch.setattr("scripts.check_audit.IGNORED", _IGNORE)
         assert main([str(self._write(tmp_path, _report(("pyyaml", "6.0.2", []))))]) == 1
         assert "CVE-2026-137940" in capsys.readouterr().out
 
@@ -159,10 +159,6 @@ class TestShippedIgnores:
         roots = [ROOT / name for name in CODE]
         assert all(root.is_dir() for root in roots)
         assert reasons_broken(IGNORED, roots, exclude=ROOT / "scripts" / "check_audit.py") == []
-
-    def test_pillows_imagemath_advisory_is_ignored_until_fixed(self):
-        assert IGNORED["CVE-2026-137940"].package == "pillow"
-        assert "ImageMath" in IGNORED["CVE-2026-137940"].reason
 
 
 def _workflows():

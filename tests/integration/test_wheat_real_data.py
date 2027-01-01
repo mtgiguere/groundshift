@@ -133,7 +133,7 @@ def test_winter_rain_lands_score_on_the_rain_their_wheat_grows_in(score, bbox):
 @pytest.fixture(scope="module")
 def subtropical_test():
     """GAEZ v4's sub-tropical wheat alone, with its thermal climates, on WorldClim 1981-2000."""
-    from groundshift.core.envelope.climate_envelope import profile_season_score
+    from tests.season_score import one_season_score
 
     source, time_range = baseline_source()
     seasons = load_profile_from_yaml(_PROFILE)["climate_envelope"]["gaez_seasons"]
@@ -141,7 +141,7 @@ def subtropical_test():
 
     def _score(bbox):
         region = BoundingBox(min_lon=bbox[0], min_lat=bbox[1], max_lon=bbox[2], max_lat=bbox[3])
-        return float(np.nanmean(profile_season_score(block, source, region, time_range).values))
+        return float(np.nanmean(one_season_score(block, source, region, time_range).values))
 
     return _score
 

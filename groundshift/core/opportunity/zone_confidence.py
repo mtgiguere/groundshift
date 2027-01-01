@@ -16,31 +16,17 @@ and no loss zone, whatever the satellite saw. Describe still maps it.
 
 from __future__ import annotations
 
-import xarray as xr
-
 from groundshift.core.opportunity.trend_rules import ZoneJudge
-from groundshift.models.describe_result import DescribeResult
 from groundshift.models.zone_trend import ZoneTrend
 
 GAINING, LOSING = 1, -1
 _TIERS = {1: "low", 2: "medium"}
 
 
-def zone_confidence(
-    describe_result: DescribeResult,
-    mask: xr.DataArray,
-    direction: int,
-    judge: ZoneJudge | None = None,
-) -> str:
-    """ "low" or "medium": the projection, and the zone's own Landsat trend if it
-    points the zone's way (direction GAINING or LOSING) by the judge's rule (the
-    default rule without one; core/opportunity/trend_rules.py)."""
-    judge = judge or ZoneJudge(describe_result)
-    return tier(judge, judge.evidence(mask), direction)
-
-
 def tier(judge: ZoneJudge, evidence: ZoneTrend, direction: int) -> str:
-    """The tier a zone's trend evidence earns by the judge's rule."""
+    """ "low" or "medium": the projection, and the zone's own Landsat trend if it
+    points the zone's way (direction GAINING or LOSING) by the judge's rule
+    (core/opportunity/trend_rules.py)."""
     signals = 1  # the CMIP6 projection that drew the zone
     if judge.agrees(evidence, direction):
         signals += 1
