@@ -269,7 +269,10 @@ def report_observations(
             if c.explained is None
             else f", rain explains {c.explained} ({c.falls} fall with rain)"
         )
-        print(f"{label}  {c.cells} cells{rain}, {c.years} years  trend {slope}/yr{floor}{p}")
+        before = "" if c.with_rain is None else f" ({c.with_rain:+.5f} with the rain in)"
+        print(
+            f"{label}  {c.cells} cells{rain}, {c.years} years  trend {slope}/yr{before}{floor}{p}"
+        )
         print("      " + ", ".join(f"{rule} {verdict}" for rule, verdict in c.verdicts.items()))
     rules = list(next((c.verdicts for c in checks if c.verdicts), {}))
     print()

@@ -35,9 +35,18 @@ Two choices (RainChoice), each with a default:
   (Wessels et al. 2007, section 3.5), since growth may stop rising in step at high
   rain. A year with no rain has no log and is left out.
 
-The fit's p is the slope's t-test with n - 2 degrees of freedom (core/imagery/
-student_t.py), as R's lm reports it. Its alpha is the trend test's, as
+The calendar year's p is the slope's t-test with n - 2 degrees of freedom (core/
+imagery/student_t.py), as R's lm reports it. Its alpha is the trend test's, as
 TSS.RESTREND uses one level for all its tests.
+
+The best window's p allows for the search, where TSS.RESTREND's does not: the best
+of many windows passes a single window's t-test by chance far more often than
+alpha says. Each cell's NDVI years are shuffled SHUFFLES times, every window is
+fitted again, and p is the share of shuffles (the real order counted as one) whose
+closest window correlates with NDVI, either way, at least as closely as the window
+kept. This is the max-statistic permutation test (Westfall & Young 1993,
+Resampling-Based Multiple Testing). Its p is never below 1 / (SHUFFLES + 1), so a
+smaller alpha passes no cell. SHUFFLES is a Groundshift choice.
 """
 
 from __future__ import annotations
@@ -58,6 +67,7 @@ RAIN_FITS = ("linear", "log")
 MAX_MONTHS = 12
 MAX_OFFSET = 4
 ALPHA = 0.05
+SHUFFLES = 999  # of each cell's years, for the best window's p
 # Fewest years with both NDVI and rain for a fit: a slope's t-test needs one degree
 # of freedom, n - 2.
 MIN_FIT_YEARS = 3
@@ -92,10 +102,16 @@ class RainChoice:
             f"to {MAX_OFFSET} months before December)"
         )
         fit = "" if self.fit == "linear" else "the log of "
+        search = (
+            ""
+            if self.window == "year"
+            else f"; significance allows for the window search by {SHUFFLES} shuffles of each "
+            "cell's years (Westfall & Young 1993)"
+        )
         return (
             f"RESTREND: each cell's yearly NDVI less its least-squares fit on {fit}{window}, "
             f"where the fit is significant at {alpha:g} and NDVI rises with rain; none "
-            "elsewhere (Evans & Geerken 2004; Wessels et al. 2007; TSS.RESTREND)"
+            f"elsewhere (Evans & Geerken 2004; Wessels et al. 2007; TSS.RESTREND){search}"
         )
 
 
@@ -149,12 +165,13 @@ def rain_fit(
         if choice.window == "year"
         else [(m, o) for o in range(MAX_OFFSET + 1) for m in range(MAX_MONTHS, 0, -1)]
     )
-    best = None
+    best, tried = None, []
     for months, offset in windows:
         x = yearly_rain(monthly, months, offset).reindex(year=ndvi.year).values
         if choice.fit == "log":
             with np.errstate(divide="ignore", invalid="ignore"):
                 x = np.where(x > 0, np.log(np.where(x > 0, x, 1.0)), np.nan)
+        tried.append(x)
         fit = _least_squares(y, x)
         # Rising with rain ranks above any fall; then the larger R². A cell with no
         # fit ranks last, and a later window must beat the kept one to replace it.
@@ -169,6 +186,8 @@ def rain_fit(
             best[key] = np.where(better if value.ndim == 2 else better[None], value, best[key])
         best_rank = np.where(better, rank, best_rank)
 
+    if len(windows) > 1:
+        best["p"] = _search_p(y, np.stack(tried), best["r2"])
     significant = best["p"] < alpha
     status = np.where(significant & (best["slope"] > 0), FITS, np.where(significant, FALLS, NO_FIT))
     residuals = np.where((status == FITS)[None], best["residuals"], np.nan)
@@ -243,6 +262,38 @@ def trend_without_rain(
     residuals, _ = residual_years(trend.yearly, monthly, choice, alpha)
     own = residuals.sel(correction=trend.yearly.attrs.get("harmonize"), drop=True)
     return TrendResult(slope=ols_slope(own.rename(year="time")), yearly=residuals)
+
+
+def _search_p(y: np.ndarray, tried: np.ndarray, r2: np.ndarray) -> np.ndarray:
+    """Each cell's p for a window kept from many (the module's notes): y (year, y, x),
+    tried every window's rain (window, year, y, x), r2 the kept window's. The
+    shuffles depend only on how many years the cell has, never on its neighbours."""
+    p = np.full(r2.shape, np.nan)
+    orders: dict[int, np.ndarray] = {}
+    for cell in zip(*np.nonzero(np.isfinite(r2))):
+        seen = np.isfinite(y[(slice(None), *cell)])
+        values = y[(slice(None), *cell)][seen]
+        n = values.size
+        if n not in orders:
+            rng = np.random.default_rng(n)
+            orders[n] = np.array([rng.permutation(n) for _ in range(SHUFFLES)]).T
+        shuffled = (values - values.mean())[orders[n]]
+        x = tried[(slice(None), slice(None), *cell)][:, seen]
+        # A window may lack some years' rain, so each has its own years (has).
+        has = np.isfinite(x).astype(float)
+        years = has.sum(axis=1)
+        x = np.where(has > 0, x, 0.0)
+        kept = years >= MIN_FIT_YEARS
+        x, has, years = x[kept], has[kept], years[kept]
+        dx = np.where(has > 0, x - (x.sum(axis=1) / years)[:, None], 0.0)
+        sxx = (dx * dx).sum(axis=1)
+        varies = sxx > 0
+        dx, has, years, sxx = dx[varies], has[varies], years[varies], sxx[varies]
+        syy = has @ shuffled**2 - (has @ shuffled) ** 2 / years[:, None]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            closest = np.where(syy > 1e-15, (dx @ shuffled) ** 2 / (sxx[:, None] * syy), 0.0)
+        p[cell] = (1 + (closest.max(axis=0) >= r2[cell] - 1e-12).sum()) / (SHUFFLES + 1)
+    return p
 
 
 def _least_squares(y: np.ndarray, x: np.ndarray) -> dict[str, np.ndarray]:

@@ -58,7 +58,8 @@ class RecordCheck:
     """A record, what its cells showed, and each rule's verdict (empty, with the
     reason in skipped, when it was not judged). With rain taken out, explained
     counts the cells whose NDVI the rain explains, and falls those whose NDVI falls
-    with rain; both are None otherwise."""
+    with rain. with_rain is the explained cells' median trend per year before the rain
+    is taken out, to compare with the evidence's. All three are None otherwise."""
 
     observation: FieldObservation
     cells: int = 0
@@ -68,6 +69,7 @@ class RecordCheck:
     skipped: str = ""
     explained: int | None = None
     falls: int | None = None
+    with_rain: float | None = None
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,7 @@ def check_record(
             years=years,
             skipped=f"no Landsat cell seen in {first}-{last} has its centre in the box",
         )
-    explained = falls = None
+    explained = falls = with_rain = None
     if rain is not None:
         # Only the box's cells are fitted: the rest of the region is not read.
         check_cells(window, rain)
@@ -152,6 +154,8 @@ def check_record(
                 explained=explained,
                 falls=falls,
             )
+        before = ols_slope(own.where(status == FITS).rename(year="time"))
+        with_rain = float(before.median())
         # The residuals are missing outside the cells the rain explains, so those
         # cells drop out of the trend, the floor and the test by themselves.
         own = window.sel(correction=yearly.attrs.get("harmonize"), drop=True)
@@ -171,7 +175,9 @@ def check_record(
         judge = ZoneJudge(describe, rule, alpha)
         agreed = [v for d, v in _VERDICTS.items() if judge.agrees(evidence, d)]
         verdicts[rule] = agreed[0] if agreed else NO_TREND
-    return RecordCheck(observation, cells, years, evidence, verdicts, "", explained, falls)
+    return RecordCheck(
+        observation, cells, years, evidence, verdicts, "", explained, falls, with_rain
+    )
 
 
 def tally(checks: list[RecordCheck], rule: str) -> Tally:

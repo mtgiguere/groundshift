@@ -291,6 +291,43 @@ class TestBestWindow:
         assert (int(fitted.months.squeeze()), int(fitted.offset.squeeze())) == (12, 0)
 
 
+class TestBestWindowsChance:
+    """A cell's best window is the best of many, so its p allows for the search."""
+
+    CELLS = 300
+
+    def _noise(self):
+        rng = np.random.default_rng(3)
+        rain = monthly(lambda y, m: rng.gamma(2.0, 40.0, self.CELLS), cells=self.CELLS)
+        return ndvi(0.4 + 0.05 * rng.normal(size=(YEARS.size, self.CELLS))), rain
+
+    def test_noise_passes_no_more_often_than_alpha_says(self):
+        fit = rain_fit(*self._noise(), RainChoice("best"), alpha=0.05)
+        # 5%, give or take three standard errors of 300 cells (3.8 points).
+        assert 0.012 < float((fit.status != NO_FIT).mean()) < 0.088
+
+    def test_rain_that_does_drive_ndvi_still_passes(self):
+        greens, rain = self._noise()
+        summer = yearly_rain(rain, months=3, offset=3).sel(year=YEARS)
+        fit = rain_fit(greens + 0.002 * summer.values, rain, RainChoice("best"))
+        assert float((fit.status == FITS).mean()) > 0.95
+
+    def test_a_cells_p_does_not_depend_on_its_neighbours(self):
+        greens, rain = self._noise()
+        some = slice(40, 45)
+        whole = rain_fit(greens, rain, RainChoice("best"))
+        part = rain_fit(greens.isel(x=some), rain.isel(x=some), RainChoice("best"))
+        np.testing.assert_array_equal(part.p.values, whole.p.values[:, some])
+
+    def test_a_cell_with_too_few_years_has_no_p(self):
+        greens, rain = self._noise()
+        greens[:, 0, 0] = np.nan
+        greens[2:, 0, 1] = np.nan
+        fit = rain_fit(greens, rain, RainChoice("best"))
+        assert np.isnan(fit.p.values[0, :2]).all()
+        assert (fit.status.values[0, :2] == NO_FIT).all()
+
+
 class TestResidualYears:
     def test_each_correction_is_fitted_on_its_own(self):
         rain = monthly(rain_by_year)
