@@ -13,8 +13,8 @@ import pytest
 
 from groundshift.core.envelope.ecocrop import (
     EcocropSeason,
-    best_planting_window,
     half_months,
+    planting_windows,
 )
 from tests.unit.core.envelope.climate_factory import one_cell_climate
 
@@ -72,8 +72,8 @@ def test_the_best_window_is_the_best_of_each_windows_worst_step_wrapping_the_yea
     scores = np.zeros((24, 1, 1))
     scores[22:] = 1.0
     scores[:2] = 1.0  # good from mid-December to mid-January only
-    assert best_planting_window(scores, 4)[0, 0] == 1.0
-    assert best_planting_window(scores, 5)[0, 0] == 0.0
+    assert planting_windows(scores, 4).max(axis=0)[0, 0] == 1.0
+    assert planting_windows(scores, 5).max(axis=0)[0, 0] == 0.0
 
 
 def test_a_climate_inside_every_limit_all_year_scores_1():

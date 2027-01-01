@@ -40,16 +40,7 @@ class Ignored:
     rules_out: tuple[str, ...]
 
 
-IGNORED: dict[str, Ignored] = {
-    "CVE-2026-137940": Ignored(
-        "pillow",
-        "GHSA-rr9w-vmjp-9cg9: Pillow's ImageMath divide and modulo crash on "
-        'INT32_MIN / -1 in an "I"-mode image; every release through 13.0.0 is '
-        "affected. Not reachable: Pillow only encodes our own RGBA arrays as PNG "
-        "(scripts/export_mbtiles.py); nothing reads an outside image or uses ImageMath.",
-        ("ImageMath",),
-    ),
-}
+IGNORED: dict[str, Ignored] = {}
 
 
 @dataclass

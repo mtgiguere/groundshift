@@ -13,9 +13,6 @@ cycles, GAEZ v4 perennials) all run 0 to 1 but are not the same scale: a 0.6
 from one is not the same suitability as a 0.6 from another. So each crop is
 named with its method, and a ranking across methods is a first guide, not a
 measurement. The crop itself is given on the same zones for reference.
-
-The limits-overlap ranking (transition_recommender.py) is what the API's
-/transitions endpoint serves, which has no region to score.
 """
 
 from __future__ import annotations

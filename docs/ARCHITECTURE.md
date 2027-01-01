@@ -63,11 +63,10 @@ groundshift run ... [--out folder]
    ├── --out: GeoTIFF + GeoPackage + run.json + report.txt ──▶ QGIS plugin, ArcGIS Pro, any GIS
    └── scripts/export_emerging.py ──▶ data/results/emerging/*.json ──▶ REST API (FastAPI)
 
-Planned: a run database (PostGIS), cloud storage, web and mobile apps, offline packages
-(MBTiles, KMZ) built after each run.
+Planned: a run database (PostGIS), cloud storage, web and mobile apps.
 ```
 
-Clients read files the pipeline wrote, and none reaches into the engine. The QGIS plugin runs the engine as its own program and loads its `--out` files. The REST API serves the zone JSON and any MBTiles files on disk. Offline packages are planned: `scripts/export_mbtiles.py` and `scripts/export_kmz.py` are library functions that nothing calls yet, and they read `lat`/`lon` coordinates where the engine's grids have `y`/`x`.
+Clients read files the pipeline wrote, and none reaches into the engine. The QGIS plugin runs the engine as its own program and loads its `--out` files. The REST API serves the zone JSON.
 
 ---
 
@@ -131,8 +130,7 @@ groundshift/
 │   │   │   ├── loss_zone_detector.py    # loss zones: 0.3 or more now, falling by more than 0.1
 │   │   │   ├── zone_confidence.py       # a zone's tier: low, or medium where its cells' Landsat trend agrees
 │   │   │   ├── trend_rules.py           # ZoneJudge: what "agrees" means (sign, size, significance or both)
-│   │   │   ├── alternatives.py          # other crops ranked by projected suitability in the loss zones (Prescribe)
-│   │   │   └── transition_recommender.py  # other crops by overlap of their `thresholds` (the API's /transitions)
+│   │   │   └── alternatives.py          # other crops ranked by projected suitability in the loss zones (Prescribe)
 │   │   ├── context/
 │   │   │   └── land_tenure.py           # Prindex national tenure insecurity: Prescribe context, never scored
 │   │   ├── observations/
@@ -140,8 +138,7 @@ groundshift/
 │   │   │   └── rule_check.py            # check_record: a vegetation record judged by each trend rule
 │   │   ├── aggregator.py                # plugin modifiers by threat tier; the envelope is the ceiling
 │   │   ├── scorer.py                    # runs a phase's plugins against the envelope; names each plugin's data
-│   │   ├── grid.py                      # require_same_grid, on_grid: no silent mixing of grids
-│   │   └── utils/raster.py              # geodataframe_to_modifier: rasterize polygons to a modifier
+│   │   └── grid.py                      # require_same_grid, on_grid: no silent mixing of grids
 │   ├── plugins/
 │   │   ├── base.py                      # GroundshiftPlugin ABC (the contract; see PLUGIN.md)
 │   │   ├── registry.py                  # PluginRegistry: register, get, list; duplicate ids refused
@@ -150,8 +147,8 @@ groundshift/
 │   ├── models/                          # Dataclasses passed between stages (results, zones, anchors, modifiers, BoundingBox, TimeRange)
 │   ├── regions/resolver.py              # resolve_region, region_countries: the named regions
 │   ├── outputs/gis.py                   # GisOutput: grids as GeoTIFF, anchors as GeoPackage, run.json, report.txt
-│   └── api/                             # FastAPI: create_app(profiles_dir, results_dir, mbtiles_dir, plugin_data_dir)
-│       └── routes/                      # crops, regions, emerging, runs, packages, transitions, plugins
+│   └── api/                             # FastAPI: create_app(profiles_dir, results_dir)
+│       └── routes/                      # crops, regions, emerging, runs
 │
 ├── crop_profiles/                       # One YAML per crop; the file name is the --crop id
 │   ├── coffee.yaml                      # Coffea arabica: GAEZ v4's arabica, a perennial
@@ -177,7 +174,6 @@ groundshift/
 │   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
 │   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
 │   ├── export_emerging.py               # prescribe → zone JSON for the API
-│   ├── export_mbtiles.py, export_kmz.py # zone mask → MBTiles / KMZ (library functions; not wired in)
 │   └── build_qgis_plugin.py             # zips qgis_plugin/groundshift_qgis for QGIS's Install from ZIP
 │
 ├── qgis_plugin/groundshift_qgis/        # QGIS plugin: runs the engine as its own program, loads run.json's layers styled
@@ -194,7 +190,7 @@ groundshift/
 ├── data/                                # Gitignored. Each ingest script says what goes where:
 │   │                                    #   worldclim/10m (normals; <period>/ for historical), worldclim/future,
 │   │                                    #   era5, gaez, monfreda, context, sentinel2, landsat, plugin_data,
-│   │                                    #   results/emerging and mbtiles (read by the API)
+│   │                                    #   results/emerging (read by the API)
 ├── docs/                                # ARCHITECTURE.md (this file), PLUGIN.md, USAGE.md
 ├── .github/workflows/ci.yml             # ruff, the unit and science tests, pip-audit
 ├── pyproject.toml
@@ -291,7 +287,6 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
   - A crop whose data or settings fail (e.g. GAEZ's agro-climatic tables not downloaded) is named with the reason, and the rest are ranked.
   - **Each crop is scored on a zone's cells alone** (`core/envelope/cells_only.py`), the other cells' months made missing. Every cell is scored on its own months, so the zone's cells score exactly as on the whole grid. The seasons skip a cell with a missing month.
   - Measured on coffee in Ethiopia (December 23, 2026): the table was identical to scoring the whole grid, and the run took 5 min 47 s instead of 58 min 38 s, and 4 min 4 s once the seasons and climate models ran side by side (Performance Considerations). Prescribe took 26.5 s before alternatives were scored. Maize's and wheat's daily crop water balance (`crop_water.py`) is most of the time, about 3.5 and 1.5 minutes per projection over the whole region.
-  - `TransitionRecommender` (the Jaccard overlap of the profiles' `thresholds`) now serves only the API's `/transitions`, which has no region or climate to score crops on. It compares wheat, maize, cacao and coffee on annual rainfall (and wheat's frost index) alone.
 - All three are wired into `run_prescribe`. The CLI prints opportunity and loss zone counts for each scenario and period, then the alternatives table.
 - Prescribe ends with **context, not scored**. For each country the region is named for (`region_countries`), it gives the share of adults who think it likely they could lose their home or land against their will (Prindex round two, 2023–2024; `core/context/land_tenure.py`).
   - The national share is the PRINDEX_WT-weighted share of adults 18 and over who answer likely or very likely for at least one property. "Don't know" answers count among all adults.
@@ -322,7 +317,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 
 Everything is files on disk:
 - **Downloaded data** lives under `data/`, which is gitignored. Each ingest script states where its files go and what their licence allows; data that may not be redistributed is never committed.
-- **Results** go where the user asks (`--out`). Zone JSON for the API goes under `data/results/emerging/`, and MBTiles packages under `data/mbtiles/`.
+- **Results** go where the user asks (`--out`). Zone JSON for the API goes under `data/results/emerging/`.
 - **Anchor scores** are printed in the report and written to the GeoPackage with `--out`.
 - **CI fixtures** that may be redistributed (CRU TS clips, ETOPO1) are committed under `tests/fixtures/`.
 
@@ -606,10 +601,6 @@ The REST API serves files the pipeline wrote; it runs no pipeline itself. It is 
 | `GET /api/v1/regions/{id}` | ✓ Live | Single region detail |
 | `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Each zone carries what its file records: climate dataset and models, baseline, water regime and caveats (a file from before the last three were recorded says so) |
 | `GET /api/v1/runs` | ✓ Live | List computed results; `?crop_id=` and `?region_id=` filters supported |
-| `GET /api/v1/packages` | ✓ Live | List available MBTiles packages; `?crop_id=` and `?region_id=` filters. Splits file names where a known crop or registered region says (`wine_grape_central_america`); a name that could split more ways is not listed |
-| `GET /api/v1/packages/{crop_id}/{region_id}` | ✓ Live | Download pre-generated MBTiles as `application/octet-stream` |
-| `GET /api/v1/crops/{id}/transitions` | ✓ Live | Other crops ranked by the Jaccard overlap of their raw profiles' `thresholds`. It has no region or climate, so it is not Prescribe's ranking (see Phase 3) |
-| `GET /api/v1/plugins` | ✓ Live | Known plugins (`_KNOWN_PLUGINS`), `available` when their data files are present; empty today, as no plugin ships |
 | `GET /api/v1/runs/{run_id}/surfaces` | Planned | Suitability surfaces for a completed run |
 
 **Emerging zone result storage:** Pre-computed results are written to `data/results/emerging/{crop_id}_{region_id}.json` by `scripts/export_emerging.py`. The `GET /api/v1/crops/{id}/emerging` endpoint reads those files at request time — no pipeline runs on request. Run the export script after any prescribe pipeline update to keep the API current:
@@ -618,7 +609,7 @@ The REST API serves files the pipeline wrote; it runs no pipeline itself. It is 
 python scripts/export_emerging.py --crop coffee --region ethiopia --imagery sentinel2 landsat
 ```
 
-Every endpoint returns plain JSON; the packages endpoint returns the MBTiles file. GeoJSON responses, and simplified geometry for mobile bandwidth, are planned.
+Every endpoint returns plain JSON. GeoJSON responses, and simplified geometry for mobile bandwidth, are planned.
 
 ### Client Types
 
@@ -626,11 +617,7 @@ Every endpoint returns plain JSON; the packages endpoint returns the MBTiles fil
 
 **Web and mobile applications** are planned: the same REST API, with map tiles and simplified geometry for low bandwidth.
 
-**Offline / CivTAK** packages are planned, downloaded in advance over any available connection. Two writers exist as library functions, but nothing calls them yet:
-- **MBTiles** (`scripts/export_mbtiles.py`): a SQLite tile archive that renders offline in CivTAK and other offline map apps. It writes a zone mask (opportunity or loss) as one colour, at zoom 4 to 10 by default. Each pixel is painted from the cell it falls in, with rows even in web mercator, and nothing beyond the cells' outer edges.
-- **KMZ** (`scripts/export_kmz.py`): zipped KML, CivTAK's own format. It writes one square polygon per zone cell, all one colour, with no attributes. Both read a mask in degrees with the engine's `y`/`x` coordinates or `lat`/`lon`, in either order (`groundshift/outputs/zone_mask.py`).
-
-Both read a 2-D mask with `lat`/`lon` coordinates, while the engine's grids have `y`/`x`, so wiring them in needs that fixed first. The packages endpoint serves whatever MBTiles files are in `data/mbtiles/`.
+**Offline packages** (MBTiles and KMZ for CivTAK) were written in June 2026 and removed on December 31, 2026, never having had a caller; they are in the history up to commit 17aef3e if a client needs them.
 
 **GIS tools (QGIS; ArcGIS Pro planned)** — people who already work in a GIS use Groundshift there. `--out` writes a run as GeoTIFF and GeoPackage with `run.json`, which lists each layer and its kind (suitability, change, opportunity, loss, divergence, trend, anchors) and carries the run's provenance. The QGIS plugin (`qgis_plugin/groundshift_qgis`) is a thin client of that contract. It asks the engine for its choices (`groundshift list --json`), runs `groundshift run ... --out` as its own program, and loads the layers styled by kind. It does no analysis and keeps no list of crops or regions. The engine runs as a separate process, with its own Python and GDAL, because QGIS has its own (Python 3.9 in QGIS 3.20). The plugin removes QGIS's `PYTHONHOME`, `PYTHONPATH`, `PROJ_LIB`, `PROJ_DATA`, `GDAL_DATA` and `GDAL_DRIVER_PATH` from the engine's environment: passed on, they stop the engine's Python from starting or point its GDAL at QGIS's PROJ data. Plugin code is linted as Python 3.9 (`per-file-target-version`); the QGIS-free parts are tested in CI, and the QGIS parts with QGIS's own Python (`tests/in_qgis`). An ArcGIS Pro toolbox would be another thin client of the same contract.
 
@@ -1149,7 +1136,7 @@ registry = build_plugin_registry(Path("data/plugin_data"))
 # → empty today; a new plugin adds its file pattern here
 ```
 
-The CLI's phase runners call `build_plugin_registry(_PLUGIN_DATA_DIR)`, so a plugin needs no configuration change once its data files are in `data/plugin_data/`. The API runs no pipeline; its plugins endpoint lists the plugins in `_KNOWN_PLUGINS` (`api/routes/plugins.py`), which a new plugin joins too.
+The CLI's phase runners call `build_plugin_registry(_PLUGIN_DATA_DIR)`, so a plugin needs no configuration change once its data files are in `data/plugin_data/`.
 
 ### Plugin Interface Contract
 
@@ -1193,12 +1180,6 @@ class GroundshiftPlugin(ABC):
     @abstractmethod
     def describe(self, score: SuitabilityModifier) -> str:
         """Human-readable explanation of this modifier for reporting."""
-```
-
-Plugins that work with vector data (GeoDataFrames, polygon features) should use the adapter utility before returning:
-
-```python
-from groundshift.core.utils.raster import geodataframe_to_modifier
 ```
 
 ### SuitabilityModifier Contract
@@ -1247,7 +1228,6 @@ def aggregate_modifiers(
 | Raster storage (planned) | COG on S3 | Cloud-native, no egress cost via AWS Open Data, supports HTTP range requests for partial reads |
 | Language | Python 3.12 | Dominant in geospatial and data science ecosystems; GeoPandas, Rasterio, Xarray all mature |
 | API framework | FastAPI | Async-native, automatic OpenAPI docs, Pydantic validation; clean boundary between pipeline and all client types |
-| Offline formats (planned; writers exist) | MBTiles + KMZ | MBTiles is SQLite-backed, renders offline in CivTAK and standard map apps; KMZ is CivTAK native for polygon overlays |
 | Infrastructure (planned) | AWS | Lambda for ingestion tasks, S3 for raster storage, RDS for PostGIS — scales with usage, manageable cost at research scale |
 | Testing | pytest + TDD | All components tested before implementation; CI runs lint, the unit and science tests and pip-audit on every push and pull request to main |
 | CI/CD | GitHub Actions | pytest, ruff, pip-audit vulnerability scanning |
@@ -1299,7 +1279,7 @@ tests/
 
 **Real climate in CI, without outside servers.** CI must not depend on data servers being up, and WorldClim's terms do not state that its files may be redistributed, so its real-data checks stay local. CRU TS (the observations WorldClim's historical weather is downscaled from) is published under the Open Database License, so `scripts/fixtures/build_cruts_fixture.py` clips it into `tests/fixtures/cruts/` (about 640 KB) and `tests/unit/science/` runs real profiles on it in every CI run. At CRU's 0.5° the checks are qualitative (above 0.5 where a crop grows, below 0.05 where it cannot); the fixture agrees with WorldClim within about 1 °C and 10% rainfall at every place. Seasons that place a cell in GAEZ's thermal climates need altitude too, so `scripts/fixtures/build_etopo_fixture.py` averages ETOPO1 (NOAA, Amante & Eakins 2009; "may be used and redistributed for free") onto the same cells into `tests/fixtures/etopo/` (about 200 KB), the land mean of its 1′ nodes in each cell, fetched from NOAA's ERDDAP server once at build time. Against WorldClim's elevation averaged into the same cells (682 cells, measured before the cacao places were added), the median difference is 0.9 m and 95% are within 12 m; the largest, 137 m, is a Himalayan foothill cell in the Punjab box. A known gap is pinned as a strict xfail, so fixing it turns CI red until the profile's `not_scored` declaration is updated; none is open today.
 
-**Dependency advisories.** CI's security job installs every optional dependency group, so every package anyone installs is audited, and runs pip-audit on every push and pull request to main, and weekly, so a new advisory is found even when nothing is pushed. `scripts/check_audit.py` judges its report. Any advisory fails the build unless it is listed there with the reason it cannot reach Groundshift and the code that reason rules out. A listed one fails it again once it has a fixed release, once it is no longer reported, or once the shipped code (`groundshift/`, `scripts/`, `qgis_plugin/`) uses what it rules out, so an ignore lasts exactly as long as its reason. Tests keep the workflow honest: no workflow may pass pip-audit's own ignore flag, which would never expire, every audit must be judged by the script, and the audit must install every group in `pyproject.toml`. Listed now: CVE-2026-137940, Pillow's ImageMath crash, which no release fixes yet; Groundshift's only use of Pillow encodes its own arrays as PNG, and nothing uses `ImageMath`.
+**Dependency advisories.** CI's security job installs every optional dependency group, so every package anyone installs is audited, and runs pip-audit on every push and pull request to main, and weekly, so a new advisory is found even when nothing is pushed. `scripts/check_audit.py` judges its report. Any advisory fails the build unless it is listed there with the reason it cannot reach Groundshift and the code that reason rules out. A listed one fails it again once it has a fixed release, once it is no longer reported, or once the shipped code (`groundshift/`, `scripts/`, `qgis_plugin/`) uses what it rules out, so an ignore lasts exactly as long as its reason. Tests keep the workflow honest: no workflow may pass pip-audit's own ignore flag, which would never expire, every audit must be judged by the script, and the audit must install every group in `pyproject.toml`. None is listed today.
 
 Every plugin must ship with the tests PLUGIN.md lists ([Testing Requirements](PLUGIN.md#testing-requirements)).
 
@@ -1325,6 +1305,6 @@ Data folders are fixed under `data/`. Downloads that need an account use that se
 | Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections for tea, olive and wine grape stay provisional until those profiles move to growing-season variables; radiation, wind and humidity are held at their 1970–2000 normals. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and alternative crops complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `rank_alternatives`; CLI prints gaining/losing cells and opportunity and loss zone counts per scenario and period, then the other crops ranked by their projected suitability in the loss zones, each with its method. Land tenure context (Prindex, national, not scored) follows the alternatives; infrastructure context awaits a facility list whose coverage is known. Zone confidence is judged by a chosen trend rule, Mann-Kendall's test by default, until observations from the ground say which to trust (`scripts/check_trend_rules.py` measures each rule's chance rate and robustness). Known gaps: zones are "low" without `--imagery landsat`; scores from different methods are ranked together though not the same scale (the report says so). | Functional, with known gaps |
 | GIS delivery | `--out` writes GeoTIFF, GeoPackage, `run.json` and `report.txt`; the QGIS plugin runs the engine and loads the layers styled, with a key. ArcGIS Pro toolbox planned. | ✓ QGIS; ArcGIS Pro planned |
-| API + delivery | Endpoints live: crops, regions, emerging, runs, packages (MBTiles download), transitions, plugins. Offline writers `export_mbtiles.py` (zone mask tiles) and `export_kmz.py` (zone polygons) exist as library functions, not yet wired in. | API ✓; offline packages planned |
+| API | Endpoints live: crops, regions, emerging, runs. | ✓ |
 | Plugins | Contract enforced (phases, the run's own period, data named with every score). Frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access retired December 2026; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
 | Additional crops | Wine grape, olive, wheat, maize and cacao profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

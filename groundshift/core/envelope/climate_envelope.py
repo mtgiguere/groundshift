@@ -245,20 +245,6 @@ def _soil(balance: dict) -> SoilWater:
     return SoilWater(float(balance["soil_water_mm"]), float(balance["depletion_fraction"]))
 
 
-def profile_season_score(
-    block: dict,
-    source: ClimateDataSource,
-    region: BoundingBox,
-    time_range: TimeRange,
-    water: CropWater | None = None,
-) -> xr.DataArray:
-    """A GAEZ crop type's score, 0 in the thermal climates GAEZ keeps it out of
-    (Table A4-6.1; climates from Table 3-1, which needs altitude) and, if it
-    names any, NaN where altitude is unknown."""
-    season = ProfileSeason.from_profile(block, water=water)
-    return _kept_to_its_climates(season, source, region, time_range)
-
-
 def _kept_to_its_climates(
     season: EcocropSeason | WinterSeason | ProfileSeason | PerennialSeason,
     source: ClimateDataSource,

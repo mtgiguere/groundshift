@@ -145,11 +145,6 @@ def _all_files_present(dest_dir: Path, region: str) -> bool:
     return all((dest_dir / name(region)).exists() for name in (_expected_filename, _years_filename))
 
 
-def _compute_ndvi(red, nir):
-    """Compute NDVI = (NIR − Red) / (NIR + Red). Result ∈ [−1, 1]."""
-    return (nir - red) / (nir + red)
-
-
 def _refuse_impossible_ndvi(ndvi: np.ndarray, what: str) -> None:
     """NDVI lies in [-1, 1] when both reflectances are positive: beyond it, the
     numbers were not turned into reflectance correctly."""

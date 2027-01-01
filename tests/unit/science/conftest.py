@@ -126,13 +126,13 @@ def mean_score(crop: str, place: str, water: str = "rainfed") -> float:
 
 def subtropical_score(crop: str, place: str) -> float:
     """The profile's sub-tropical season alone, with its thermal climates."""
-    from groundshift.core.envelope.climate_envelope import profile_season_score
+    from tests.season_score import one_season_score
 
     block = load_profile_from_yaml(PROFILES / f"{crop}.yaml")["climate_envelope"]
     source = fixture_source(place)
     region = BoundingBox(min_lon=0.0, min_lat=0.0, max_lon=1.0, max_lat=1.0)  # unused
     (subtropical,) = [s for s in block["gaez_seasons"] if s["name"] == "sub-tropical wheat"]
-    season = profile_season_score(subtropical, source, region, _TIME_RANGE)
+    season = one_season_score(subtropical, source, region, _TIME_RANGE)
     return float(np.nanmean(season.values))
 
 

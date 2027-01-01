@@ -63,11 +63,6 @@ def planting_windows(step_scores: np.ndarray, window: int) -> np.ndarray:
     return np.stack([np.roll(step_scores, -k, axis=0) for k in range(window)]).min(axis=0)
 
 
-def best_planting_window(step_scores: np.ndarray, window: int) -> np.ndarray:
-    """Best over 24 planting dates of the worst score in the next `window` half-months."""
-    return planting_windows(step_scores, window).max(axis=0)
-
-
 def _trapezoid(values: np.ndarray, limits: tuple[float, float, float, float]) -> np.ndarray:
     """Ecocrop's score: 0 outside the viable limits, 1 within the optimum, linear
     between; NaN stays NaN. Limits: viable min, optimal min, optimal max, viable max."""
