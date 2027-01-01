@@ -803,10 +803,20 @@ Over 4 records of change and 0 of no change:
 - In South Wollo and at Mt. Hinda Haswa the photographs show greening, but the NDVI fell.
 - Over the Tigray highlands as a whole, the sign agrees with the photographs, but the test finds no trend (p 0.14).
 
-The directions are the same under each sensor correction. Four records cannot choose a rule. Possible reasons for the disagreement, none of them tested yet:
+The directions are the same under each sensor correction. Four records cannot choose a rule. Possible reasons for the disagreement:
 - **A box holds more than what was photographed.** Des'a's 105,172 ha are about a quarter of its box.
 - **The two measure different things.** The photographs show woody cover in the dry season, while a year's NDVI follows crops, grass and that year's rain.
 - **The end years tilt the trend.** A span that starts or ends in an unusually wet or dry year leans that way.
+
+**Taking the rain out.** `--restrend` has the rules judge what each cell's rain does not explain (RESTREND: Evans & Geerken 2004; Wessels et al. 2007). It needs the region's CHIRPS v3 rain, which downloads once. A month is read about every 6 seconds, so 1985-2023 takes about 48 minutes; a stopped download goes on from where it stopped.
+
+```bash
+python scripts/ingest/download_chirps.py --region ethiopia
+python -m scripts.check_trend_rules --observations --region ethiopia --restrend
+python -m scripts.check_trend_rules --observations --region ethiopia --restrend --rain-window best --rain-fit log
+```
+
+`--rain-window` is `year` (each calendar year's rain, the default) or `best` (each cell's best-fitting window), and `--rain-fit` is `linear` (the default) or `log`. Under all four choices no record's trend turned to what was photographed (January 1, 2027), so rain alone does not explain the disagreement. [ARCHITECTURE.md](ARCHITECTURE.md) gives the figures. `prescribe` takes the same three options for its zones.
 
 ### Using the REST API
 

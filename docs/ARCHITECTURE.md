@@ -572,7 +572,7 @@ The repository's first four records come from published repeat photography (`fie
 
 - **What the rules saw.** Sign and size saw 1 of the 4 changes and 3 the wrong way. Significance and both missed all 4. The directions are the same under each sensor correction.
 - **Four records cannot choose a rule.** They do show that the satellite and the photographs disagree in three of the four places.
-- **Possible reasons, untested:**
+- **Possible reasons** (rain is tested below; the rest are not):
   - a box holds more than what was photographed (Des'a's 105,172 ha are about a quarter of its box);
   - photographs rate woody cover in the dry season, while a year's NDVI follows crops, grass and rain;
   - a span's end years tilt its trend.
@@ -580,6 +580,20 @@ The repository's first four records come from published repeat photography (`fie
   - Gera (Ango et al. 2020) gives no coordinates in its text.
   - Kuraz is grey literature, mixed in direction, with periods too short to judge.
   - Simien (Jacob et al. 2017) is mixed, at sites smaller than a cell.
+
+**With rain taken out** (`--restrend`; `core/imagery/restrend.py`). RESTREND (Evans & Geerken 2004; Wessels et al. 2007) fits each cell's yearly NDVI on its rain, and the rules judge what is left. Only cells whose NDVI rises significantly with rain are read. The rain is CHIRPS v3 (Funk et al. 2026, doi:10.1038/s41597-026-07096-4). Run on January 1, 2027, as median trend per year, with the cells read and p:
+
+| Record | Photographed | Calendar-year rain, linear | Calendar-year rain, log | Best window, linear | Best window, log |
+|---|---|---|---|---|---|
+| Tigray highlands | greening | +0.0015 (40, p 0.06) | +0.0015 (41, p 0.09) | +0.0015 (90, p 0.14) | +0.0014 (85, p 0.26) |
+| Des'a forest | browning | +0.0016 (8, p 0.06) | +0.0015 (8, p 0.048) | +0.0015 (22, p 0.22) | +0.0015 (19, p 0.22) |
+| South Wollo | greening | −0.0041 (4, p 0.30) | −0.0025 (6, p 0.76) | −0.0023 (7, p 0.76) | −0.0023 (7, p 0.95) |
+| Mt. Hinda Haswa | greening | not judged (0) | −0.0008 (1, p 0.16) | −0.0009 (1, p 0.13) | −0.0008 (1, p 0.16) |
+
+- **No direction changes.** Taking the rain out turns no record's trend to what was photographed, under any of the four choices. Rain alone does not explain the disagreement.
+- **Significance gains no hit.** With calendar-year rain on a log fit it calls Des'a greening (p 0.048), the wrong way.
+- **The cells differ from the table above,** so the two tables' slopes are not a before and after.
+- **The best window is chosen from 60,** and its p does not allow for the search: more cells pass by chance than the 5% level says.
 
 Nothing reads the records against the zones yet.
 
