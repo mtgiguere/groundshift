@@ -306,8 +306,9 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 ### Run tests
 
 ```bash
+python -m scripts.check          # formatting, lint and tests, as CI runs them: before every push
 pytest                           # full suite (unit + integration)
-pytest -m "not integration"      # what CI runs: no data files required
+pytest -m "not integration"      # the tests CI runs: no data files required
 pytest -m integration            # real data on disk; each test skips when its data is absent
 ```
 

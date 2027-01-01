@@ -58,7 +58,8 @@ addopts = "-v"
 pythonpath = ["."]
 
 [tool.coverage.run]
-source = ["groundshift"]
+source = ["groundshift", "scripts"]
+branch = true
 omit = ["tests/*"]
 
 [tool.coverage.report]
