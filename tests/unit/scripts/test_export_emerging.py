@@ -374,6 +374,58 @@ class TestTheTrendRule:
         module.main()
         assert (seen["trend_rule"], seen["trend_alpha"]) == ("significance", None)
 
+    def test_without_restrend_the_json_says_no_rain_was_taken_out(self):
+        data = _build_result_data(
+            "coffee", "ethiopia", _fake_opportunity(), gcms=GCMS, baseline="B"
+        )
+        assert data["restrend"] is None
+
+    def test_export_with_rain_taken_out_judges_the_residuals(self, tmp_path):
+        from unittest.mock import patch
+
+        from groundshift.core.imagery.restrend import RainChoice
+
+        seen = {}
+
+        def fake(describe_result, region, choice, alpha):
+            seen.update(region=region, choice=choice, alpha=alpha)
+            return describe_result
+
+        with patch("scripts.export_emerging.without_rain", side_effect=fake):
+            _, data = _export_with(tmp_path, restrend=RainChoice("best", "log"))
+        assert seen == {"region": "ethiopia", "choice": RainChoice("best", "log"), "alpha": 0.05}
+        assert data["restrend"].startswith("RESTREND: each cell's yearly NDVI less")
+        assert "the log of" in data["restrend"]
+
+    def test_the_script_passes_restrend_and_its_choices(self, monkeypatch, tmp_path):
+        import sys
+
+        import pytest
+
+        import scripts.export_emerging as module
+        from groundshift.core.imagery.restrend import RainChoice
+
+        seen = {}
+        monkeypatch.setattr(module, "export_emerging", lambda *a, **k: seen.update(k) or tmp_path)
+        argv = [
+            "export_emerging",
+            "--crop",
+            "coffee",
+            "--region",
+            "ethiopia",
+            "--imagery",
+            "landsat",
+        ]
+        monkeypatch.setattr(sys, "argv", [*argv, "--restrend", "--rain-fit", "log"])
+        module.main()
+        assert seen["restrend"] == RainChoice("year", "log")
+        monkeypatch.setattr(sys, "argv", argv)
+        module.main()
+        assert seen["restrend"] is None
+        monkeypatch.setattr(sys, "argv", [*argv, "--rain-window", "best"])
+        with pytest.raises(SystemExit, match="add --restrend"):
+            module.main()
+
     def test_the_script_takes_and_checks_the_clis_choice(self, monkeypatch, tmp_path):
         import sys
 

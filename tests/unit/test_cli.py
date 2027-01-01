@@ -2049,6 +2049,103 @@ class TestTrendRule:
                 _refuse_options_not_read(args)
 
 
+class TestRainTakenOut:
+    """--restrend: prescribe judges each zone on RESTREND's residuals, the Landsat
+    NDVI less what each year's rain explains (core/imagery/restrend.py)."""
+
+    def _run(self, *extra, describe_result=None, rain=None):
+        from groundshift.models.trend_result import TrendResult
+
+        seen = {}
+
+        def fake_without_rain(trend, monthly, choice, alpha):
+            seen.update(trend=trend, monthly=monthly, choice=choice, alpha=alpha)
+            return TrendResult(slope=trend.slope * 0 - 0.001, yearly=trend.yearly)
+
+        def fake_rain(region):
+            if rain is None:
+                raise FileNotFoundError(
+                    "CHIRPS file not found: run python scripts/ingest/download_chirps.py"
+                )
+            seen["region"] = region
+            return rain
+
+        with (
+            patch("groundshift.cli.trend_without_rain", side_effect=fake_without_rain),
+            patch("groundshift.cli.monthly_rain", side_effect=fake_rain),
+        ):
+            TestTrendRule()._run(*extra, describe_result=describe_result)
+        return seen
+
+    def _trend(self):
+        rule = TestTrendRule()
+        return rule._with_trend(rule._yearly())
+
+    def test_the_zones_are_judged_on_the_residuals(self, capsys):
+        seen = self._run("--imagery", "landsat", "--restrend", describe_result=self._trend(),
+                         rain="the rain")  # fmt: skip
+        assert seen["region"] == "ethiopia" and seen["monthly"] == "the rain"
+        assert (seen["choice"].window, seen["choice"].fit, seen["alpha"]) == (
+            "year",
+            "linear",
+            0.05,
+        )
+        out = capsys.readouterr().out
+        imagery = next(line for line in out.splitlines() if "imagery:" in line)
+        assert "RESTREND's residuals (calendar-year rain, linear fit; CHIRPS v3" in imagery
+        zones = [
+            line for line in out.splitlines() if "confidence=" in line and " 0 cells" not in line
+        ]
+        assert zones and all("trend -0.0010 NDVI/yr" in line for line in zones)
+
+    def test_its_choices_and_the_trend_level_are_passed(self):
+        seen = self._run(
+            "--imagery", "landsat", "--restrend", "--rain-window", "best", "--rain-fit", "log",
+            "--trend-alpha", "0.01", describe_result=self._trend(), rain="the rain",
+        )  # fmt: skip
+        assert (seen["choice"].window, seen["choice"].fit, seen["alpha"]) == ("best", "log", 0.01)
+
+    def test_without_it_the_trend_is_the_ndvis(self, capsys):
+        seen = self._run("--imagery", "landsat", describe_result=self._trend(), rain="the rain")
+        assert seen == {}
+        assert "RESTREND" not in capsys.readouterr().out
+
+    def test_no_rain_file_says_what_to_run(self):
+        with pytest.raises(SystemExit, match="Required data not found: CHIRPS.*download_chirps"):
+            self._run("--imagery", "landsat", "--restrend", describe_result=self._trend())
+
+    def test_a_trend_it_cannot_serve_says_why(self):
+        def refuse(trend, monthly, choice, alpha):
+            raise ValueError("taking the rain out reads each year's NDVI")
+
+        with (
+            patch("groundshift.cli.trend_without_rain", side_effect=refuse),
+            patch("groundshift.cli.monthly_rain", return_value="the rain"),
+            pytest.raises(SystemExit, match="--restrend: taking the rain out"),
+        ):
+            TestTrendRule()._run(
+                "--imagery", "landsat", "--restrend", describe_result=self._trend()
+            )
+
+    def test_without_landsat_it_is_refused(self):
+        with pytest.raises(SystemExit, match="--restrend.*--imagery landsat"):
+            self._run("--restrend")
+
+    def test_other_phases_refuse_it(self):
+        from groundshift.cli import _refuse_options_not_read
+
+        for phase in ("describe", "predict"):
+            argv = ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", phase]
+            args = build_arg_parser().parse_args([*argv, "--imagery", "landsat", "--restrend"])
+            with pytest.raises(SystemExit, match="--restrend.*prescribe"):
+                _refuse_options_not_read(args)
+
+    def test_rain_options_without_it_are_refused(self):
+        for option in (["--rain-window", "best"], ["--rain-fit", "log"]):
+            with pytest.raises(SystemExit, match="add --restrend"):
+                self._run("--imagery", "landsat", *option, describe_result=self._trend())
+
+
 class TestZoneEvidence:
     def test_it_shows_the_trend_floor_and_test_it_has(self):
         from groundshift.cli import _zone_evidence

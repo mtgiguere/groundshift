@@ -143,3 +143,82 @@ class TestTheTally:
             3, 1, 1, 1, 0,
         )  # fmt: skip
         assert test.missed == 1
+
+
+def _monthly_rain(per_year):
+    """Monthly rain (time, y, x) on the four cells, each year's total spread evenly
+    over its months: per_year maps a year to its total, the same in every cell."""
+    import pandas as pd
+
+    times = pd.date_range("1999-01-01", "2019-12-01", freq="MS")
+    values = np.array([per_year(t.year) / 12 for t in times], dtype=float)
+    return xr.DataArray(
+        np.broadcast_to(values[:, None, None], (times.size, 2, 2)).copy(),
+        dims=("time", "y", "x"),
+        coords={"time": times, "y": Y, "x": X},
+    )
+
+
+# A different rain total each year, with no trend in it.
+_RAIN = {int(y): 600 + 300 * np.sin(1.7 * y) for y in range(1990, 2030)}
+_WET = np.array([_RAIN[int(y)] for y in YEARS])
+
+
+class TestRainTakenOut:
+    # RESTREND (core/imagery/restrend.py): the rules judge what rain does not
+    # explain in each cell's NDVI.
+    def test_a_rise_that_was_only_rain_is_no_trend(self):
+        # Wetter years, later: the NDVI rises with the rain and with nothing else.
+        rain = {int(y): 400 + 15 * (y - 2000) + 60 * np.sin(1.7 * y) for y in YEARS}
+        rain.update({1999: 400.0})
+        ndvi = 0.2 + 0.0005 * np.array([rain[int(y)] for y in YEARS])
+        yearly = _yearly(ndvi, gap=0.0)
+        plain = check_record(yearly, _record(), RULES, 0.05)
+        taken_out = check_record(yearly, _record(), RULES, 0.05, rain=_monthly_rain(rain.get))
+        assert plain.verdicts["significance"] == "greening"
+        assert taken_out.verdicts["significance"] == "no trend"
+
+    def test_a_rise_beyond_the_rain_is_still_greening(self):
+        ndvi = 0.2 + 0.0004 * _WET + 0.004 * (YEARS - YEARS[0])
+        check = check_record(_yearly(ndvi), _record(), RULES, 0.05, rain=_monthly_rain(_RAIN.get))
+        assert check.verdicts["significance"] == "greening"
+        assert (check.explained, check.falls) == (4, 0)
+
+    def test_the_cells_rain_does_not_explain_are_left_out(self):
+        ndvi = 0.2 + 0.0004 * _WET + 0.004 * (YEARS - YEARS[0])
+        yearly = _yearly(ndvi, corrections=("region",))
+        flat = 0.3 + 0.01 * np.cos(2.3 * YEARS)
+        yearly.loc[{"y": 5.95}] = np.broadcast_to(flat[:, None], (YEARS.size, 2))
+        check = check_record(yearly, _record(), RULES, 0.05, rain=_monthly_rain(_RAIN.get))
+        assert (check.cells, check.explained) == (4, 2)
+        assert check.verdicts["significance"] == "greening"
+
+    def test_a_record_rain_explains_nowhere_is_not_judged(self):
+        flat = 0.3 + 0.01 * np.cos(2.3 * YEARS)
+        check = check_record(
+            _yearly(flat, gap=0.0), _record(), RULES, 0.05, rain=_monthly_rain(_RAIN.get)
+        )
+        assert check.verdicts == {}
+        assert check.skipped == "rain explains the NDVI of none of its 4 cells (0 fall with rain)"
+
+    def test_cells_greener_in_dry_years_are_counted(self):
+        check = check_record(
+            _yearly(0.6 - 0.0004 * _WET, gap=0.0), _record(), RULES, 0.05,
+            rain=_monthly_rain(_RAIN.get),
+        )  # fmt: skip
+        assert (check.explained, check.falls) == (0, 4)
+        assert "4 fall with rain" in check.skipped
+
+    def test_the_rain_is_fitted_on_the_records_own_years(self):
+        # NDVI greens with the rain from 2010 and browned with it before: fitted on
+        # all twenty years, the rain would explain none of it.
+        ndvi = np.where(YEARS >= 2010, 0.2 + 0.0004 * _WET, 0.68 - 0.0004 * _WET)
+        check = check_record(
+            _yearly(ndvi, gap=0.0), _record("vegetation_unchanged", (2010, 2019)), RULES, 0.05,
+            rain=_monthly_rain(_RAIN.get),
+        )  # fmt: skip
+        assert check.explained == 4
+
+    def test_without_rain_nothing_is_counted(self):
+        check = check_record(_yearly(_rising(0.004)), _record(), RULES, 0.05)
+        assert (check.explained, check.falls) == (None, None)
