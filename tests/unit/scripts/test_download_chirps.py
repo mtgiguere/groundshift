@@ -195,6 +195,15 @@ class TestMain:
         with pytest.raises(SystemExit, match="429.*months read so far are kept.*again"):
             dc.main(["--region", "ethiopia"])
 
+    def test_the_cause_of_a_failed_read_is_named(self, monkeypatch):
+        def failed(*args, **kwargs):
+            cause = RuntimeError("HTTP response code: 503")
+            raise rasterio.errors.RasterioIOError("Read failed.") from cause
+
+        monkeypatch.setattr(dc, "download_chirps", failed)
+        with pytest.raises(SystemExit, match="Read failed.*503"):
+            dc.main(["--region", "ethiopia"])
+
     def test_landsats_years_by_default(self, monkeypatch):
         seen = {}
         monkeypatch.setattr(

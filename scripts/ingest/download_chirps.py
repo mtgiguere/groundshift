@@ -182,8 +182,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         path = download_chirps(args.region, bbox, args.start, args.end, pause=args.pause)
     except RasterioIOError as exc:
+        cause = f" ({exc.__cause__})" if exc.__cause__ else ""
         raise SystemExit(
-            f"Stopped: {exc}. The months read so far are kept. Wait a while and run it "
+            f"Stopped: {exc}{cause}. The months read so far are kept. Wait a while and run it "
             "again to go on from there; a longer --pause asks the server less often."
         )
     print(f"Wrote {path}")
