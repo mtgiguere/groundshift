@@ -5,14 +5,16 @@ CHIRPS v3 (Climate Hazards Center InfraRed Precipitation with Stations, version
 0.05° pixels from 60°S to 60°N, monthly from 1981. Cite it as Funk et al. (2026),
 Scientific Data 13:718, doi:10.1038/s41597-026-07096-4, and its data repository,
 doi:10.15780/G2JQ0P. Its monthly global files are cloud-optimized GeoTIFFs, so
-only the region's window is read from each one: a month over Ethiopia in 1.7 s
-(December 2026). Where CHIRPS has no value (the sea) its files hold negative
-numbers; they are written as NaN.
+only the region's window is read from each one. Where
+CHIRPS has no value (the sea) its files hold negative numbers; they are written
+as NaN.
 
-Months are read two at a time by default (--workers). Read eight at a time, the
-server stopped taking our connections for a while (December 31, 2026). Each month
-read is kept in data/chirps/months/{region}/, so a stopped run picks up where it
-stopped. Once every month is in, they are written together to
+Months are read one at a time, with a pause between them (--pause, in seconds).
+The server limits how fast it is asked and publishes no figure: read two at a time
+without a pause, it gave eight months in about eight seconds and then answered 429,
+Too Many Requests (January 1, 2027). Each month read is kept in
+data/chirps/months/{region}/, so a stopped run picks up where it stopped. Once
+every month is in, they are written together to
 data/chirps/chirps_monthly_{region}.tif: one band a month, named "YYYY-MM", in mm,
 with the source, its citation and licence in the tags. The kept months then go.
 
@@ -24,14 +26,15 @@ The years default to Landsat's (1985-2023, scripts/ingest/download_landsat.py).
 
 Usage:
     python scripts/ingest/download_chirps.py --region ethiopia [--start 1985] [--end 2023]
-        [--workers 2]
+        [--pause 5]
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
-from concurrent.futures import ThreadPoolExecutor
+import time
 from datetime import date
 from pathlib import Path
 
@@ -51,7 +54,7 @@ ORIGIN = (-180.0, 60.0)
 RESOLUTION = 0.05
 _TOLERANCE = 1e-6  # the files give 0.05000000074505806 for 0.05
 FIRST_YEAR, LAST_YEAR = 1985, 2023
-_WORKERS = 2
+PAUSE = 5.0  # seconds between reads: a Groundshift choice
 CITATION = (
     "Funk C. et al. (2026), The Climate Hazards Center Infrared Precipitation with "
     "Stations, Version 3, Scientific Data 13:718, doi:10.1038/s41597-026-07096-4; "
@@ -105,9 +108,10 @@ def download_chirps(
     end: int = LAST_YEAR,
     dest_root: Path = DATA_DIR,
     url_template: str = URL_TEMPLATE,
-    workers: int = _WORKERS,
+    pause: float = PAUSE,
 ) -> Path:
-    """Read each month from start to end over bbox and write the region's file.
+    """Read each month from start to end over bbox, pause seconds apart, and write
+    the region's file.
     A file already there is kept as it is."""
     path = chirps_path(region, dest_root)
     if path.exists():
@@ -117,15 +121,15 @@ def download_chirps(
     kept.mkdir(parents=True, exist_ok=True)
     months = [(y, m) for y in range(start, end + 1) for m in range(1, 13)]
 
-    def one(year_month):
-        year, month = year_month
-        cached = kept / f"{year}-{month:02d}.npy"
-        if not cached.exists():
-            values = read_month(url_template.format(year=year, month=month), window)
-            np.save(cached, values)
-
-    with ThreadPoolExecutor(workers) as pool:
-        list(pool.map(one, months))
+    missing = [(y, m) for y, m in months if not (kept / f"{y}-{m:02d}.npy").exists()]
+    for i, (year, month) in enumerate(missing):
+        if i:
+            time.sleep(pause)
+        values = read_month(url_template.format(year=year, month=month), window)
+        # Renamed once whole, so a save cut off is never taken for a month.
+        part = kept / f"{year}-{month:02d}.part.npy"
+        np.save(part, values)
+        os.replace(part, kept / f"{year}-{month:02d}.npy")
     stack = np.stack([np.load(kept / f"{y}-{m:02d}.npy") for y, m in months])
     _write(path, stack, [f"{y}-{m:02d}" for y, m in months], bbox)
     shutil.rmtree(kept)
@@ -165,15 +169,23 @@ def _write(path: Path, stack: np.ndarray, names: list[str], bbox: list[float]) -
 
 
 def main(argv: list[str] | None = None) -> None:
+    from rasterio.errors import RasterioIOError
+
     parser = argparse.ArgumentParser(description="Download CHIRPS v3 monthly rain.")
     parser.add_argument("--region", default="ethiopia", choices=list(_REGISTRY))
     parser.add_argument("--start", type=int, default=FIRST_YEAR)
     parser.add_argument("--end", type=int, default=LAST_YEAR)
-    parser.add_argument("--workers", type=int, default=_WORKERS)
+    parser.add_argument("--pause", type=float, default=PAUSE, help="seconds between reads")
     args = parser.parse_args(argv)
     box = _REGISTRY[args.region]
     bbox = [box.min_lon, box.min_lat, box.max_lon, box.max_lat]
-    path = download_chirps(args.region, bbox, args.start, args.end, workers=args.workers)
+    try:
+        path = download_chirps(args.region, bbox, args.start, args.end, pause=args.pause)
+    except RasterioIOError as exc:
+        raise SystemExit(
+            f"Stopped: {exc}. The months read so far are kept. Wait a while and run it "
+            "again to go on from there; a longer --pause asks the server less often."
+        )
     print(f"Wrote {path}")
 
 
