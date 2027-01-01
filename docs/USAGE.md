@@ -816,7 +816,7 @@ python -m scripts.check_trend_rules --observations --region ethiopia --restrend
 python -m scripts.check_trend_rules --observations --region ethiopia --restrend --rain-window best --rain-fit log
 ```
 
-`--rain-window` is `year` (each calendar year's rain, the default) or `best` (each cell's best-fitting window), and `--rain-fit` is `linear` (the default) or `log`. Under all four choices no record's trend turned to what was photographed (January 1, 2027), so rain alone does not explain the disagreement. [ARCHITECTURE.md](ARCHITECTURE.md) gives the figures. `prescribe` takes the same three options for its zones.
+`--rain-window` is `year` (each calendar year's rain, the default) or `best` (each cell's best-fitting window of 60, its p allowing for the search), and `--rain-fit` is `linear` (the default) or `log`. The report gives the same cells' trend with the rain in and out. Under all four choices no judged record's trend turned to what was photographed (January 1, 2027), so rain alone does not explain the disagreement. [ARCHITECTURE.md](ARCHITECTURE.md) gives the figures. `prescribe` takes the same three options for its zones.
 
 ### Using the REST API
 
