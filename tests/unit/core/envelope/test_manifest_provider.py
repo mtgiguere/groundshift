@@ -32,7 +32,7 @@ def _write(path: Path, data: np.ndarray, bounds=_BOUNDS, crs=4326, nodata=None) 
         width=width,
         count=1,
         dtype="float32",
-        crs=CRS.from_epsg(crs),
+        crs=None if crs is None else CRS.from_epsg(crs),
         transform=from_bounds(*bounds, width, height),
         nodata=nodata,
     ) as dst:
@@ -136,6 +136,19 @@ def test_data_that_does_not_cover_the_region_is_refused(org, elevation):
         _provider(_manifest(org), elevation).monthly(REGION, None)
 
 
+def test_data_with_no_values_over_the_region_is_refused(org, elevation):
+    # Its box covers the region, and every cell there is missing.
+    _org_data(org, prec=np.full((20, 20), -9999.0), nodata=-9999.0)
+    with pytest.raises(ValueError, match="prec_01.tif does not cover"):
+        _provider(_manifest(org), elevation).monthly(REGION, None)
+
+
+def test_data_that_does_not_say_where_it_is_is_refused(org, elevation):
+    _org_data(org, crs=None)
+    with pytest.raises(ValueError, match="no coordinate reference system"):
+        _provider(_manifest(org), elevation).monthly(REGION, None)
+
+
 def test_a_missing_file_names_the_file(org, elevation):
     _org_data(org)
     (org / "prec_07.tif").unlink()
@@ -165,6 +178,20 @@ def test_kelvin_labelled_as_celsius_is_caught(org, elevation):
     _org_data(org, tmin=285.15, tmax=299.15)
     with pytest.raises(ValueError, match="Kelvin"):
         _provider(_manifest(org), elevation).monthly(REGION, None)
+
+
+def test_temperatures_too_cold_to_be_real_are_caught(org, elevation):
+    _org_data(org, tmin=-100.0)
+    with pytest.raises(ValueError, match=r"tmin falls to -100\.0 °C.*check units.temperature"):
+        _provider(_manifest(org), elevation).monthly(REGION, None)
+
+
+def test_rain_too_heavy_to_be_real_is_caught(org, elevation):
+    # Monthly totals labelled as daily: 200 mm a month becomes 200 mm every day.
+    _org_data(org, prec=200.0)
+    text = _MANIFEST.replace("mm/month", "mm/day")
+    with pytest.raises(ValueError, match="6200 mm in a month.*check units.precipitation"):
+        _provider(_manifest(org, text), elevation).monthly(REGION, None)
 
 
 def test_swapped_minimum_and_maximum_are_caught(org, elevation):

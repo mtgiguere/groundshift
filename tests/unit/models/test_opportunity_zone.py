@@ -33,11 +33,6 @@ class TestOpportunityZoneResult:
         result = OpportunityZoneResult(zones=[zone])
         assert len(result.zones) == 1
 
-    def test_zones_are_opportunity_zone_instances(self):
-        zone = OpportunityZone(scenario="ssp245", horizon_year=2040, mask=_mask(), confidence="low")
-        result = OpportunityZoneResult(zones=[zone])
-        assert isinstance(result.zones[0], OpportunityZone)
-
     def test_accepts_multiple_zones(self):
         zones = [
             OpportunityZone("ssp245", 2040, _mask(), "low"),

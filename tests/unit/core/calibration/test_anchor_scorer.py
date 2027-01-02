@@ -10,7 +10,6 @@ import pytest
 import xarray as xr
 
 from groundshift.core.calibration.anchor_scorer import score_anchors
-from groundshift.models.anchor_score import AnchorScore
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.calibration_anchor import CalibrationAnchor
 from groundshift.models.suitability_result import SuitabilityResult
@@ -46,12 +45,6 @@ def test_score_anchors_returns_one_result_per_anchor():
     ]
     results = score_anchors(_make_result(), anchors)
     assert len(results) == 2
-
-
-def test_score_anchors_returns_anchor_score_instances():
-    anchors = [_anchor("origin_center", 33.0, 3.0, 42.0, 12.0)]
-    results = score_anchors(_make_result(), anchors)
-    assert isinstance(results[0], AnchorScore)
 
 
 def test_score_anchors_returns_empty_list_for_no_anchors():

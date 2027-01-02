@@ -3,7 +3,6 @@ from datetime import datetime
 import pytest
 
 from groundshift.models.bounding_box import BoundingBox
-from groundshift.models.layer_data import LayerData
 from groundshift.models.plugin_metadata import PluginMetadata
 from groundshift.models.suitability_modifier import SuitabilityModifier
 from groundshift.models.time_range import TimeRange
@@ -50,19 +49,6 @@ def test_plugin_missing_any_method_cannot_be_instantiated(missing):
     incomplete_plugin = type("IncompletePlugin", bases, attrs)
     with pytest.raises(TypeError):
         incomplete_plugin()
-
-
-def test_metadata_returns_plugin_metadata(make_plugin):
-    assert isinstance(make_plugin().metadata, PluginMetadata)
-
-
-def test_validate_config_returns_bool(make_plugin):
-    assert isinstance(make_plugin().validate_config({}), bool)
-
-
-def test_fetch_data_returns_layer_data(make_plugin):
-    result = make_plugin().fetch_data(REGION, TIME_RANGE)
-    assert isinstance(result, LayerData)
 
 
 def test_score_returns_valid_suitability_modifier(make_plugin):

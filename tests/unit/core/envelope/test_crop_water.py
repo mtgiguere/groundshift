@@ -273,6 +273,12 @@ def test_the_reference_balance_settles_however_long_it_takes_and_keeps_its_snow(
     assert again.snow == pytest.approx(ref.snow, abs=0.01)
 
 
+def test_a_balance_that_never_settles_stops_after_ten_years():
+    # A soil far too deep to fill, gaining 1 mm a day: 365 mm more each year.
+    ref = SoilWater(capacity_mm=10_000.0, depletion=0.55).reference(_weather(pr=5.0, et0=4.0))
+    assert ref.water[0, -1] == pytest.approx(3650.0)
+
+
 def test_seasons_are_scored_for_each_start_and_each_cell():
     pr = np.stack([np.full(365, 10.0), np.zeros(365)])
     weather = DailyWeather(

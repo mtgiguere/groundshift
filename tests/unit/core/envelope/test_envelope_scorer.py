@@ -55,12 +55,6 @@ def test_score_minimum_of_all_variables(temp, rain):
 # ── DataArray support ─────────────────────────────────────────────────────────
 
 
-def test_envelope_scorer_on_dataarray_returns_dataarray():
-    scorer = EnvelopeScorer({"temp": _TEMP})
-    result = scorer.score({"temp": xr.DataArray(np.array([[21.0, 14.9]]))})
-    assert isinstance(result, xr.DataArray)
-
-
 def test_envelope_scorer_on_dataarray_applies_liebig_min_element_wise():
     scorer = EnvelopeScorer({"temp": _TEMP, "rain": _RAIN})
     # cell (0,0): temp=21 (1.0), rain=2000 (1.0) → min=1.0

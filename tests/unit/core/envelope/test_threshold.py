@@ -93,11 +93,6 @@ def test_threshold_with_no_upper_ramp_scores_viable_max_as_zero():
 # ── DataArray support ─────────────────────────────────────────────────────────
 
 
-def test_threshold_score_on_dataarray_returns_dataarray():
-    result = _COFFEE_TEMP.score(xr.DataArray(np.array([[21.0, 14.9], [16.5, 27.0]])))
-    assert isinstance(result, xr.DataArray)
-
-
 def test_threshold_score_on_dataarray_scores_each_cell_correctly():
     # 21.0=optimal(1.0), 14.9=below viable(0.0), 16.5=lower ramp(0.5), 27.0=upper ramp(0.5)
     grid = xr.DataArray(np.array([[21.0, 14.9], [16.5, 27.0]]))

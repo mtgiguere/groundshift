@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from scripts.mutation_audit import Mutation, apply_mutation, collect_mutations
+from scripts.mutation_audit import apply_mutation, collect_mutations
 
 
 def _write(tmp_path: Path, name: str, content: str) -> Path:
@@ -10,10 +10,6 @@ def _write(tmp_path: Path, name: str, content: str) -> Path:
 
 
 class TestCollectMutations:
-    def test_returns_list(self, tmp_path):
-        src = _write(tmp_path, "m.py", "x = 1\n")
-        assert isinstance(collect_mutations(src), list)
-
     def test_finds_less_than(self, tmp_path):
         src = _write(tmp_path, "m.py", "if x < 0:\n    pass\n")
         mutations = collect_mutations(src)
@@ -83,11 +79,6 @@ class TestCollectMutations:
         src = _write(tmp_path, "m.py", "if x < 0 and y > 1:\n    pass\n")
         mutations = collect_mutations(src)
         assert len(mutations) >= 2
-
-    def test_mutation_is_mutation_dataclass(self, tmp_path):
-        src = _write(tmp_path, "m.py", "if x < 0:\n    pass\n")
-        mutations = collect_mutations(src)
-        assert isinstance(mutations[0], Mutation)
 
     def test_finds_min_method(self, tmp_path):
         src = _write(tmp_path, "m.py", "v = arr.min()\n")

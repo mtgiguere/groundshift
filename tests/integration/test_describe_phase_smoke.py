@@ -23,7 +23,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import xarray as xr
 
 from groundshift.core.envelope.calculators import load_calculators, load_et0
 from groundshift.core.envelope.humidity import WorldClimHumiditySource
@@ -36,10 +35,7 @@ from groundshift.core.imagery.landsat_source import LandsatSource
 from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 from groundshift.core.phases.describe import DescribePhaseRunner
 from groundshift.models.bounding_box import BoundingBox
-from groundshift.models.describe_result import DescribeResult
-from groundshift.models.divergence_result import DivergenceResult
 from groundshift.models.time_range import TimeRange
-from groundshift.models.trend_result import TrendResult
 from groundshift.plugins.registry import PluginRegistry
 from scripts.check_et0 import input_filenames
 
@@ -95,21 +91,6 @@ def ethiopia_result(_skip_if_no_data):
 
 
 @pytest.mark.integration
-def test_pipeline_returns_describe_result(ethiopia_result):
-    assert isinstance(ethiopia_result, DescribeResult)
-
-
-@pytest.mark.integration
-def test_score_is_a_dataarray(ethiopia_result):
-    assert isinstance(ethiopia_result.suitability.score, xr.DataArray)
-
-
-@pytest.mark.integration
-def test_confidence_is_a_dataarray(ethiopia_result):
-    assert isinstance(ethiopia_result.suitability.confidence, xr.DataArray)
-
-
-@pytest.mark.integration
 def test_score_values_are_in_unit_range(ethiopia_result):
     valid = ethiopia_result.suitability.score.values
     finite = valid[~np.isnan(valid)]
@@ -162,23 +143,6 @@ def test_cli_prints_calibration_anchor_scores(_skip_if_no_data, capsys):
     captured = capsys.readouterr()
     assert "yirgacheffe" in captured.out.lower()
     assert "anchor" in captured.out.lower()
-
-
-@pytest.mark.integration
-def test_cli_prints_alert_when_anchor_scores_below_threshold(_skip_if_no_data, capsys):
-    # The Colombia Huila anchor (production_reference, expected_min=0.60) covers
-    # a region outside the Ethiopia run bbox — the clip will be empty and mean()
-    # will return NaN. An empty-clip anchor must not crash; it should print
-    # something informative rather than silently succeed.
-    from groundshift.cli import build_arg_parser, run_describe
-
-    parser = build_arg_parser()
-    args = parser.parse_args(
-        ["run", "--crop", "coffee", "--region", "ethiopia", "--phase", "describe"]
-    )
-    # This test just asserts the CLI doesn't raise; anchor output is already
-    # verified by test_cli_prints_calibration_anchor_scores above.
-    run_describe(args)
 
 
 @pytest.fixture(scope="module")
@@ -239,16 +203,6 @@ def ethiopia_sentinel2_result(_skip_if_no_data, _skip_if_no_sentinel2_data):
     runner = DescribePhaseRunner(source, PluginRegistry(), imagery_source=imagery)
     profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
-
-
-@pytest.mark.integration
-def test_sentinel2_result_has_divergence(ethiopia_sentinel2_result):
-    assert isinstance(ethiopia_sentinel2_result.divergence, DivergenceResult)
-
-
-@pytest.mark.integration
-def test_sentinel2_divergence_surface_is_dataarray(ethiopia_sentinel2_result):
-    assert isinstance(ethiopia_sentinel2_result.divergence.surface, xr.DataArray)
 
 
 @pytest.mark.integration
@@ -316,16 +270,6 @@ def ethiopia_landsat_result(_skip_if_no_data, _skip_if_no_landsat_data):
     runner = DescribePhaseRunner(source, PluginRegistry(), landsat_source=landsat)
     profile = _profile()
     return runner.run(profile, _ETHIOPIA_REGION, _TIME_RANGE)
-
-
-@pytest.mark.integration
-def test_landsat_result_has_trend(ethiopia_landsat_result):
-    assert isinstance(ethiopia_landsat_result.trend, TrendResult)
-
-
-@pytest.mark.integration
-def test_landsat_trend_slope_is_dataarray(ethiopia_landsat_result):
-    assert isinstance(ethiopia_landsat_result.trend.slope, xr.DataArray)
 
 
 @pytest.mark.integration

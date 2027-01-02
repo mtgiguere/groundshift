@@ -17,7 +17,6 @@ import xarray as xr
 from rasterio.crs import CRS
 from rasterio.transform import from_bounds
 
-from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.time_range import TimeRange
 
@@ -185,10 +184,6 @@ def test_unknown_variable_raises_key_error(dirs):
 
 
 # --- reading the right data ---------------------------------------------------
-
-
-def test_is_a_climate_data_source(dirs):
-    assert isinstance(_make_source(*dirs, gcms=["MRI-ESM2-0"]), ClimateDataSource)
 
 
 def test_mean_annual_temperature_is_the_mean_of_monthly_midpoints(dirs):

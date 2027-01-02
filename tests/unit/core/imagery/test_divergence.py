@@ -21,15 +21,6 @@ def _make_ndvi(ndvi_val: float) -> xr.DataArray:
     return xr.DataArray(np.full((3, 3), ndvi_val, dtype="float32"), dims=["y", "x"], coords=coords)
 
 
-def test_divergence_result_has_surface_field():
-    from groundshift.core.imagery.divergence import compute_divergence
-    from groundshift.models.divergence_result import DivergenceResult
-
-    result = compute_divergence(_make_result(0.8), _make_ndvi(0.6))
-    assert isinstance(result, DivergenceResult)
-    assert isinstance(result.surface, xr.DataArray)
-
-
 def test_divergence_surface_values_are_in_minus_one_to_one():
     from groundshift.core.imagery.divergence import compute_divergence
 

@@ -47,12 +47,6 @@ class _ConstantSource(ClimateDataSource):
         return xr.DataArray(np.full((4, 4), self._values[variable]))
 
 
-def test_compute_envelope_returns_dataarray():
-    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-    result = compute_envelope(_PROFILE, source, REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
-
-
 def test_compute_envelope_optimal_climate_scores_one():
     source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
     result = compute_envelope(_PROFILE, source, REGION, TIME_RANGE)

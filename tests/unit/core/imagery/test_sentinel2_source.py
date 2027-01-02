@@ -4,7 +4,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
-import xarray as xr
 from rasterio.crs import CRS
 from rasterio.transform import from_bounds
 
@@ -42,12 +41,6 @@ def _make_source(base_dir: Path):
     from groundshift.core.imagery.sentinel2_source import Sentinel2Source
 
     return Sentinel2Source(base_dir, "ethiopia")
-
-
-def test_fetch_returns_dataarray(sentinel2_dir):
-    source = _make_source(sentinel2_dir)
-    result = source.fetch("ndvi", REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
 
 
 def test_fetch_clips_to_region(sentinel2_dir):

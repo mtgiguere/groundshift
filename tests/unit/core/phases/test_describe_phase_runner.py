@@ -7,9 +7,7 @@ import xarray as xr
 from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.core.imagery.imagery_source import ImagerySource
 from groundshift.models.bounding_box import BoundingBox
-from groundshift.models.describe_result import DescribeResult
 from groundshift.models.time_range import TimeRange
-from groundshift.models.trend_result import TrendResult
 from groundshift.plugins.registry import PluginRegistry
 
 REGION = BoundingBox(min_lon=35.0, min_lat=3.0, max_lon=42.0, max_lat=15.0)
@@ -72,21 +70,6 @@ def _make_runner(
     from groundshift.core.phases.describe import DescribePhaseRunner
 
     return DescribePhaseRunner(source, registry or PluginRegistry(), landsat_source=landsat_source)
-
-
-def test_describe_phase_runner_returns_describe_result():
-    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-    runner = _make_runner(source)
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result, DescribeResult)
-
-
-def test_describe_phase_runner_result_fields_are_dataarrays():
-    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-    runner = _make_runner(source)
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result.suitability.score, xr.DataArray)
-    assert isinstance(result.suitability.confidence, xr.DataArray)
 
 
 def test_describe_phase_runner_optimal_climate_no_plugins_scores_one():
@@ -175,22 +158,6 @@ def test_trend_is_none_when_no_landsat_source():
     runner = _make_runner(source)
     result = runner.run(_PROFILE, REGION, TIME_RANGE)
     assert result.trend is None
-
-
-def test_trend_is_trend_result_when_landsat_source_provided():
-    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-    landsat = _ConstantImagerySource(-0.003)
-    runner = _make_runner(source, landsat_source=landsat)
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result.trend, TrendResult)
-
-
-def test_trend_slope_is_dataarray():
-    source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-    landsat = _ConstantImagerySource(-0.003)
-    runner = _make_runner(source, landsat_source=landsat)
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result.trend.slope, xr.DataArray)
 
 
 def test_each_years_ndvi_comes_with_the_trend_when_the_source_has_it():

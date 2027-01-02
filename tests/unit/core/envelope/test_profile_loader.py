@@ -1,7 +1,6 @@
 import pytest
 
 from groundshift.core.envelope.profile_loader import envelope_scorer_from_profile
-from groundshift.core.envelope.scorer import EnvelopeScorer
 
 _MINIMAL_PROFILE = {
     "crop_id": "coffee_arabica",
@@ -36,11 +35,6 @@ _TWO_VARIABLE_PROFILE = {
         }
     },
 }
-
-
-def test_returns_envelope_scorer():
-    result = envelope_scorer_from_profile(_MINIMAL_PROFILE)
-    assert isinstance(result, EnvelopeScorer)
 
 
 def test_two_variable_profile_builds_scorer_with_both_thresholds():

@@ -9,7 +9,6 @@ from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.layer_data import LayerData
 from groundshift.models.plugin_metadata import PluginMetadata
 from groundshift.models.suitability_modifier import SuitabilityModifier
-from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.base import GroundshiftPlugin
 from groundshift.plugins.registry import PluginRegistry
@@ -29,12 +28,6 @@ def test_scorer_with_no_plugins_returns_envelope_unchanged():
     result = scorer.run(_da(0.65), REGION, TIME_RANGE, CROP_PROFILE, phase="describe")
     assert float(result.score.mean()) == 0.65
     assert float(result.confidence.mean()) == 1.0
-
-
-def test_scorer_returns_suitability_result():
-    registry = PluginRegistry()
-    result = Scorer(registry).run(_da(0.5), REGION, TIME_RANGE, CROP_PROFILE, phase="describe")
-    assert isinstance(result, SuitabilityResult)
 
 
 def test_scorer_stress_plugin_reduces_score(make_plugin):

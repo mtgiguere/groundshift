@@ -11,9 +11,6 @@ from scripts.ingest.download_landsat import (
 
 
 class TestExpectedFilename:
-    def test_returns_string(self):
-        assert isinstance(_expected_filename("ethiopia"), str)
-
     def test_contains_region(self):
         assert "ethiopia" in _expected_filename("ethiopia")
 

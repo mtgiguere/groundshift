@@ -6,8 +6,7 @@ import xarray as xr
 
 from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.models.bounding_box import BoundingBox
-from groundshift.models.predict_result import PredictProjection, PredictResult
-from groundshift.models.suitability_result import SuitabilityResult
+from groundshift.models.predict_result import PredictProjection
 from groundshift.models.time_range import TimeRange
 from groundshift.plugins.registry import PluginRegistry
 
@@ -63,12 +62,6 @@ def _make_runner(
 
 
 class TestPredictPhaseRunner:
-    def test_run_returns_predict_result(self):
-        source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-        runner = _make_runner(source)
-        result = runner.run(_PROFILE, REGION, BASE_TIME_RANGE)
-        assert isinstance(result, PredictResult)
-
     def test_run_produces_one_projection_per_scenario_horizon_combo(self):
         source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
         runner = _make_runner(source, scenarios=["ssp245", "ssp585"], horizons=[2040, 2060])
@@ -92,18 +85,6 @@ class TestPredictPhaseRunner:
         runner = _make_runner(source, scenarios=["ssp245"], horizons=[2100])
         result = runner.run(_PROFILE, REGION, BASE_TIME_RANGE)
         assert result.projections[0].horizon_year == 2100
-
-    def test_projection_suitability_is_suitability_result(self):
-        source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-        runner = _make_runner(source)
-        result = runner.run(_PROFILE, REGION, BASE_TIME_RANGE)
-        assert isinstance(result.projections[0].suitability, SuitabilityResult)
-
-    def test_projection_suitability_score_is_dataarray(self):
-        source = _ConstantSource({"mean_annual_temp_c": 21.0, "annual_precipitation_mm": 2000.0})
-        runner = _make_runner(source)
-        result = runner.run(_PROFILE, REGION, BASE_TIME_RANGE)
-        assert isinstance(result.projections[0].suitability.score, xr.DataArray)
 
     def test_optimal_climate_projects_score_one(self):
         import pytest

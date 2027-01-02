@@ -140,8 +140,8 @@ def test_source_reads_the_months_once_per_region():
 def test_threads_asking_at_once_read_the_months_once():
     # A profile's seasons are scored in threads (climate_envelope.py): the first
     # reads the months, the others wait for them rather than reading them again.
-    import threading
     import time
+    from concurrent.futures import ThreadPoolExecutor
 
     class _Slow(_FakeProvider):
         def monthly(self, region, time_range):
@@ -151,11 +151,10 @@ def test_threads_asking_at_once_read_the_months_once():
     provider = _Slow(SOUTHERN)
     source = _source(provider)
     args = ("mean_annual_temp_c", _region(), _time_range())
-    threads = [threading.Thread(target=source.fetch, args=args) for _ in range(4)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with ThreadPoolExecutor(4) as pool:
+        asked = [pool.submit(source.fetch, *args) for _ in range(4)]
+    for one in asked:
+        one.result()  # raises what its thread raised
     assert provider.calls == 1
 
 
@@ -164,17 +163,22 @@ def test_season_scores_computed_at_once_are_capped(monkeypatch):
     # (seasons, climate models) only so many run together.
     import threading
     import time
+    from concurrent.futures import ThreadPoolExecutor
 
     from groundshift.core.envelope import monthly_source
     from groundshift.core.envelope.monthly import Calculator
 
     monkeypatch.setattr(monthly_source, "_computing", threading.BoundedSemaphore(2))
     lock, running, most = threading.Lock(), [0], [0]
+    # Nobody goes on until two are in together, however slow the machine; the sleep
+    # after it leaves time for a third, were one let in.
+    together = threading.Barrier(2, timeout=30)
 
     def busy(climate):
         with lock:
             running[0] += 1
             most[0] = max(most[0], running[0])
+        together.wait()
         time.sleep(0.1)
         with lock:
             running[0] -= 1
@@ -182,11 +186,10 @@ def test_season_scores_computed_at_once_are_capped(monkeypatch):
 
     source = _source(_FakeProvider(SOUTHERN))
     args = (Calculator(busy, "busy"), _region(), _time_range())
-    threads = [threading.Thread(target=source.compute, args=args) for _ in range(6)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with ThreadPoolExecutor(6) as pool:
+        asked = [pool.submit(source.compute, *args) for _ in range(6)]
+    for one in asked:
+        one.result()
     assert most[0] == 2
 
 

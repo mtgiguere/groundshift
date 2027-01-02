@@ -75,10 +75,10 @@ def test_no_radiation_in_polar_night_and_full_day_in_polar_summer():
 # --- Hargreaves (Eq. 52) ------------------------------------------------------
 
 
-def test_hargreaves_equation():
-    # FAO-56 Eq. 52: ET0 = 0.0023 (Tmean + 17.8) (Tmax - Tmin)^0.5 Ra, Ra in mm/day.
-    expected = 0.0023 * (22.5 + 17.8) * 15**0.5 * 15.0
-    assert hargreaves_et0(15.0, 30.0, 15.0) == pytest.approx(expected)
+def test_hargreaves_gives_fao_56s_example_20():
+    # Lyon in July, 45°43'N: Tmin 14.8, Tmax 26.6 °C, Ra 40.55 MJ m-2 day-1. "the
+    # Hargreaves equation (Equation 52) predicts ETo = 5.0 mm/day".
+    assert hargreaves_et0(14.8, 26.6, 0.408 * 40.55) == pytest.approx(5.0, abs=0.05)
 
 
 def test_hargreaves_never_negative_in_extreme_cold():
@@ -103,6 +103,12 @@ def _climate(tmin=_TMIN, tmax=_TMAX, latitude: float = 9.0) -> MonthlyClimate:
     return MonthlyClimate(
         tmin=_cell(tmin, latitude), tmax=_cell(tmax, latitude), prec=_cell([0] * 12, latitude)
     )
+
+
+def test_hargreaves_over_a_july_in_lyon():
+    # FAO-56's Example 20 again, from its latitude: 5.0 mm/day over 31 days.
+    lyon = hargreaves_monthly(_climate([14.8] * 12, [26.6] * 12, latitude=45.72)).squeeze().values
+    assert lyon[6] == pytest.approx(5.0 * 31, abs=0.05 * 31)
 
 
 def test_hargreaves_months_are_the_daily_rate_on_the_15th_times_the_days_in_the_month():
@@ -413,8 +419,8 @@ def test_worldclim_inputs_are_converted_to_the_equations_units(tmp_path):
 
 
 def test_threads_asking_at_once_read_the_held_inputs_once(tmp_path, monkeypatch):
-    import threading
     import time
+    from concurrent.futures import ThreadPoolExecutor
 
     for month in range(1, 13):
         for variable, value in (("srad", 22650.0), ("wind", 3.2), ("vapr", 2.0)):
@@ -433,11 +439,8 @@ def test_threads_asking_at_once_read_the_held_inputs_once(tmp_path, monkeypatch)
         return original(*a)
 
     monkeypatch.setattr(data._normals, "read", slow)
-    threads = [threading.Thread(target=data.read, args=(region,)) for _ in range(4)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(data.read, [region] * 4))  # raises what a thread raised
     assert sorted(reads) == ["srad", "wind"]
 
 
