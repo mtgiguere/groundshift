@@ -29,6 +29,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import csv
 import re
 import urllib.request
@@ -219,4 +220,7 @@ def download_gaez_tables(dest_dir: Path = DATA_DIR) -> None:
 
 
 if __name__ == "__main__":
+    # No options; the parser answers --help, and refuses what it does not know,
+    # before anything is downloaded.
+    argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip()).parse_args()
     download_gaez_tables()

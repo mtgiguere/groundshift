@@ -70,7 +70,7 @@ _WINTER_BELTS = {
 
 
 @pytest.fixture(scope="module")
-def winter_test():
+def winter_test(score):  # score skips when the data is missing
     """GAEZ v4's winter-wheat test alone, on WorldClim 1981-2000."""
     from groundshift.cli import baseline_source
     from groundshift.core.envelope.winter import WinterSeason
@@ -131,7 +131,7 @@ def test_winter_rain_lands_score_on_the_rain_their_wheat_grows_in(score, bbox):
 
 
 @pytest.fixture(scope="module")
-def subtropical_test():
+def subtropical_test(score):  # score skips when the data is missing
     """GAEZ v4's sub-tropical wheat alone, with its thermal climates, on WorldClim 1981-2000."""
     from tests.season_score import one_season_score
 

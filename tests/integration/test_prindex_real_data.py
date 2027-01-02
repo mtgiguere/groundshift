@@ -36,14 +36,17 @@ def frame():
         return pd.read_csv(f, usecols=cols, dtype=str, keep_default_na=False)
 
 
+@pytest.mark.integration
 def test_the_global_share_is_prindex_s_23_percent(frame):
     assert round(100 * insecure_share(frame, weight="PRINDEX_WT_global")) == 23
 
 
+@pytest.mark.integration
 def test_madagascar_is_prindex_s_19_percent(frame):
     madagascar = frame[frame["ISO_Alpha_3_code"] == "MDG"]
     assert round(100 * insecure_share(madagascar)) == 19
 
 
+@pytest.mark.integration
 def test_108_countries(frame):
     assert frame["ISO_Alpha_3_code"].nunique() == 108

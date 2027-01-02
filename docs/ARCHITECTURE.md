@@ -192,7 +192,7 @@ groundshift/
 │   │                                    #   era5, gaez, monfreda, context, sentinel2, landsat, plugin_data,
 │   │                                    #   results/emerging (read by the API)
 ├── docs/                                # ARCHITECTURE.md (this file), PLUGIN.md, USAGE.md
-├── .github/workflows/ci.yml             # ruff, the unit and science tests, pip-audit
+├── .github/workflows/ci.yml             # scripts/check.py (ruff, the unit and science tests; Linux and Windows), pip-audit
 ├── pyproject.toml
 └── README.md
 ```

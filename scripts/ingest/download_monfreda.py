@@ -20,6 +20,7 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -99,4 +100,7 @@ def download_monfreda(dest_dir: Path = DATA_DIR, profiles_dir: Path = PROFILES_D
 
 
 if __name__ == "__main__":
+    # No options; the parser answers --help, and refuses what it does not know,
+    # before anything is downloaded.
+    argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip()).parse_args()
     download_monfreda()
