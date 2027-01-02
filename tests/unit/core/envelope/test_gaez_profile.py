@@ -124,6 +124,12 @@ class TestTypeA:
         v = np.array([0.80, 0.85, 0.875, 0.90, 0.91])
         np.testing.assert_allclose(type_a(v, 0.85, 0.9, 0.9, at_most=True), [1, 1, 0.875, 0.75, 0])
 
+    def test_one_threshold_for_optimum_and_sub_optimum_is_a_step_to_the_lower_line(self):
+        v = np.array([0.5, 0.6, 0.65, 0.7, 0.8])
+        np.testing.assert_allclose(
+            type_a(v, 0.7, 0.7, 0.6, at_most=False), [0, 0, 0.375, 1, 1], atol=1e-12
+        )
+
     def test_missing_stays_missing(self):
         assert np.isnan(type_a(np.array([np.nan]), 0.7, 0.6, 0.6, at_most=False)[0])
 

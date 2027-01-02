@@ -85,6 +85,14 @@ class TestAreaOnGrid:
         np.testing.assert_allclose(hectares.values, np.full((2, 2), 100.0))
         np.testing.assert_allclose(quality.values, np.full((2, 2), 0.75))
 
+    def test_a_grid_finer_one_way_and_coarser_the_other_is_refused(self):
+        ha, q = _native(np.ones((4, 4)))
+        grid = _grid(2, 2, _STEP)
+        grid = grid.assign_coords(x=grid.x.values[0] + np.array([0, 0.5 * _STEP]))
+        grid = grid.assign_coords(y=grid.y.values[0] - np.array([0, 2 * _STEP]))
+        with pytest.raises(ValueError, match="finer than the crop map on one axis"):
+            area_on_grid(ha, q, grid)
+
     def test_a_grid_of_one_cell_on_an_axis_is_refused(self):
         ha, q = _native(np.ones((2, 2)))
         with pytest.raises(ValueError, match="at least two cells"):

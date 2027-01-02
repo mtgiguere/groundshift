@@ -235,3 +235,10 @@ class TestTheYardsticks:
         assert judge.evidence(ZONE).test.s == 190  # a steady rise: every pair rises
         shuffled = judge.shuffled(order).evidence(ZONE).test
         assert shuffled.s == mann_kendall(YEARS, _rising(0.004)[order]).s
+
+
+def test_another_correction_cannot_be_judged_without_the_yearly_file():
+    slope = xr.DataArray(np.full((Y.size, X.size), 0.001), dims=("y", "x"), coords={"y": Y, "x": X})
+    judge = ZoneJudge(_describe(None, slope=slope), "sign", 0.05)
+    with pytest.raises(ValueError, match="roy correction needs the yearly file"):
+        judge.evidence(slope > 0, correction="roy")
