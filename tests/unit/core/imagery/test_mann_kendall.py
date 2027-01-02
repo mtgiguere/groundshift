@@ -69,7 +69,8 @@ class TestTheTest:
         assert result.s == 45
         assert result.factor == 1  # a straight line's residuals are all tied
         assert result.z == pytest.approx(44 / math.sqrt(125))
-        assert result.p == pytest.approx(math.erfc(44 / math.sqrt(125) / math.sqrt(2)))
+        # Twice the normal curve's area beyond z = 3.9355, by numerical integration.
+        assert result.p == pytest.approx(8.30307e-5, rel=1e-5)
 
     def test_a_falling_series_has_a_negative_z(self):
         result = mann_kendall(np.arange(10.0), -np.arange(10.0))

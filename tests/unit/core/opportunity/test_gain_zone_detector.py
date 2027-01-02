@@ -4,7 +4,6 @@ import xarray as xr
 from groundshift.core.opportunity.gain_zone_detector import GainZoneDetector
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.divergence_result import DivergenceResult
-from groundshift.models.opportunity_zone import OpportunityZoneResult
 from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.trend_result import TrendResult
@@ -34,11 +33,6 @@ def _prescribe(deltas) -> PrescribeResult:
 
 
 class TestGainZoneDetector:
-    def test_returns_opportunity_zone_result(self):
-        detector = GainZoneDetector()
-        result = detector.detect(_describe([[0.1]]), _prescribe([[0.5]]))
-        assert isinstance(result, OpportunityZoneResult)
-
     def test_returns_one_zone_per_change_projection(self):
         prescribe = PrescribeResult(
             change_projections=[
@@ -56,10 +50,6 @@ class TestGainZoneDetector:
     def test_horizon_year_preserved_on_zone(self):
         result = GainZoneDetector().detect(_describe([[0.1]]), _prescribe([[0.5]]))
         assert result.zones[0].horizon_year == 2040
-
-    def test_mask_is_dataarray(self):
-        result = GainZoneDetector().detect(_describe([[0.1]]), _prescribe([[0.5]]))
-        assert isinstance(result.zones[0].mask, xr.DataArray)
 
     def test_cell_below_current_threshold_and_above_delta_threshold_is_true(self):
         # current=0.1 (below 0.3 default), delta=0.5 (above 0.1 default) → opportunity

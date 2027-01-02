@@ -172,6 +172,37 @@ class TestWhatIsRefused:
         with pytest.raises(ObservationError, match="licence: the terms"):
             load_observations(tmp_path)
 
+    def test_a_file_that_is_not_a_set_of_fields(self, tmp_path):
+        path = _write(tmp_path)
+        path.write_text("- just\n- a list\n", encoding="utf-8")
+        with pytest.raises(ObservationError, match="a file holds contributor"):
+            load_observations(tmp_path)
+
+    def test_a_record_that_is_not_a_set_of_fields(self, tmp_path):
+        self._refused(tmp_path, "a record is a set of fields", ["coffee failed"])
+
+    def test_a_record_with_a_blank_id(self, tmp_path):
+        self._refused(tmp_path, "id: a name for the record", [_observation(id="  ")])
+
+    def test_an_empty_list_of_causes(self, tmp_path):
+        self._refused(tmp_path, "cause: a list from", [_observation(cause=[])])
+
+    @pytest.mark.parametrize(
+        "area",
+        [
+            "Gedeo zone",
+            {"bbox": [38.1, 5.9, 38.4]},
+            {"bbox": [38.1, 5.9, 38.4, "6.2"]},
+            {"bbox": [38.4, 5.9, 38.1, 6.2]},  # east of its own east side
+        ],
+    )
+    def test_an_area_that_is_not_a_box(self, tmp_path, area):
+        self._refused(tmp_path, "area: ", [_observation(area=area)])
+
+    @pytest.mark.parametrize("recorded", ["last spring", 2026])
+    def test_a_record_whose_date_is_not_one(self, tmp_path, recorded):
+        self._refused(tmp_path, "is not a date such as", [_observation(recorded=recorded)])
+
     def test_a_file_outside_a_regions_folder(self, tmp_path):
         # Silently skipped, a contributor would think their records were read.
         local = tmp_path / "local"

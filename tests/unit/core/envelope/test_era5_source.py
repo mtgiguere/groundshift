@@ -49,12 +49,6 @@ def _make_source(base_dir: Path):
     return ERA5Source(base_dir)
 
 
-def test_fetch_returns_dataarray(era5_dir):
-    source = _make_source(era5_dir)
-    result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
-
-
 def test_fetch_clips_to_region(era5_dir):
     source = _make_source(era5_dir)
     result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)

@@ -4,7 +4,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 import rasterio
-import xarray as xr
 from rasterio.crs import CRS
 from rasterio.transform import from_bounds
 
@@ -48,12 +47,6 @@ def _make_source(base_dir: Path):
     return WorldClimSource(base_dir, resolution=RESOLUTION)
 
 
-def test_fetch_returns_dataarray(worldclim_dir):
-    source = _make_source(worldclim_dir)
-    result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
-
-
 def test_fetch_clips_to_region(worldclim_dir):
     source = _make_source(worldclim_dir)
     result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
@@ -91,14 +84,6 @@ def test_fetch_missing_file_raises_file_not_found_error(tmp_path):
     source = _make_source(tmp_path)  # empty dir — no files written
     with pytest.raises(FileNotFoundError, match="Run: python scripts/ingest/download_worldclim.py"):
         source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
-
-
-def test_default_resolution_is_10m(worldclim_dir):
-    from groundshift.core.envelope.worldclim_source import WorldClimSource
-
-    source = WorldClimSource(worldclim_dir)
-    result = source.fetch("mean_annual_temp_c", REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
 
 
 def test_warmest_quarter_temperature_is_bioclim_10(tmp_path):

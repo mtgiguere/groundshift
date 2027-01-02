@@ -56,6 +56,8 @@ markers = [
 testpaths = ["tests"]
 addopts = "-v"
 pythonpath = ["."]
+# A thread that fails must fail its test, not only warn.
+filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 
 [tool.coverage.run]
 source = ["groundshift", "scripts"]

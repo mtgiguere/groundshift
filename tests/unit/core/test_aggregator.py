@@ -7,7 +7,6 @@ from hypothesis import strategies as st
 from groundshift.core.aggregator import aggregate_modifiers
 from groundshift.models.bounding_box import BoundingBox
 from groundshift.models.suitability_modifier import SuitabilityModifier
-from groundshift.models.suitability_result import SuitabilityResult
 
 REGION = BoundingBox(min_lon=35.0, min_lat=3.0, max_lon=42.0, max_lat=15.0)
 
@@ -38,11 +37,6 @@ def _modifier(
 
 
 # ── Return type ───────────────────────────────────────────────────────────────
-
-
-def test_aggregate_modifiers_returns_suitability_result():
-    result = aggregate_modifiers(envelope=_envelope(0.8), modifiers=[])
-    assert isinstance(result, SuitabilityResult)
 
 
 # ── No plugins ────────────────────────────────────────────────────────────────

@@ -111,6 +111,12 @@ def test_describes_report_gives_its_maps_figures(runs):
     assert f"mean={np.nanmean(score):.3f}" in report
 
 
+def test_an_anchor_elsewhere_is_said_to_be_outside_and_raises_no_alert(runs):
+    (huila,) = [line for line in _report(runs["describe"]).splitlines() if "Huila" in line]
+    assert "n/a (outside region)" in huila
+    assert "ALERT" not in huila
+
+
 @pytest.mark.parametrize("projection", _PROJECTIONS)
 def test_predicts_report_gives_its_maps_figures(runs, projection):
     score = _layer(runs["predict"], f"suitability_{projection}")

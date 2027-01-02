@@ -4,7 +4,7 @@ import xarray as xr
 
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.predict_result import PredictProjection, PredictResult
-from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
+from groundshift.models.prescribe_result import ChangeProjection
 from groundshift.models.suitability_result import SuitabilityResult
 
 
@@ -27,12 +27,6 @@ def _predict(*combos: tuple[str, int, float]) -> PredictResult:
 
 
 class TestPrescribePhaseRunner:
-    def test_run_returns_prescribe_result(self):
-        from groundshift.core.phases.prescribe import PrescribePhaseRunner
-
-        result = PrescribePhaseRunner().run(_describe(), _predict(("ssp245", 2040, 0.7)))
-        assert isinstance(result, PrescribeResult)
-
     def test_one_change_projection_per_predict_projection(self):
         from groundshift.core.phases.prescribe import PrescribePhaseRunner
 
@@ -78,12 +72,6 @@ class TestPrescribePhaseRunner:
         result = PrescribePhaseRunner().run(_describe(0.6), _predict(("ssp245", 2040, 0.6)))
         delta = result.change_projections[0].delta
         assert float(delta.mean()) == pytest.approx(0.0, abs=1e-5)
-
-    def test_delta_is_dataarray(self):
-        from groundshift.core.phases.prescribe import PrescribePhaseRunner
-
-        result = PrescribePhaseRunner().run(_describe(), _predict(("ssp245", 2040, 0.7)))
-        assert isinstance(result.change_projections[0].delta, xr.DataArray)
 
     def test_all_scenario_horizon_combos_in_output(self):
         from groundshift.core.phases.prescribe import PrescribePhaseRunner

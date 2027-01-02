@@ -138,8 +138,8 @@ class TestWorldClimHumiditySource:
         assert len(reads) == 3
 
     def test_threads_asking_at_once_read_the_normals_once(self, normals_dir, monkeypatch):
-        import threading
         import time
+        from concurrent.futures import ThreadPoolExecutor
 
         source = WorldClimHumiditySource(normals_dir)
         reads = []
@@ -151,13 +151,10 @@ class TestWorldClimHumiditySource:
             return original(*a)
 
         monkeypatch.setattr(source._normals, "read", slow)
-        threads = [
-            threading.Thread(target=source.fetch, args=(RH_ANNUAL, REGION, None)) for _ in range(4)
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
+        with ThreadPoolExecutor(4) as pool:
+            asked = [pool.submit(source.fetch, RH_ANNUAL, REGION, None) for _ in range(4)]
+        for one in asked:
+            one.result()  # raises what its thread raised
         assert len(reads) == 3
 
     def test_refuses_any_other_variable(self, normals_dir):

@@ -44,12 +44,6 @@ def _make_source(base_dir: Path):
     return LandsatSource(base_dir, "ethiopia")
 
 
-def test_fetch_returns_dataarray(landsat_dir):
-    source = _make_source(landsat_dir)
-    result = source.fetch("ndvi_trend", REGION, TIME_RANGE)
-    assert isinstance(result, xr.DataArray)
-
-
 def test_fetch_clips_to_region(landsat_dir):
     source = _make_source(landsat_dir)
     result = source.fetch("ndvi_trend", REGION, TIME_RANGE)

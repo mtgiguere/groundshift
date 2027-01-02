@@ -8,13 +8,6 @@ from groundshift.core.imagery.trend import ols_slope
 
 
 class TestOlsSlope:
-    def test_returns_dataarray(self):
-        years = np.array([2010, 2011, 2012, 2013, 2014])
-        data = np.stack([np.full((2, 2), 0.4 + i * 0.01) for i in range(5)])
-        ndvi = xr.DataArray(data, dims=["time", "y", "x"], coords={"time": years})
-        result = ols_slope(ndvi)
-        assert isinstance(result, xr.DataArray)
-
     def test_positive_trend_for_increasing_ndvi(self):
         years = np.array([2010, 2011, 2012, 2013, 2014])
         data = np.stack([np.full((1, 1), 0.4 + i * 0.01) for i in range(5)])

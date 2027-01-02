@@ -4,7 +4,6 @@ import xarray as xr
 from groundshift.core.opportunity.loss_zone_detector import LossZoneDetector
 from groundshift.models.describe_result import DescribeResult
 from groundshift.models.divergence_result import DivergenceResult
-from groundshift.models.loss_zone import LossZoneResult
 from groundshift.models.prescribe_result import ChangeProjection, PrescribeResult
 from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.trend_result import TrendResult
@@ -34,11 +33,6 @@ def _prescribe(deltas) -> PrescribeResult:
 
 
 class TestLossZoneDetector:
-    def test_returns_loss_zone_result(self):
-        detector = LossZoneDetector()
-        result = detector.detect(_describe([[0.8]]), _prescribe([[-0.5]]))
-        assert isinstance(result, LossZoneResult)
-
     def test_returns_one_zone_per_change_projection(self):
         prescribe = PrescribeResult(
             change_projections=[
@@ -56,10 +50,6 @@ class TestLossZoneDetector:
     def test_horizon_year_preserved_on_zone(self):
         result = LossZoneDetector().detect(_describe([[0.8]]), _prescribe([[-0.5]]))
         assert result.zones[0].horizon_year == 2040
-
-    def test_mask_is_dataarray(self):
-        result = LossZoneDetector().detect(_describe([[0.8]]), _prescribe([[-0.5]]))
-        assert isinstance(result.zones[0].mask, xr.DataArray)
 
     def test_cell_above_current_threshold_and_below_delta_threshold_is_true(self):
         # current=0.8 (above 0.3 default), delta=-0.5 (below -0.1 default) → loss zone

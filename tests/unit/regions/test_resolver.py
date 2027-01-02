@@ -1,27 +1,29 @@
 import pytest
 
-from groundshift.models.bounding_box import BoundingBox
 from groundshift.regions.resolver import UnknownRegionError, resolve_region
 
 
-def test_resolve_ethiopia_returns_bounding_box():
-    result = resolve_region("ethiopia")
-    assert isinstance(result, BoundingBox)
+@pytest.mark.parametrize(
+    ("region", "place", "lon", "lat"),
+    [
+        ("ethiopia", "Addis Ababa", 38.7, 9.0),
+        ("ethiopia", "Mekelle, in the north", 39.5, 13.5),
+        ("ethiopia", "Moyale, in the south", 39.1, 3.5),
+        ("colombia", "Bogotá", -74.1, 4.7),
+        ("colombia", "Leticia, in the south", -69.9, -4.0),
+        ("colombia", "Riohacha, in the north", -72.9, 11.5),
+        ("central_america", "Guatemala City", -90.5, 14.6),
+        ("central_america", "Panama City", -79.5, 9.0),
+    ],
+)
+def test_a_regions_box_holds_its_places(region, place, lon, lat):
+    box = resolve_region(region)
+    assert box.min_lon <= lon <= box.max_lon and box.min_lat <= lat <= box.max_lat
 
 
 def test_resolve_unknown_region_raises_unknown_region_error():
     with pytest.raises(UnknownRegionError, match="unknown_place"):
         resolve_region("unknown_place")
-
-
-def test_resolve_colombia_returns_bounding_box():
-    result = resolve_region("colombia")
-    assert isinstance(result, BoundingBox)
-
-
-def test_resolve_central_america_returns_bounding_box():
-    result = resolve_region("central_america")
-    assert isinstance(result, BoundingBox)
 
 
 class TestRegionCountries:

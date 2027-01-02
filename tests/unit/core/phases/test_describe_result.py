@@ -7,8 +7,6 @@ import xarray as xr
 from groundshift.core.envelope.climate_source import ClimateDataSource
 from groundshift.core.imagery.imagery_source import ImagerySource
 from groundshift.models.bounding_box import BoundingBox
-from groundshift.models.divergence_result import DivergenceResult
-from groundshift.models.suitability_result import SuitabilityResult
 from groundshift.models.time_range import TimeRange
 
 REGION = BoundingBox(min_lon=35.0, min_lat=3.0, max_lon=42.0, max_lat=15.0)
@@ -65,26 +63,19 @@ def _make_runner(imagery_source=None):
     )
 
 
-def test_describe_result_has_suitability_field():
-    from groundshift.models.describe_result import DescribeResult
-
-    runner = _make_runner()
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result, DescribeResult)
-    assert isinstance(result.suitability, SuitabilityResult)
-
-
 def test_describe_result_without_imagery_has_none_divergence():
     runner = _make_runner()
     result = runner.run(_PROFILE, REGION, TIME_RANGE)
     assert result.divergence is None
 
 
-def test_describe_result_with_imagery_has_divergence_result():
-    runner = _make_runner(imagery_source=_ConstantImagerySource(0.5))
-    result = runner.run(_PROFILE, REGION, TIME_RANGE)
-    assert isinstance(result.divergence, DivergenceResult)
-    assert isinstance(result.divergence.surface, xr.DataArray)
+def test_describe_result_with_imagery_has_the_score_less_the_rescaled_ndvi():
+    # The climate scores 1 and NDVI 0.5 is 0.75 on the score's 0-1 scale.
+    result = _make_runner(imagery_source=_ConstantImagerySource(0.5)).run(
+        _PROFILE, REGION, TIME_RANGE
+    )
+    np.testing.assert_allclose(result.suitability.score, 1.0)
+    np.testing.assert_allclose(result.divergence.surface, 0.25)
 
 
 def test_describe_result_suitability_score_unchanged_by_imagery():

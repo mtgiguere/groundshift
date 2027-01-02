@@ -29,11 +29,6 @@ class TestPrescribeResult:
         result = PrescribeResult(change_projections=[proj])
         assert len(result.change_projections) == 1
 
-    def test_change_projections_are_change_projection_instances(self):
-        proj = ChangeProjection(scenario="ssp245", horizon_year=2040, delta=_delta())
-        result = PrescribeResult(change_projections=[proj])
-        assert isinstance(result.change_projections[0], ChangeProjection)
-
     def test_accepts_multiple_projections(self):
         projections = [
             ChangeProjection("ssp245", 2040, _delta()),

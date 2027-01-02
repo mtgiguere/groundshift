@@ -14,10 +14,6 @@ class TestTrendResult:
         result = TrendResult(slope=s)
         assert result.slope is s
 
-    def test_slope_is_dataarray(self):
-        result = TrendResult(slope=_slope())
-        assert isinstance(result.slope, xr.DataArray)
-
     def test_negative_slope_indicates_decline(self):
         slope = xr.DataArray(np.array([[-0.005]]))
         result = TrendResult(slope=slope)

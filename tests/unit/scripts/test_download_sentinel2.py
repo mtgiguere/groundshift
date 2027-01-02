@@ -41,11 +41,6 @@ def test_ndvi_is_zero_when_bands_equal():
     assert float(result.mean()) == pytest.approx(0.0, abs=1e-4)
 
 
-def test_ndvi_output_is_dataarray():
-    result = _ndvi_from_bands(b4=_band(0.2), b8=_band(0.8))
-    assert isinstance(result, xr.DataArray)
-
-
 def test_the_file_names_its_region():
     # One file for every region meant a second region's download was skipped as
     # "already present", and the first region's NDVI read for the second.
