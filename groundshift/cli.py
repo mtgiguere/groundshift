@@ -340,7 +340,6 @@ def _baseline_period(text: str) -> str:
 def baseline_source(period: str | None = None) -> tuple[ClimateDataSource, TimeRange]:
     """The current-climate source and period: a WorldClim period or a manifest path.
 
-    Shared with scripts (export_emerging.py) so every output uses one baseline.
     1970-2000 reads WorldClim's published normals, any other period its
     historical monthly weather. Exits (SystemExit) if the manifest is invalid.
     """
@@ -776,14 +775,13 @@ def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
     """--trend-rule, --trend-alpha and --restrend judge prescribe's zones against the
     Landsat trend: refused (SystemExit) in another phase or without --imagery
     landsat, and a level for a rule that reads no test or outside 0-1, and a rain
-    option without --restrend. scripts/export_emerging.py checks its own options
-    here too."""
-    restrend = getattr(args, "restrend", False)
+    option without --restrend."""
+    restrend = args.restrend
     rain = [
         o
         for o, v in (
-            ("--rain-window", getattr(args, "rain_window", None)),
-            ("--rain-fit", getattr(args, "rain_fit", None)),
+            ("--rain-window", args.rain_window),
+            ("--rain-fit", args.rain_fit),
         )
         if v is not None
     ]
@@ -822,7 +820,7 @@ def refuse_trend_options_not_read(args: argparse.Namespace) -> None:
 
 def rain_choice(args: argparse.Namespace) -> RainChoice | None:
     """How --restrend takes the rain out, or None without it."""
-    if not getattr(args, "restrend", False):
+    if not args.restrend:
         return None
     return RainChoice(args.rain_window or "year", args.rain_fit or "linear")
 
@@ -830,7 +828,7 @@ def rain_choice(args: argparse.Namespace) -> RainChoice | None:
 def without_rain(describe_result: DescribeResult, region: str, choice: RainChoice, alpha: float):
     """describe_result with its Landsat trend made RESTREND's, from the region's
     CHIRPS rain. Refuses (SystemExit) without the rain file, or a trend it cannot
-    take the rain out of. scripts/export_emerging.py calls it too."""
+    take the rain out of."""
     try:
         rain = monthly_rain(region)
     except FileNotFoundError as exc:
@@ -847,7 +845,7 @@ def without_rain(describe_result: DescribeResult, region: str, choice: RainChoic
 def trend_rule_refused(chosen: str | None, exc: ValueError) -> SystemExit:
     """The SystemExit for a trend rule the Landsat download cannot serve (exc says
     why): it names the rule chosen, or says the default was used and that sign
-    reads the trend alone. scripts/export_emerging.py raises it too."""
+    reads the trend alone."""
     if chosen is not None:
         return SystemExit(f"--trend-rule {chosen}: {exc}")
     return SystemExit(

@@ -3,7 +3,7 @@
 This guide has two parts. Jump to the one that fits you.
 
 - **[Part 1 — For Cooperative and Smallholder Partners](#part-1--for-cooperative-and-smallholder-partners):** Plain-language explanation of what Groundshift produces, what the numbers mean, and what questions to ask your technical partner.
-- **[Part 2 — For Field Agronomists and NGO Staff](#part-2--for-field-agronomists-and-ngo-staff):** How to install, run, and interpret results; common workflows; the API.
+- **[Part 2 — For Field Agronomists and NGO Staff](#part-2--for-field-agronomists-and-ngo-staff):** How to install, run, and interpret results; common workflows.
 
 ---
 
@@ -825,39 +825,6 @@ python -m scripts.check_trend_rules --observations --region ethiopia --restrend 
 ```
 
 `--rain-window` is `year` (each calendar year's rain, the default) or `best` (each cell's best-fitting window of 60, its p allowing for the search), and `--rain-fit` is `linear` (the default) or `log`. The report gives the same cells' trend with the rain in and out. Under all four choices no judged record's trend turned to what was photographed (January 1, 2027), so rain alone does not explain the disagreement. [ARCHITECTURE.md](ARCHITECTURE.md) gives the figures. `prescribe` takes the same three options for its zones.
-
-### Using the REST API
-
-Install the API's extras, then start the server:
-
-```bash
-pip install -e ".[api]"
-uvicorn groundshift.api.app:app --reload
-# API is now available at http://localhost:8000
-# OpenAPI docs at http://localhost:8000/docs
-```
-
-Key endpoints:
-
-| Endpoint | What it returns |
-|---|---|
-| `GET /api/v1/crops` | All available crop profiles |
-| `GET /api/v1/crops/coffee` | Coffee's `thresholds`: for coffee, wheat, maize and cacao only part of what is scored (the annual rainfall `--rainfall annual` scores, and wheat's frost index); their seasons, water balance and constraints are not included |
-| `GET /api/v1/regions` | All named regions with bounding boxes |
-| `GET /api/v1/runs` | The computed results the API has, by crop and region |
-| `GET /api/v1/crops/coffee/emerging?region=ethiopia` | Pre-computed opportunity zones for coffee in Ethiopia |
-
-### Exporting Zones for the API
-
-**Generate a pre-computed opportunity zone export (JSON):**
-
-```bash
-python scripts/export_emerging.py --crop coffee --region ethiopia
-# Output: data/results/emerging/coffee_ethiopia.json
-# Available via GET /api/v1/crops/coffee/emerging?region=ethiopia
-```
-
-Each zone the endpoint returns carries what its file records: the climate dataset and models, the baseline, the water regime (rain-fed), the profile's caveats, and the trend rule that judged its confidence (`trend_rule`, e.g. `"significance, alpha 0.05"`). With `--imagery landsat` it also carries what its cells showed (`trend`: the median slope in NDVI a year, and the size rule's `floor` and the test's `p` where read). The export takes the CLI's `--imagery`, `--trend-rule` and `--trend-alpha`. A file exported before any of these were recorded says it was not; re-run the export to record them.
 
 ---
 

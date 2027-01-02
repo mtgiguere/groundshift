@@ -17,7 +17,7 @@ For plugin development, see [PLUGIN.md](PLUGIN.md).
 
 **Crop profiles are configuration, not code.** Adding a crop means writing a YAML file, and the pipeline stays generic. Every threshold in a profile cites its source, or says why it cannot (`uncited`); the loader refuses one that does neither.
 
-**The pipeline has no knowledge of clients.** The pipeline writes files: the console report, GIS files (`--out`), and zone JSON (`scripts/export_emerging.py`). Clients read those files, whether that is the QGIS plugin, any GIS, or the REST API, and no pipeline code knows which one will. A run database and cloud storage are planned, not built.
+**The pipeline has no knowledge of clients.** The pipeline writes files: the report and GIS files (`--out`). Clients read those files, whether that is the QGIS plugin or any other GIS, and no pipeline code knows which one will. A run database and cloud storage are planned, not built.
 
 **TDD throughout.** Every component is tested before it is implemented, and no untested code merges. This applies equally to human-written and AI-assisted code. Unit tests are not enough on their own: real-data integration tests run each phase end to end, and expected values come from outside sources (FAO-56's worked examples, GAEZ's tables) where possible.
 
@@ -52,7 +52,7 @@ Core engine (groundshift/core)
   phases       describe (now) → predict (CMIP6) → prescribe (change, zones, alternatives)
         │
         ▼
-Outputs: console report · GIS files (--out) · zone JSON (scripts/export_emerging.py)
+Outputs: console report · GIS files (--out)
 ```
 
 ### Delivery
@@ -60,13 +60,12 @@ Outputs: console report · GIS files (--out) · zone JSON (scripts/export_emergi
 ```
 groundshift run ... [--out folder]
    ├── console report: provenance, caveats, anchors, GAEZ v5 agreement
-   ├── --out: GeoTIFF + GeoPackage + run.json + report.txt ──▶ QGIS plugin, ArcGIS Pro, any GIS
-   └── scripts/export_emerging.py ──▶ data/results/emerging/*.json ──▶ REST API (FastAPI)
+   └── --out: GeoTIFF + GeoPackage + run.json + report.txt ──▶ QGIS plugin, ArcGIS Pro, any GIS
 
 Planned: a run database (PostGIS), cloud storage, web and mobile apps.
 ```
 
-Clients read files the pipeline wrote, and none reaches into the engine. The QGIS plugin runs the engine as its own program and loads its `--out` files. The REST API serves the zone JSON.
+Clients read files the pipeline wrote, and none reaches into the engine. The QGIS plugin runs the engine as its own program and loads its `--out` files.
 
 ---
 
@@ -146,9 +145,7 @@ groundshift/
 │   │   └── layer_io.py                  # read_layer: a plugin's NetCDF layer, clipped, north first
 │   ├── models/                          # Dataclasses passed between stages (results, zones, anchors, modifiers, BoundingBox, TimeRange)
 │   ├── regions/resolver.py              # resolve_region, region_countries: the named regions
-│   ├── outputs/gis.py                   # GisOutput: grids as GeoTIFF, anchors as GeoPackage, run.json, report.txt
-│   └── api/                             # FastAPI: create_app(profiles_dir, results_dir)
-│       └── routes/                      # crops, regions, emerging, runs
+│   └── outputs/gis.py                   # GisOutput: grids as GeoTIFF, anchors as GeoPackage, run.json, report.txt
 │
 ├── crop_profiles/                       # One YAML per crop; the file name is the --crop id
 │   ├── coffee.yaml                      # Coffea arabica: GAEZ v4's arabica, a perennial
@@ -173,7 +170,6 @@ groundshift/
 │   ├── check_field_observations.py      # checks the field observation files and says what they hold
 │   ├── check_audit.py                   # pip-audit with ignores that expire (CI)
 │   ├── mutation_audit.py                # random operator-flip mutation sampling of key files
-│   ├── export_emerging.py               # prescribe → zone JSON for the API
 │   └── build_qgis_plugin.py             # zips qgis_plugin/groundshift_qgis for QGIS's Install from ZIP
 │
 ├── qgis_plugin/groundshift_qgis/        # QGIS plugin: runs the engine as its own program, loads run.json's layers styled
@@ -189,8 +185,7 @@ groundshift/
 │
 ├── data/                                # Gitignored. Each ingest script says what goes where:
 │   │                                    #   worldclim/10m (normals; <period>/ for historical), worldclim/future,
-│   │                                    #   era5, gaez, monfreda, context, sentinel2, landsat, plugin_data,
-│   │                                    #   results/emerging (read by the API)
+│   │                                    #   era5, gaez, monfreda, context, sentinel2, landsat, plugin_data
 ├── docs/                                # ARCHITECTURE.md (this file), PLUGIN.md, USAGE.md
 ├── .github/workflows/ci.yml             # scripts/check.py (ruff, the unit and science tests; Linux and Windows), pip-audit
 ├── pyproject.toml
@@ -280,7 +275,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
     The default is `significance` since December 31, 2026 (`DEFAULT_TREND_RULE`), the only rule whose chance rate held where it is set. That is a Groundshift choice: these measurements say what each rule costs, not which reads the ground best, and observations from the ground may overturn it.
   - The 0.3 and 0.1 cuts are Groundshift's own choice, not taken from a source, and every report prints them.
 - `LossZoneDetector` is the mirror: cells at 0.3 or more now whose suitability falls by more than 0.1, with the same tiers and rules, the Landsat trend browning.
-- **Prescribe reads imagery only with `--imagery`** (`run_prescribe`). Without it every zone is "low", the CMIP6 signal alone; with it the report names the imagery files and says what the confidence counts. `scripts/export_emerging.py` takes the same `--imagery`, `--trend-rule` and `--trend-alpha`. Its JSON names the files under `imagery` and the rule under `trend_rule` and `trend_alpha`, and gives each zone what its cells showed under `trend`.
+- **Prescribe reads imagery only with `--imagery`** (`run_prescribe`). Without it every zone is "low", the CMIP6 signal alone; with it the report names the imagery files and says what the confidence counts.
 - **Alternative crops** (`core/opportunity/alternatives.py`). Every other crop is scored on the run's projections, under the run's water regime and input level. It is ranked by its mean projected score over each loss zone's cells: one column per scenario and period, ranked by the average of the columns. The crop itself is printed on the same zones for reference.
   - Cells a crop has no score for are left out of its mean, and the value is flagged. A projection with no loss zone has no value, and with no loss zone at all nothing is scored.
   - Each crop is named with its method (climate limits, GAEZ v4 crop cycles, GAEZ v4 perennial). The scores all run 0–1 but are not the same scale, and the report says so.
@@ -298,7 +293,6 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 - Loss zones with severity tiers, ranked by onset.
 - Transition recommendations that account for soil, water and infrastructure.
 - Where growers from losing zones could find viable land with infrastructure. This needs infrastructure data whose coverage is known; OpenStreetMap's facility coverage was not.
-- Dated, versioned zone exports. Today `export_emerging.py` writes `data/results/emerging/{crop}_{region}.json` and overwrites it.
 - Emergence criteria per crop, and a persistence rule: a zone would have to hold its tier for several runs before being reported, so that cloud-contaminated imagery cannot make it flicker.
 
 | Confidence tier | Signals required | Status |
@@ -317,7 +311,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 
 Everything is files on disk:
 - **Downloaded data** lives under `data/`, which is gitignored. Each ingest script states where its files go and what their licence allows; data that may not be redistributed is never committed.
-- **Results** go where the user asks (`--out`). Zone JSON for the API goes under `data/results/emerging/`.
+- **Results** go where the user asks (`--out`).
 - **Anchor scores** are printed in the report and written to the GeoPackage with `--out`.
 - **CI fixtures** that may be redistributed (CRU TS clips, ETOPO1) are committed under `tests/fixtures/`.
 
@@ -597,39 +591,9 @@ The repository's first four records come from published repeat photography (`fie
 
 Nothing reads the records against the zones yet.
 
-## API Layer
+## Clients
 
-The REST API serves files the pipeline wrote; it runs no pipeline itself. It is one client among several: the QGIS plugin and any GIS read the `--out` files directly.
-
-### Technology
-
-**FastAPI** — async-native, automatic OpenAPI docs, Pydantic validation. Runs as a lightweight service alongside the pipeline.
-
-### Core Endpoints
-
-| Endpoint | Status | Description |
-|---|---|---|
-| `GET /api/v1/crops` | ✓ Live | List available crop profiles |
-| `GET /api/v1/crops/{id}` | ✓ Live | Crop detail: the profile's `thresholds` only (not its GAEZ seasons, water balance or fc3) |
-| `GET /api/v1/regions` | ✓ Live | List named regions with bounding boxes |
-| `GET /api/v1/regions/{id}` | ✓ Live | Single region detail |
-| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Each zone carries what its file records: climate dataset and models, baseline, water regime, caveats and the trend rule (`trend_rule`), each said to be not recorded in a file that predates it, and what its cells showed (`trend`) where imagery was read |
-| `GET /api/v1/runs` | ✓ Live | List computed results; `?crop_id=` and `?region_id=` filters supported |
-| `GET /api/v1/runs/{run_id}/surfaces` | Planned | Suitability surfaces for a completed run |
-
-**Emerging zone result storage:** Pre-computed results are written to `data/results/emerging/{crop_id}_{region_id}.json` by `scripts/export_emerging.py`. The `GET /api/v1/crops/{id}/emerging` endpoint reads those files at request time — no pipeline runs on request. Run the export script after any prescribe pipeline update to keep the API current:
-
-```bash
-python scripts/export_emerging.py --crop coffee --region ethiopia --imagery sentinel2 landsat
-```
-
-Every endpoint returns plain JSON. GeoJSON responses, and simplified geometry for mobile bandwidth, are planned.
-
-### Client Types
-
-**GIS tools** are the client in use today (below).
-
-**Web and mobile applications** are planned: the same REST API, with map tiles and simplified geometry for low bandwidth.
+**A REST API** (FastAPI: crops, regions and exported opportunity zones), with the script that wrote its files, was built in June 2026 and removed on January 1, 2027, never having had a client; it is in the history up to commit 6257552 if one needs it.
 
 **Offline packages** (MBTiles and KMZ for CivTAK) were written in June 2026 and removed on December 31, 2026, never having had a caller; they are in the history up to commit 17aef3e if a client needs them.
 
@@ -947,7 +911,7 @@ The projection changed most. Of Ethiopia's coffee area that is suitable today (M
 
 **Rain-fed and irrigated are separate runs.** `core/envelope/water.py` turns a profile into its irrigated form (`--water irrigated`): every water variable (rainfall in mm, dry months, an Ecocrop season's rainfall, the crop water balance) is dropped, temperature and frost stay, and a `not_scored` entry says water supply is not assessed. The agro-climatic constraints stay, with GAEZ's irrigated rows: irrigation does not dry a long wet season, whose pests, diseases and wet fields still cost yield. Their growing period is read from the reference balance on 100 mm of soil, as GAEZ reads it. A rain-fed run is turned into its scored form the same way, judging water by the crop water balance or by rainfall limits (above). Applying it to the profile, not to the scorer, means Describe, Predict, Prescribe and caveats need no other change. Prescribe scores the other crops it ranks under the same regime (see Phase 3). Anchors carry `water` (with a required `water_source` when irrigated) and are judged only in runs of their regime. Rain-fed is the default; `--gaez` (a rain-fed layer) is refused for irrigated runs.
 
-**Refuse what can't be true, flag what might not be.** The profile loader (`core/envelope/yaml_loader.py`) refuses input that cannot be right: units (names end in `_c`, `_mm`, `_m`, `_months`, `_index` or `_fraction`; Fahrenheit; negative rainfall; an index or fraction outside 0–1), thresholds out of order, an optimum count of months outside 0–12, and any threshold that does not say where it came from (a citation in `threshold_sources`, or a reason under `uncited`). What might not be true runs, and `core/envelope/caveats.py` says so with every result (CLI and `export_emerging.py` JSON): uncited thresholds, limits listed under `not_scored`, optimums outside the range a variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N, checked by an integration test), each scored calculator's method caveat, and the run's ET0 caveat for every crop that reads ET0 (radiation, wind and humidity held at their normals). Requiring every value would push people to invent plausible numbers; an honest blank, said out loud, is better. The engine is variable-independent: a number nobody has published is a gap in the profile, not in the engine.
+**Refuse what can't be true, flag what might not be.** The profile loader (`core/envelope/yaml_loader.py`) refuses input that cannot be right: units (names end in `_c`, `_mm`, `_m`, `_months`, `_index` or `_fraction`; Fahrenheit; negative rainfall; an index or fraction outside 0–1), thresholds out of order, an optimum count of months outside 0–12, and any threshold that does not say where it came from (a citation in `threshold_sources`, or a reason under `uncited`). What might not be true runs, and `core/envelope/caveats.py` says so with every result (console and GIS files): uncited thresholds, limits listed under `not_scored`, optimums outside the range a variable takes anywhere on land (WorldClim 1970–2000, 60°S–84°N, checked by an integration test), each scored calculator's method caveat, and the run's ET0 caveat for every crop that reads ET0 (radiation, wind and humidity held at their normals). Requiring every value would push people to invent plausible numbers; an honest blank, said out loud, is better. The engine is variable-independent: a number nobody has published is a gap in the profile, not in the engine.
 
 **One grid.** Nothing combines layers on different grids silently: `EnvelopeScorer` and `PrescribePhaseRunner` require identical coordinates (`core/grid.py`), because plain xarray arithmetic would keep only the cells both grids share and return an empty or patchy result without error. The check also refuses a layer whose cells nothing places: a dimension only some layers have must be named by coordinates (a monthly layer's `month` against a map), since one without them, like a bare `xr.DataArray([[0.8]])`'s `dim_0`, would broadcast into extra dimensions; and a dimension all layers share must carry coordinates in all of them or none. The aggregator checks every plugin modifier the same way, and the scorer puts each plugin's layer on the score's cells first (`on_grid`). The imagery divergence puts Sentinel-2 NDVI on the score's cells the same way before subtracting it.
 
@@ -1026,7 +990,7 @@ Plugins that assume a profile shape must check it in `validate_config` and opt o
 
 ### Provenance
 
-Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); …") and, for projections, a `climate:` line, `export_emerging.py` writes a `climate` block, and the API returns `climate_dataset` and `climate_models` on each zone. GIS files (`--out`) carry the same lines in every layer's metadata (`data_1`, `caveat_1`, …, `plugins`), beside a `run.json` that lists every layer and a `report.txt` that is the report as printed, so a layer opened in QGIS or ArcGIS Pro, or copied elsewhere, still names its data. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
+Every output that reports a result names the data and models that produced it: the CLI prints a `baseline:` line (the source's `provenance()`, e.g. "WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); …") and, for projections, a `climate:` line. GIS files (`--out`) carry the same lines in every layer's metadata (`data_1`, `caveat_1`, …, `plugins`), beside a `run.json` that lists every layer and a `report.txt` that is the report as printed, so a layer opened in QGIS or ArcGIS Pro, or copied elsewhere, still names its data. Choice is offered freely, but never hidden: a projection from a hand-picked model cannot pass as "what Groundshift says". Thresholds belong in crop profile files, which cite their sources, not in ad-hoc command-line overrides that leave no record.
 
 **Only what was scored.** Results print `provenance_for(variables)`: the source's data plus the definitions of the variables this crop scores (and altitude only when scored), not every definition the run knows. A source without per-variable definitions gives its full `provenance()`.
 
@@ -1243,7 +1207,6 @@ def aggregate_modifiers(
 | Imagery: historical | Landsat | 40+ year archive, free — no alternative for long-term trend analysis |
 | Raster storage (planned) | COG on S3 | Cloud-native, no egress cost via AWS Open Data, supports HTTP range requests for partial reads |
 | Language | Python 3.12 | Dominant in geospatial and data science ecosystems; GeoPandas, Rasterio, Xarray all mature |
-| API framework | FastAPI | Async-native, automatic OpenAPI docs, Pydantic validation; clean boundary between pipeline and all client types |
 | Infrastructure (planned) | AWS | Lambda for ingestion tasks, S3 for raster storage, RDS for PostGIS — scales with usage, manageable cost at research scale |
 | Testing | pytest + TDD | All components tested before implementation; CI runs lint, the unit and science tests and pip-audit on every push and pull request to main |
 | CI/CD | GitHub Actions | pytest, ruff, pip-audit vulnerability scanning |
@@ -1266,7 +1229,7 @@ At most `COMPUTE_AT_ONCE` season scores run together (`monthly_source.py`): the 
 
 On Ethiopia, with 12 cores (December 23, 2026), one projection (five models) takes 210 s for maize and 83 s for wheat, against 466–505 s and 152 s one at a time. The crops scored on their limits take seconds. A maize projection peaks at 1.9 GB of memory, against 490 MB one at a time. A maize Predict run (six projections) took 19 min 16 s. Prescribe scores the other crops on the loss zones' cells alone (`CellsOnlySource`), with the same scores there. A coffee run took 4 min 4 s (5 min 47 s one at a time); as GAEZ's arabica, whose loss zones are larger (263 to 1,174 cells), 5 min 58 s (December 24, 2026). A wheat run took 13 min 24 s (23 min 8 s): its own six projections, and loss zones of 653 to 1,897 cells, so scoring the others on them saves less.
 
-**Planned.** Splitting large areas into tiles; caching clipped CMIP6 subsets; seasonal imagery composites updated as new scenes arrive; and API responses clipped to a box and simplified for mobile and web maps.
+**Planned.** Splitting large areas into tiles; caching clipped CMIP6 subsets; seasonal imagery composites updated as new scenes arrive.
 
 ---
 
@@ -1276,7 +1239,7 @@ On Ethiopia, with 12 cores (December 23, 2026), one projection (five models) tak
 tests/
   unit/               Logic tests on small arrays, files written to tmp folders
                       Envelope scoring, modifier aggregation, profile parsing,
-                      API routes (on test folders), the CLI, GIS outputs,
+                      the CLI, GIS outputs,
                       and that every command the docs show parses
                       (test_doc_commands.py), and some of their claims
                       (test_doc_facts.py)
@@ -1309,7 +1272,7 @@ Groundshift reads no environment variables. A run is configured by:
 - the crop profile (`crop_profiles/<crop>.yaml`);
 - the run settings in `climate_variables.yaml`: the ET0 method, the wind's measurement height, and the dry-month fraction.
 
-Data folders are fixed under `data/`. Downloads that need an account use that service's own key file: ERA5 uses the CDS API's `~/.cdsapirc`. The API's host and port are uvicorn's options. Environment-based settings for a deployed service are planned with the run database.
+Data folders are fixed under `data/`. Downloads that need an account use that service's own key file: ERA5 uses the CDS API's `~/.cdsapirc`. Environment-based settings for a deployed service are planned with the run database.
 
 ---
 
@@ -1322,6 +1285,5 @@ Data folders are fixed under `data/`. Downloads that need an account use that se
 | Phase 2 — Predict | WorldClimFutureSource + PredictPhaseRunner + PredictResult, SSP2-4.5 and SSP5-8.5, periods 2021–2040 / 2041–2060 / 2081–2100, user-chosen models (`--gcm`, default 5-model mean), provenance on every output. Runs end to end on real data (since December 2026). Projections for tea, olive and wine grape stay provisional until those profiles move to growing-season variables; radiation, wind and humidity are held at their 1970–2000 normals. | ✓ Functional |
 | Phase 3 — Prescribe | Delta surfaces, opportunity zone detection, loss zone detection, and alternative crops complete. `PrescribePhaseRunner` + `GainZoneDetector` + `LossZoneDetector` + `rank_alternatives`; CLI prints gaining/losing cells and opportunity and loss zone counts per scenario and period, then the other crops ranked by their projected suitability in the loss zones, each with its method. Land tenure context (Prindex, national, not scored) follows the alternatives; infrastructure context awaits a facility list whose coverage is known. Zone confidence is judged by a chosen trend rule, Mann-Kendall's test by default, until observations from the ground say which to trust (`scripts/check_trend_rules.py` measures each rule's chance rate and robustness). Known gaps: zones are "low" without `--imagery landsat`; scores from different methods are ranked together though not the same scale (the report says so). | Functional, with known gaps |
 | GIS delivery | `--out` writes GeoTIFF, GeoPackage, `run.json` and `report.txt`; the QGIS plugin runs the engine and loads the layers styled, with a key. ArcGIS Pro toolbox planned. | ✓ QGIS; ArcGIS Pro planned |
-| API | Endpoints live: crops, regions, emerging, runs. | ✓ |
 | Plugins | Contract enforced (phases, the run's own period, data named with every score). Frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access retired December 2026; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
 | Additional crops | Tea, wine grape, olive, wheat, maize and cacao profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

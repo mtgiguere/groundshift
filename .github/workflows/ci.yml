@@ -37,7 +37,7 @@ jobs:
       - name: Install dependencies
         # Every optional group, so every package anyone installs is audited
         # (tests/unit/scripts/test_check_audit.py keeps this in step with pyproject).
-        run: pip install -e ".[dev,ingest,api]"
+        run: pip install -e ".[dev,ingest]"
       - name: Audit dependencies
         # pip-audit reports everything; scripts/check_audit.py judges the report
         # against the advisories we knowingly ignore (each with why it cannot reach
