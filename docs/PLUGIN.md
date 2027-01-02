@@ -426,8 +426,6 @@ warmest_month_max_temp_c:
   viable_max: 35.0
 ```
 
-The API reports an open side as `null`, and the transition recommender leaves one-sided variables out of its overlap score, since an open range has no width to compare.
-
 **Match the variable to what the source measured.** A threshold for air temperature during growth (e.g. "above 30 °C reduces shoot growth") belongs on a variable that captures the hot season, such as `warmest_month_max_temp_c`, not on an annual mean that averages the heat away.
 
 **Choose variables that match how the crop is grown.** Annual means suit crops grown year-round in climates with little seasonality (tea). Coffee and cacao, also grown year-round, are now scored as GAEZ's perennials, on the year's daily temperatures (below). They fail for crops grown in one season of a seasonal climate: under an annual-mean profile, Iowa maize (8.6 °C annual mean, ~24 °C summers) scored 0.00. Maize then scored `warmest_quarter_temp_c`, and now GAEZ's maize types (`gaez_seasons`, below).

@@ -1,4 +1,4 @@
-"""The engine behind the CLI and the API.
+"""The engine behind the CLI.
 
 The climate envelope (envelope/) scores a crop's climate; plugins, when any are
 registered, modify that score (scorer.py, aggregator.py); the three phases
