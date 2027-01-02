@@ -228,8 +228,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=list(WATER_REGIMES),
         help=(
             "Water regime (default: rainfed). irrigated scores temperature and frost but "
-            "not rainfall, and does not assess whether irrigation water will last; for "
-            "wheat, maize and cacao it still scores a long wet season's losses (fc3)."
+            "not rainfall, and does not assess whether irrigation water will last; a crop "
+            "with GAEZ's agro-climatic constraints still loses yield to a long wet "
+            "season (fc3)."
         ),
     )
     run.add_argument(
@@ -913,10 +914,8 @@ def run_predict(args: argparse.Namespace, gis: GisOutput | None = None) -> None:
     try:
         result = runner.run(profile, region, _CMIP6_TIME_RANGE)
     except FileNotFoundError as exc:
-        raise SystemExit(
-            f"WorldClim CMIP6 data not found: {exc}\n"
-            "Run: python scripts/ingest/download_worldclim_future.py"
-        )
+        # Each source's message names the file and the command that fetches it.
+        raise SystemExit(f"Required data not found: {exc}")
 
     print("Groundshift — Predict phase")
     print(f"  crop:    {args.crop}")

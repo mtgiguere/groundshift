@@ -164,7 +164,7 @@ def _refuse_impossible_ndvi(ndvi: np.ndarray, what: str) -> None:
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
     """Follow a redirect only to another https address (download_land_tenure.py has
-    the same guard: ingest scripts run as files, so they share no module)."""
+    a copy of this guard)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not newurl.startswith("https://"):

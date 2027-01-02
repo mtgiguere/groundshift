@@ -42,7 +42,7 @@ A score does not tell you about soil quality, outbreaks of pests and disease, or
 
 ### What a Typical Report Looks Like
 
-Your technical partner will run Groundshift and share output that looks something like this for a coffee analysis in Ethiopia:
+Your technical partner will run Groundshift and share output that looks something like this for a coffee analysis in Ethiopia (a real run, January 1, 2027):
 
 ```
 Groundshift — Describe phase
@@ -101,7 +101,7 @@ When an origin or production anchor drops below its expected minimum, the report
 
 ### Reading a Future Projection
 
-A Predict phase run shows suitability under future climate scenarios (an excerpt: the full output gives every projection, with its minimum and maximum):
+A Predict phase run shows suitability under future climate scenarios (an excerpt from a real run, January 1, 2027: the full output gives every projection, with its minimum and maximum):
 
 ```
 Groundshift — Predict phase
@@ -166,7 +166,7 @@ If your organization is using Groundshift, here are useful questions to ask when
 
 ### Telling Groundshift What You See
 
-Nobody has yet checked Groundshift's satellite rules against what happens on farms. You can. A field observation records something your organisation has seen, such as coffee failing or land greening, with:
+Groundshift's satellite rules have been checked against only four records so far, all from published photographs and none from a farm. Yours would be the first. A field observation records something your organisation has seen, such as coffee failing or land greening, with:
 - an area at least 0.1° (about 11 km) on each side;
 - the years it happened over;
 - how you know it: a field visit, a farmer survey, extension records or a published study;
@@ -199,11 +199,11 @@ pip install -e ".[dev]"
 
 ### Step 1 — Download Climate Data
 
-You need at least **WorldClim** data to run the Describe phase. Wheat, maize and cacao also need the GAEZ v4 tables (below). Everything else is optional and adds outputs.
+You need at least **WorldClim** data to run the Describe phase. Crops scored with GAEZ's agro-climatic constraints (coffee, wheat, maize and cacao) also need the GAEZ v4 tables (below), and a run without them stops and says so. Everything else is optional and adds outputs.
 
 ```bash
 # WorldClim v2.1 — 1970–2000 climate normals, elevation, vapour pressure, solar radiation
-# and wind (for Penman-Monteith evaporation and the relative humidity cacao is limited by)
+# and wind (for Penman-Monteith evaporation and the relative humidity cacao and coffee are limited by)
 # (~200 MB download, free, no account required; re-running fetches only what is missing)
 python scripts/ingest/download_worldclim.py
 
@@ -215,7 +215,7 @@ python scripts/ingest/download_worldclim_historical.py --period 1981-2000
 Optional additions:
 
 ```bash
-# ERA5 reanalysis — recent (2015–2024 by default), annual means only, so it serves olive alone today
+# ERA5 reanalysis — recent (2015–2024 by default; --year-start and --year-end choose), annual means only, so it serves olive alone today
 # Requires a free CDS API key: https://cds.climate.copernicus.eu/how-to-api
 pip install -e ".[ingest]"
 python scripts/ingest/download_era5.py
@@ -335,18 +335,18 @@ Groundshift — Describe phase
 - **divergence** — the crop's suitability score minus the satellite NDVI rescaled to 0–1, (NDVI + 1) / 2. The two measure different things, the crop's climate against all vegetation, so the level runs negative: over Ethiopia the median is between −0.38 (maize) and −0.60 (cacao) for every crop, because a cell can be green whether or not it suits the crop. Read where it departs from that level, not its sign. It is mapped, not counted in zone confidence.
 - **trend** — the mean slope of yearly Landsat NDVI, and how many of the region's scored cells are greening and browning, after TM, ETM+ and OLI were put on one scale (the download's `--harmonize`). Without that, OLI's higher readings from 2013 on show as greening: over Ethiopia the median slope was +0.0013 a year as delivered, +0.0004 once the sensors were matched on the region's own overlap.
 
-**Calibration anchors**, here for maize in Ethiopia, where the crop map has state-level census:
+**Calibration anchors**, here for maize in Ethiopia, where the crop map has state-level census (January 1, 2027):
 
 ```
   calibration anchors:
     cells: where the crop is grown, from Monfreda et al. (2008) harvested area, circa 2000 (census 1997-2003), irrigated and rain-fed together; the whole box where its census cannot place the crop
     [origin_center] Iowa — US Corn Belt: n/a (outside region)  (expected >= 0.70)
-    [production_reference] Ethiopia — Jimma / Wolega Highlands: 0.966  (expected >= 0.60)
+    [production_reference] Ethiopia — Jimma / Wolega Highlands: 0.954  (expected >= 0.60)
       weighted by 173.2 thousand ha of maize (census mostly state or province)
     [stress_reference] Brazil — Nordeste Semi-Arid: n/a (outside region)  (stress reference — no floor)
 ```
 
-Weighted by where maize is actually harvested, Jimma scores 0.97; its whole box scores 0.94. The weighting matters most where a box takes in land the crop is not grown on: before maize's December 2026 revision, the whole box scored 0.54 and would have alerted, while the cells that grow maize scored 0.89. Without the crop map (`python scripts/ingest/download_monfreda.py`), the `cells:` line says anchors were judged on the whole box.
+Weighted by where maize is actually harvested, Jimma scores 0.95; its whole box scores 0.86. The weighting matters most where a box takes in land the crop is not grown on: before maize's December 2026 revision, the whole box scored 0.54 and would have alerted, while the cells that grow maize scored 0.89. Without the crop map (`python scripts/ingest/download_monfreda.py`), the `cells:` line says anchors were judged on the whole box.
 
 - `n/a (outside region)` — the anchor is not within the requested analysis region. Run a broader region to score it.
 - `*** ALERT ***` — score is below the role-based expected minimum. Record it. Investigate whether it reflects real climate change, data gap, or a modeling issue before raising an alarm to stakeholders.
@@ -396,7 +396,7 @@ The Prescribe phase requires the WorldClim baseline and the WorldClim CMIP6 proj
 groundshift run --crop coffee --region ethiopia --phase prescribe
 ```
 
-**Delta surface output:**
+**Delta surface output** (an excerpt, January 1, 2027):
 
 ```
 [ssp245 / 2021-2040]  gaining= 413  losing=1365  mean_delta=-0.015
@@ -407,7 +407,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe
 - **losing** — cells declining
 - **mean_delta** — average signed change across all cells. Negative means the region is overall declining.
 
-**Opportunity zones:**
+**Opportunity zones** (an excerpt, January 1, 2027):
 
 ```
 opportunity zones (emerging — currently low suitability, meaningfully gaining):
@@ -416,7 +416,7 @@ opportunity zones (emerging — currently low suitability, meaningfully gaining)
 
 These are cells below 0.3 now and gaining more than 0.1 under projections (cut-offs Groundshift chose; no source sets them, and every run prints them). `confidence=low` means the signal comes from the projections only: without `--imagery landsat`, Prescribe has no satellite data to check the zones against, so every zone is low. With it (the region's file downloaded first), a zone is medium where the Landsat NDVI in its own cells has a greening trend unlikely to be chance (by default; the rule is a choice, below), and the report names the file. Satellite-verify on the ground before making investment recommendations based on low-confidence zones.
 
-**Loss zones:**
+**Loss zones** (an excerpt, January 1, 2027):
 
 ```
 loss zones (currently viable, meaningfully declining):
@@ -451,7 +451,7 @@ groundshift run --crop coffee --region ethiopia --phase prescribe --imagery land
 
 (December 31, 2026, 4.3 minutes, under the default rule.) The trend is the zone's median, in NDVI a year. The floor is printed whenever the download kept both corrections, and p whenever it kept the years. A p near 0 would mean a trend unlikely to be chance; here the loss zone's greening has p = 0.23, and every coffee zone stays low under every rule. `python -m scripts.check_trend_rules --crop coffee --region ethiopia` measures what each rule costs, how often it agrees on shuffled years and whether its answer holds under each sensor correction (docs/ARCHITECTURE.md, Phase 3).
 
-**Alternative crops:**
+**Alternative crops** (January 1, 2027):
 
 ```
 alternatives where Coffee (Arabica) is losing (each crop's mean projected suitability over the zone's cells, 0-1):
@@ -478,7 +478,7 @@ Each column is one scenario and period's loss zone, and each value a crop's mean
 
 Soil type, market access, seed and farmer skills all need their own assessment.
 
-**Context (not scored):**
+**Context (not scored)** (January 1, 2027):
 
 ```
 context (not scored):
@@ -581,6 +581,8 @@ Runs are rain-fed by default: they score everything the profile has, rainfall in
 python -m groundshift run --crop wheat --region ethiopia --phase describe --water irrigated
 ```
 
+Output (an excerpt, January 1, 2027):
+
 ```
   water:   irrigated (rainfall not scored; water supply not assessed); a long wet season judged by GAEZ v4's agro-climatic constraints for irrigated land at low inputs
   caveats:
@@ -600,6 +602,8 @@ Rain matters when it falls while the crop grows. Annual rainfall cannot tell: He
 python -m groundshift run --crop wheat --region ethiopia --phase describe
 ```
 
+Output (an excerpt, January 1, 2027):
+
 ```
   water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual for the profile's rainfall limits)
   ...
@@ -611,21 +615,23 @@ python -m groundshift run --crop wheat --region ethiopia --phase describe
   score:   min=0.000  mean=0.283  max=1.000
 ```
 
-`--rainfall annual` judges by the profile's rainfall limits instead (for wheat, Ecocrop's annual rainfall), as every crop without a water balance is judged:
+`--rainfall annual` judges by the profile's rainfall limits instead (for wheat, Ecocrop's annual rainfall), as every crop without a water balance is judged (January 1, 2027):
 
 ```
   water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by the profile's rainfall limits (--rainfall annual)
-  cells:   6015 scored, 2214 viable (score > 0)
+  cells:   6015 scored, 2215 viable (score > 0)
   score:   min=0.000  mean=0.215  max=1.000
 ```
 
 The balance keeps the soil at a reference 100 mm, as GAEZ's reference balance does; a profile can set another value. What it measures, where it departs from GAEZ, and how its results compare with GAEZ v5 are in [ARCHITECTURE.md](ARCHITECTURE.md). The QGIS plugin offers the same choice ("Rainfall judged by").
 
-Wheat, maize and cacao judge too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a wheat, maize or cacao run without them stops and says so.
+The same four crops judge too much rain the way GAEZ does, by its agro-climatic constraints: the yield lost to pests, diseases and weeds, to damaged grain and to fields too wet to work grows as the wet season lengthens, and early and late frost cost yield too. The losses are GAEZ v4's own tables, which are licensed for non-commercial use only, so they are downloaded rather than shipped (`python scripts/ingest/download_gaez_tables.py`, above); a run of one of these crops without them stops and says so. For maize:
 
 ```bash
 python -m groundshift run --crop maize --region ethiopia --phase describe
 ```
+
+Output (an excerpt, January 1, 2027):
 
 ```
   water:   rain-fed (default; --water irrigated for irrigated farms); rainfall judged by GAEZ v4's crop water balance, too much of it by GAEZ v4's agro-climatic constraints at low inputs (default; --rainfall annual for the profile's rainfall limits)
@@ -638,13 +644,15 @@ python -m groundshift run --crop maize --region ethiopia --phase describe
   score:   min=0.000  mean=0.406  max=1.000
 ```
 
-The losses depend on how the crop is farmed. GAEZ rates three input levels: low (traditional varieties, no fertilizer or pesticides, hand labour), intermediate and high (improved varieties, fertilizer, pest control, machinery). Runs use low by default, as most smallholders farm and as the GAEZ v5 layer `--gaez` compares with; `--inputs intermediate` or `--inputs high` picks another, and the `water:` line names it. In Ethiopia, high inputs raise maize's mean from 0.406 to 0.445. The input level changes only these losses, so it is refused for crops without them and with `--rainfall annual`. The QGIS plugin has the same choice ("Input level").
+The losses depend on how the crop is farmed. GAEZ rates three input levels: low (traditional varieties, no fertilizer or pesticides, hand labour), intermediate and high (improved varieties, fertilizer, pest control, machinery). Runs use low by default, as most smallholders farm and as the GAEZ v5 layer `--gaez` compares with; `--inputs intermediate` or `--inputs high` picks another, and the `water:` line names it. In Ethiopia, high inputs raise maize's mean from 0.406 to 0.445 (January 1, 2027). The input level changes only these losses, so it is refused for crops without them and with `--rainfall annual`. The QGIS plugin has the same choice ("Input level").
 
 Cacao is a tree crop, scored over the whole year as GAEZ scores its perennials: warmth, no cold days, and relative humidity, which GAEZ limits for cocoa (the air must be neither too dry in the driest month nor too damp all year). Humidity is read from WorldClim's vapour pressure, which WorldClim publishes for 1970–2000 only, so every period, today's and the projections', is scored on that humidity, and the output says so. Rain-fed, a growing period shorter than 270 days lowers the yield, by GAEZ's rule for perennials.
 
 ```bash
 python -m groundshift run --crop cacao --region colombia --phase describe --gaez
 ```
+
+Output (an excerpt, January 1, 2027):
 
 ```
   baseline: WorldClim 2.1 historical monthly weather (CRU-TS 4.06), 1981-2000 average (10m); ...; relative humidity from WorldClim 2.1 vapour pressure and minimum and maximum temperature, 1970-2000 normals (10m), by FAO-56 Eqs. 11, 12 and 19 (Allen et al. 1998), held for every period: WorldClim's historical weather and projections carry no humidity; ET0 by Penman-Monteith (FAO-56 Eq. 6; net radiation Eqs. 37-40, soil heat flux Eq. 43), each month its rate on the 15th times its days (Ra by FAO-56 Eqs. 21-25), with solar radiation, wind (read as measured at 10 m, converted to 2 m by Eq. 47) and relative humidity (Eqs. 11, 12, 19) from WorldClim 2.1 1970-2000 normals (10m), held for every period with each period's own temperatures: WorldClim's historical weather and projections carry none of them
@@ -661,7 +669,7 @@ Groundshift rates cocoa higher than GAEZ v5 does, for reasons measured and writt
 
 ### Caveats
 
-Every result lists what might not be true about it, under `caveats:`:
+Every result lists what might not be true about it, under `caveats:` (here from an olive run in Ethiopia, January 1, 2027):
 
 ```
   caveats:
@@ -836,6 +844,7 @@ Key endpoints:
 | `GET /api/v1/crops` | All available crop profiles |
 | `GET /api/v1/crops/coffee` | Coffee's `thresholds`: for coffee, wheat, maize and cacao only part of what is scored (the annual rainfall `--rainfall annual` scores, and wheat's frost index); their seasons, water balance and constraints are not included |
 | `GET /api/v1/regions` | All named regions with bounding boxes |
+| `GET /api/v1/runs` | The computed results the API has, by crop and region |
 | `GET /api/v1/crops/coffee/emerging?region=ethiopia` | Pre-computed opportunity zones for coffee in Ethiopia |
 
 ### Exporting Zones for the API
@@ -885,7 +894,7 @@ pytest -m "not integration"
 pytest -m integration
 ```
 
-CI also checks the commands in these docs. `tests/unit/test_doc_commands.py` reads every ```` ```bash ```` block in the README and `docs/`. It parses each `groundshift run` line with the CLI's own parser and checks that the crop and region exist. It checks that each `python scripts/...` line names a script that has a command line taking the options shown. It does not run them. Whether the output a doc shows is still what a run prints is checked by rerunning the commands on real data.
+CI also checks these docs. `tests/unit/test_doc_facts.py` checks that every run output shown has its date beside it, that lists of the crops GAEZ's tables serve are complete, that the Python files named exist, and that the README lists every `run` option. `tests/unit/test_doc_commands.py` reads every ```` ```bash ```` block in the README and `docs/`. It parses each `groundshift run` line with the CLI's own parser and checks that the crop and region exist. It checks that each `python scripts/...` line names a script that has a command line taking the options shown. It does not run them. Whether the output a doc shows is still what a run prints is checked by rerunning the commands on real data.
 
 For the mutation audit (end-of-development quality check):
 
@@ -893,4 +902,4 @@ For the mutation audit (end-of-development quality check):
 python scripts/mutation_audit.py --sample 45 --seed 42
 ```
 
-This runs randomly sampled operator mutations (45 candidates across 8 core files today; `--sample` defaults to 50) and reports any that survive (no test caught the change). It edits the target files in place and restores them, so run it from the repository root on a clean tree. Survivors are worth investigating — they may indicate test gaps, or they may indicate the mutation doesn't change behaviour in a meaningful way.
+This runs randomly sampled operator mutations (in the core files it lists; `--sample` defaults to 50) and reports any that survive (no test caught the change). It edits the target files in place and restores them, so run it from the repository root on a clean tree. Survivors are worth investigating — they may indicate test gaps, or they may indicate the mutation doesn't change behaviour in a meaningful way.

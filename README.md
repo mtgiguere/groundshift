@@ -32,7 +32,7 @@ For any supported crop and region, Groundshift produces a three-phase analysis:
 
 Groundshift launches with Arabica coffee (*Coffea arabica*) as its anchor crop, for three reasons:
 
-- It is the world's most traded smallholder commodity, supporting 125 million livelihoods
+- It is a smallholder crop: over 125 million people depend on coffee for their livelihoods, by [Fairtrade's figure](https://www.fairtrade.net/issue/coffee)
 - Its climate envelope is narrow and well-documented, making it an ideal test case
 - The stress signals are already measurable — this is not a future problem
 
@@ -439,7 +439,7 @@ Open an issue before beginning significant work — coordination avoids duplicat
 
 ## Project Status
 
-Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low, or medium where the Landsat trend in the zone's own cells agrees with the projections, given with `--imagery landsat`, by a trend rule the user chooses, Mann-Kendall's test by default), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones and runs. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
+Active development. The Describe, Predict, and Prescribe phases are complete and runnable end-to-end. Describe covers climate envelope scoring, calibration anchor monitoring, Sentinel-2 NDVI divergence, and Landsat historical trend detection. Predict covers CMIP6 projections under SSP2-4.5 and SSP5-8.5 through 2100. Coffee, wheat, maize and cacao are scored the FAO way (GAEZ v4's crop types, crop water balance and agro-climatic constraints), with reference evapotranspiration by FAO-56 Penman-Monteith. Prescribe computes signed delta surfaces, detects opportunity and loss zones with confidence tiers (low, or medium where the Landsat trend in the zone's own cells agrees with the projections, given with `--imagery landsat`, by a trend rule the user chooses, Mann-Kendall's test by default), and ranks the other crops by their projected suitability in the loss zones. The REST API covers crops, regions, emerging zones and runs. No plugin changes a score: six climate plugins and the cooperative access plugin were retired in December 2026 (docs/PLUGIN.md says why). Prescribe shows land tenure (Prindex) as cited context beside its recommendations. Any phase can write its results as GIS files (`--out`) for QGIS, ArcGIS Pro or any GIS, each layer carrying the run's provenance, and a QGIS plugin runs Groundshift and loads them as styled layers. Seven crop profiles active: coffee (arabica), tea, cacao, maize, wine grape, olive, wheat.
 
 | Component | Status |
 |---|---|
@@ -485,7 +485,7 @@ Active development. The Describe, Predict, and Prescribe phases are complete and
 | LossZoneDetector (0.3 or more now, losing more than 0.1; confidence tiers) | ✓ Complete |
 | Alternative crops (each crop's projected suitability in the loss zones; `core/opportunity/alternatives.py`) | ✓ Complete (scores from different methods are not the same scale; the report says so) |
 | LandsatSource (file-backed ImagerySource, OLS trend slope GeoTIFF) | ✓ Complete |
-| CLI (`groundshift run --crop --region --phase --source --baseline --gcm --water --rainfall --inputs --imagery --gaez --out`; `groundshift list`) | ✓ Complete |
+| CLI (`groundshift run --crop --region --phase --source --baseline --gcm --water --rainfall --inputs --imagery --trend-rule --trend-alpha --restrend --rain-window --rain-fit --gaez --out`; `groundshift list`) | ✓ Complete |
 | GIS files (`--out`: GeoTIFF grids and GeoPackage anchors carrying the run's provenance; opened in QGIS 3.20, not yet tested in ArcGIS Pro) | ✓ Complete |
 | QGIS plugin (`qgis_plugin/`; tested on QGIS 3.20, Windows; `python -m scripts.build_qgis_plugin` builds the zip) | ✓ Complete (experimental) |
 | ArcGIS Pro toolbox | Planned |

@@ -1,6 +1,6 @@
 """The per-cell least-squares trend of yearly NDVI: scripts/ingest/download_landsat.py
-fits it for the trend file, and core/opportunity/trend_rules.py for each
-sensor correction and for shuffled years."""
+fits it for the trend file, and the trend rules, RESTREND and the field record
+check fit it again on the years they judge."""
 
 import xarray as xr
 

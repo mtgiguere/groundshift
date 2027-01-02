@@ -35,9 +35,10 @@ calendar, the year:
    acts through its biomass model, which is not run here; for cocoa it reaches
    1 at the same 270 days. GAEZ publishes no crop water need (Kc, Ky) for its
    perennials, so no crop water balance is run.
-6. Irrigated: CYCeff = min(LGPt10 or LGPt5, CYCmax). Not applied here; for a
-   crop whose profile allows no day at or below 15 °C, as cocoa's, every day of
-   the year is above 10 °C, so the adjustment is 1.
+6. Irrigated: CYCeff = min(LGPt10 or LGPt5, CYCmax). Not applied here,
+   because it would be 1 wherever a crop scores: cocoa's profile allows no day at
+   or below 15 °C, and arabica's at most a sixth of the year below 10 °C, which
+   leaves more days than its alpha + beta (240).
 7. Wetness and frost: GAEZ's agro-climatic constraints (agro_climatic.py), for
    the crop's cycle; the score is multiplied by fc3.
 

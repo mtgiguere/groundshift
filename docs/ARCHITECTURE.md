@@ -255,7 +255,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
 - `PrescribePhaseRunner` computes the signed change in suitability (projected − current), cell by cell, for each scenario and period.
 - `GainZoneDetector` marks opportunity zones: cells below 0.3 now whose suitability rises by more than 0.1. It outputs one mask for each scenario and period.
   - Confidence is `"low"` (projections only) or `"medium"` (the Landsat trend in the zone's own cells agrees, greening for an opportunity zone and browning for a loss zone, by the trend rule below; `core/opportunity/zone_confidence.py`). Zones of one run can differ. The Sentinel-2 divergence is not counted: it is the score minus (NDVI + 1) / 2, negative wherever a crop scores low, and over Ethiopia its median was −0.38 to −0.60 for all seven crops (67–100% of cells negative, December 2026), so it agreed with every opportunity zone and no loss zone. The region-wide medians used before December 2026 gave every zone of a run the same answer. Over Ethiopia every coffee zone stays low (December 25, 2026): the opportunity zones' cells browned (median −0.0005 NDVI a year) and the loss zones' greened (+0.0003 to +0.0008).
-  - **What "agrees" means is a choice** (`--trend-rule`; `core/opportunity/trend_rules.py`). No source sets a rule for this use, and which one reads the ground best is for observations from the ground to say; none are collected yet. Until then each rule is offered and what each costs is measured (below):
+  - **What "agrees" means is a choice** (`--trend-rule`; `core/opportunity/trend_rules.py`). No source sets a rule for this use, and which one reads the ground best is for observations from the ground to say. Four records from published photographs are in (Field observations, below), too few to settle it. Until more are, each rule is offered and what each costs is measured (below):
     - `sign` (the only rule before December 26, 2026, and the default until December 31): the median of the per-cell slopes over the zone's cells, on the score's cells, points the zone's way.
     - `size`: that median is also larger than the floor, the difference between the zone's median slope under the region's own sensor fit and under Roy et al.'s line. A trend smaller than what the choice of correction moves it by could be the correction (Imagery Downloads below).
     - `significance` (the default since December 31, 2026): the zone's yearly series has a Mann-Kendall trend its way at `--trend-alpha` (5% by default, the convention; a Groundshift choice, no source sets it here). The series is each year's median, over the zone's cells, of each cell's NDVI less the cell's own mean, so a cell missing a year does not move the median. The test is Hamed and Rao's (1998), corrected for autocorrelation, with two measured departures from the paper (`core/imagery/mann_kendall.py`).
@@ -270,7 +270,7 @@ Each run executes one phase. Phases share a region, a crop profile and a baselin
     | significance | 1.2–3.5% | 7 | 21 | 25 | 18 |
     | both | 0.7–2.7% | 6 | 20 | 25 | 19 |
 
-    Under the region fit, no rule agreed in any coffee or tea zone. Sign agreed in 6 zones each of cacao, maize and wheat; of those, only maize's 2081–2100 SSP5-8.5 opportunity zone passed the test (p 0.045), and none passed the size rule. Wine grape had 4 zones agreeing by every rule under every correction, and olive 2.
+    Under the region fit, no rule agreed in any coffee or tea zone. Sign agreed in 6 zones of cacao, 6 of maize and 6 of wheat; of those, only maize's 2081–2100 SSP5-8.5 opportunity zone passed the test (p 0.045), and none passed the size rule. Wine grape had 4 zones agreeing by every rule under every correction, and olive 2.
     - Sign is a coin: on shuffled years it agreed about half the time in every zone of every crop, so a zone with no trend at all is "medium" half the time.
     - Size's chance rate is held nowhere (0.7–23.1%): its floor measures the correction, not how much the years scatter.
     - Significance's stays near 2.5%, the half of a two-sided 5% test that falls on the zone's side.
@@ -613,7 +613,7 @@ The REST API serves files the pipeline wrote; it runs no pipeline itself. It is 
 | `GET /api/v1/crops/{id}` | ✓ Live | Crop detail: the profile's `thresholds` only (not its GAEZ seasons, water balance or fc3) |
 | `GET /api/v1/regions` | ✓ Live | List named regions with bounding boxes |
 | `GET /api/v1/regions/{id}` | ✓ Live | Single region detail |
-| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Each zone carries what its file records: climate dataset and models, baseline, water regime and caveats (a file from before the last three were recorded says so) |
+| `GET /api/v1/crops/{id}/emerging` | ✓ Live | Pre-computed opportunity zone results; `?region=` filter supported. Each zone carries what its file records: climate dataset and models, baseline, water regime, caveats and the trend rule (`trend_rule`), each said to be not recorded in a file that predates it, and what its cells showed (`trend`) where imagery was read |
 | `GET /api/v1/runs` | ✓ Live | List computed results; `?crop_id=` and `?region_id=` filters supported |
 | `GET /api/v1/runs/{run_id}/surfaces` | Planned | Suitability surfaces for a completed run |
 
@@ -664,7 +664,7 @@ All suitability data flows as `xarray.DataArray` grids — one value per geograp
 - `SuitabilityModifier` fields — factor, probability, confidence surfaces
 - `SuitabilityResult` fields — the final score and confidence surfaces (the confidence is not reported yet; with no plugins it is 1 everywhere)
 
-Every modifier surface must be on the score's grid. The scorer first puts each plugin's layer on the score's cells (`on_grid`), and the aggregator refuses a modifier whose coordinates differ (`require_same_grid`). Build a value that is the same in every cell on that grid, with `xr.full_like(envelope, 0.8)`. A 0-d DataArray also broadcasts correctly. An array with dimensions but no coordinates, such as `xr.DataArray([[0.8]])`, passes the check and then broadcasts into extra dimensions; this is a known gap in the guard.
+Every modifier surface must be on the score's grid. The scorer first puts each plugin's layer on the score's cells (`on_grid`), and the aggregator refuses a modifier whose coordinates differ (`require_same_grid`). Build a value that is the same in every cell on that grid, with `xr.full_like(envelope, 0.8)`. A 0-d DataArray also broadcasts correctly. An array with dimensions but no coordinates, such as `xr.DataArray([[0.8]])`, is refused: nothing says which cells its values belong to.
 
 ### Plugin Threat Tiers
 
@@ -838,7 +838,7 @@ Projections use the same calculators (see "Future climate" above).
 | Colombia | 0.460 → 0.624 | −0.137 → +0.269 | not measured → 0.285 |
 | Central America | 0.451 → 0.614 | −0.447 → +0.007 | 0.471 → 0.130 |
 
-Before, Ecocrop's 1800 mm rainfall ceiling cut maize out of humid Central America. The Jimma / Wolega production anchor scores 0.97. Colombia now runs high, mostly where GAEZ v5 gives maize no calendar at all (Reference Benchmark, below). A regional run (describe) takes 24–65 s (December 23, 2026).
+Before, Ecocrop's 1800 mm rainfall ceiling cut maize out of humid Central America. The Jimma / Wolega production anchor scored 0.97 then, with Hargreaves (0.95 on January 1, 2027, with Penman-Monteith). Colombia now runs high, mostly where GAEZ v5 gives maize no calendar at all (Reference Benchmark, below). A regional run (describe) takes 24–65 s (December 23, 2026).
 
 **Wheat: GAEZ's four wheat types** (December 2026). GAEZ v4's wheat is "the better of" spring wheat and its "winter, sub-tropical and tropical highland wheat" (Table 4-3), and Groundshift's is now those four, each cell taking the best: winter wheat by the winter test, the others as `gaez_seasons`, all with GAEZ's numbers. GAEZ's spring wheat, sown as temperatures rise, replaces Ecocrop's planting window, whose temperature range scored 25 °C about 0.5 and which had no heat-unit range, so that in hot humid lowlands only Ecocrop's 1600 mm rainfall ceiling kept it out: judged by the agro-climatic constraints instead, the Congo basin (CRU TS fixture) scored 0.44, against GAEZ v5's 0. GAEZ's spring wheat has heat units (120 days at 25 °C is 3000, above its 2100–2900 range) and is kept out of the tropics. Tropical highland wheat is two seasons, as highland maize is: GAEZ grows its 100–145-day cycles in the tropical lowland and the subtropics as well as the tropical highland, and its 160–190-day cycles in the tropical highland only (Table A4-6.1). Its need for cool nights (NDN16, above) is what lets it into the lowland. That is where GAEZ v5 grows central India's wheat: on our 10′ grid, 7.1 Mha of India's wheat (Monfreda et al. 2008) lies in cells we place in the tropical lowland, and GAEZ v5 rates them through its tropical wheat alone (TWHE; its spring and winter wheat are 0 there). Winter wheat is kept to the subtropics and temperate zone (above).
 
@@ -992,7 +992,7 @@ The CI fixtures (CRU TS 4.10 clips) carry CRU's own potential evapotranspiration
 
 Penman-Monteith lowers ET0 most where it is humid and cloudy, which lengthens the equivalent growing period there, and with it the wetness indicator and the wet season's losses: maize in Colombia came closer to GAEZ v5, as did cacao (above). Weighted by where wheat is grown, India went from 0.46 to 0.55 (GAEZ v5: 0.65), the Punjab from 0.34 to 0.44 (0.54). Where it is dry and windy, Penman-Monteith raises ET0: Kansas wheat went from 0.76 to 0.69 (0.91). Coffee's anchors moved little and still alert: Sidama 0.55 to 0.61 (below 0.70), Huila 0.59 to 0.58 (below 0.60). On the CRU TS fixtures, lowland maize fell in the Congo basin from 0.68 to 0.49 (GAEZ v5: 0.61) and in the western Amazon from 0.67 to 0.47 (GAEZ v5: 0, by its undocumented rule).
 
-On real data (1970–2000 normals, Penman-Monteith) the seasons come out as expected: the Afar lowlands are dry all year; Mekelle is moist only in July–August; Jimma from March to October; southern Tanzania in its own summer (kept as an integration test). At Nazreth (Adama), 4 moist months give a growing period of 125 days by FAO's counting rule (15 days for the first moist month, 30 for each after, 20 for soil moisture); FAO's own example there, from average rainfall over 11 years with a different PET, gives 155. Projections are computed per model and then averaged, so a projected count can be fractional; the 5-model mean projects slightly fewer dry months in Ethiopia (−0.22 by 2041–2060 under SSP2-4.5, −0.51 by 2081–2100 under SSP5-8.5; with Hargreaves, −0.26 and −0.63). Coffee is the first profile to score it (below); each other crop needs a cited threshold first. ERA5 (`--source era5`) carries no monthly calculators, so a profile that scores dry months must use a WorldClim or manifest baseline.
+On real data (1970–2000 normals, Penman-Monteith) the seasons come out as expected: the Afar lowlands are dry all year; Mekelle is moist only in July–August; Jimma from March to October; southern Tanzania in its own summer (kept as an integration test). At Nazreth (Adama), 4 moist months give a growing period of 125 days by FAO's counting rule (15 days for the first moist month, 30 for each after, 20 for soil moisture); FAO's own example there, from average rainfall over 11 years with a different PET, gives 155. Projections are computed per model and then averaged, so a projected count can be fractional; the 5-model mean projects slightly fewer dry months in Ethiopia (−0.22 by 2041–2060 under SSP2-4.5, −0.51 by 2081–2100 under SSP5-8.5; with Hargreaves, −0.26 and −0.63). No profile scores it today: coffee did until it became GAEZ's arabica (December 24, 2026), and any crop that is to needs a cited threshold first. ERA5 (`--source era5`) carries no monthly calculators, so a profile that scores dry months must use a WorldClim or manifest baseline.
 
 ### Climate variables and growing seasons
 
@@ -1032,7 +1032,7 @@ Every output that reports a result names the data and models that produced it: t
 
 Periods come from the data, never from assumptions: ERA5's averaging period is chosen at download, so `download_era5.py` records it in the files and `ERA5Source` reads it back (or says "period not recorded").
 
-**Units.** The engine works on any numbers, whatever their source, provided their units are unambiguous. Threshold variable names end in their unit (`_c` degrees Celsius, `_mm`, `_m`, `_months`, `_index` for a ratio from 0 to 1, and `_fraction` for a share from 0 to 1, such as relative humidity), and the profile loader refuses any other name, any temperature above 60 (almost certainly Fahrenheit), negative rainfall and an index or fraction outside 0–1. The temperature check is a backstop only: a cold crop's limits written in Fahrenheit below 60 cannot be told apart from Celsius, so the name's unit is what counts.
+**Units.** The engine works on any numbers, whatever their source, provided their units are unambiguous. Threshold variable names end in their unit (`_c` degrees Celsius, `_mm`, `_m`, `_months`, `_index` for a ratio from 0 to 1, and `_fraction` for a share from 0 to 1, such as relative humidity), and the profile loader refuses any other name, any temperature above 60 or below −60 (almost certainly Fahrenheit), negative rainfall and an index or fraction outside 0–1. The temperature check is a backstop only: a cold crop's limits written in Fahrenheit below 60 cannot be told apart from Celsius, so the name's unit is what counts.
 
 **Defaults.** Users can choose models, sources and profiles; defaults follow a stated rule rather than "newest" or "most alarming": standard, openly published sources used by bodies such as FAO (GAEZ v4's crop tables where it models the crop, Ecocrop otherwise, WorldClim, the GAEZ v5 climate models), overridden only by a quotable crop-specific source. A source's age is recorded in its citation, not used as a verdict.
 
@@ -1068,9 +1068,11 @@ NDVI ∈ [−1, 1] is normalized to [0, 1] via `(ndvi + 1) / 2` before subtracti
 
 | Divergence sign | Meaning |
 |---|---|
-| Positive | Climate model predicts viability, satellite sees weak vegetation — potential emerging stress or model overestimation |
-| Zero | Model and observed signal agree |
-| Negative | Satellite sees strong vegetation the model underestimates — possible microclimate, variety adaptation, or model gap |
+| Positive | The score is above the rescaled NDVI: the climate suits the crop better than the ground is green |
+| Zero | The two numbers are equal, which is not agreement: they measure different things |
+| Negative | The score is below the rescaled NDVI. This is the usual case: bare ground already reads about 0.5, so it is negative wherever the crop scores low |
+
+Read where a cell departs from the region's own level, not its sign: over Ethiopia the median was −0.38 to −0.60 for all seven crops (December 2026).
 
 The divergence surface is the most scientifically valuable output of the Describe phase. It is where farmer ground truth meets modelled climate — and where the two disagreeing is often more informative than either alone.
 
@@ -1258,7 +1260,7 @@ Grids, regions and anchor boxes are in **EPSG:4326 (WGS84 longitude/latitude)**,
 
 **Today.** Every source clips to the region as it reads, so a run holds only its region's cells: Ethiopia at 10′ is 72 × 90 cells. Projections read each model's files for the region, score them, then average. A monthly source caches the months it has read for a period, so the calculators share one read.
 
-The GAEZ seasons' daily crop water balance is the slow part. It runs one day at a time over all of a season's calendars at once (`CropWater.run`). A profile's seasons, and the climate models of a projection, are scored side by side in threads (`compute_envelope`, `WorldClimFutureSource`). numpy releases the interpreter while it computes, so they share the cores. Each result is taken in the same order as one at a time would take it, so the scores are the same to the last bit. Checked on December 23, 2026: maize, wheat and cacao in Ethiopia, today's climate and a projection, were bitwise identical, and so were whole coffee and wheat Prescribe outputs.
+The GAEZ seasons' daily crop water balance is the slow part. It runs one day at a time over all of a season's calendars at once (`CropWater.run`). A profile's seasons, and the climate models of a projection, are scored side by side in threads (`compute_envelope`, `WorldClimFutureSource`). numpy releases the interpreter while it computes, so they share the cores. Each result is taken in the same order as one at a time would take it, so the scores are the same to the last bit. Checked on December 23, 2026: maize in Ethiopia, and wheat and cacao there, were bitwise identical for today's climate and a projection, and so were whole coffee and wheat Prescribe outputs.
 
 At most `COMPUTE_AT_ONCE` season scores run together (`monthly_source.py`): the machine's cores, up to 8. Each holds its daily grids while it runs: 230 MB for a maize season on Ethiopia's box. That is down from 336 MB, since a season now lets go of the whole grid's weather once its own cells are copied, and the reference balance keeps only the last year's soil water while it settles. Measured on a maize projection there with 12 cores, before that trim: 8 at once took 196 s, 5 took 227 s and 3 took 256 s. All 20 at once (four seasons, five models) took 226 s and held 6.3 GB, so more only crowd each other. A machine with fewer cores runs fewer at once: slower, and with less memory.
 
@@ -1276,7 +1278,8 @@ tests/
                       Envelope scoring, modifier aggregation, profile parsing,
                       API routes (on test folders), the CLI, GIS outputs,
                       and that every command the docs show parses
-                      (test_doc_commands.py)
+                      (test_doc_commands.py), and some of their claims
+                      (test_doc_facts.py)
   unit/science/       The real engine on real climate, offline: CRU TS 4.10 clips
                       Crop regions score, places a crop cannot grow do not,
                       water regimes; a known gap would be a strict xfail (none open)
@@ -1321,4 +1324,4 @@ Data folders are fixed under `data/`. Downloads that need an account use that se
 | GIS delivery | `--out` writes GeoTIFF, GeoPackage, `run.json` and `report.txt`; the QGIS plugin runs the engine and loads the layers styled, with a key. ArcGIS Pro toolbox planned. | ✓ QGIS; ArcGIS Pro planned |
 | API | Endpoints live: crops, regions, emerging, runs. | ✓ |
 | Plugins | Contract enforced (phases, the run's own period, data named with every score). Frost, drought, heat, phenology, coffee leaf rust, groundwater and cooperative access retired December 2026; land tenure is prescribe context (Prindex). | Contract ✓; no score-changing plugin |
-| Additional crops | Wine grape, olive, wheat, maize and cacao profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |
+| Additional crops | Tea, wine grape, olive, wheat, maize and cacao profiles shipped with calibration anchors and full structural validation. Seven crop profiles total. | ✓ Functional |

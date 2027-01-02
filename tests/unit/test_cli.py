@@ -1192,10 +1192,24 @@ class TestRunPredict:
     def test_missing_cmip6_data_raises_system_exit_naming_the_ingest_script(self):
         with patch(
             "groundshift.cli.PredictPhaseRunner.run",
-            side_effect=FileNotFoundError("wc2.1_10m_bioc_MIROC6_ssp245_2021-2040.tif"),
+            side_effect=FileNotFoundError(
+                "wc2.1_10m_bioc_MIROC6_ssp245_2021-2040.tif\n"
+                "Run: python scripts/ingest/download_worldclim_future.py"
+            ),
         ):
             with pytest.raises(SystemExit, match="download_worldclim_future.py"):
                 run_predict(self._args())
+
+    def test_missing_data_names_only_the_script_that_downloads_it(self):
+        # Predict also reads WorldClim's normals (elevation, wind, radiation), and
+        # each error already says which download is missing.
+        missing = "WorldClim file not found: elev.tif\nRun: python download_worldclim.py"
+        with patch(
+            "groundshift.cli.PredictPhaseRunner.run", side_effect=FileNotFoundError(missing)
+        ):
+            with pytest.raises(SystemExit) as stopped:
+                run_predict(self._args())
+        assert str(stopped.value) == f"Required data not found: {missing}"
 
     def test_predict_reads_worldclim_cmip6_for_the_chosen_models(self):
         with patch("groundshift.cli.WorldClimFutureSource") as source_cls:

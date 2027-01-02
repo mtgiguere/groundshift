@@ -21,11 +21,12 @@ method climate_variables.yaml states (calculators.load_et0):
 - hargreaves: FAO-56 Eq. 52, from temperature and extraterrestrial radiation
   alone. FAO-56 offers it where radiation, humidity or wind are missing and
   warns it tends to run high in humid climates and low in windy ones;
-  scripts/check_et0.py measures by how much (calculators.py, its caveat).
+  scripts/check_et0.py measures by how much (_HARGREAVES_CAVEAT, below).
 
 Each month's ET0 is its rate on the 15th times its days, as FAO-56's Annex 2
 tables give monthly values. Extraterrestrial radiation is Eqs. 21-25 on the
-15th (within 1% of the monthly average outside frozen periods); FAO-56 notes
+15th (FAO-56: less than 1% from the month's average "for all latitudes during
+non-frozen periods"); it also notes
 the equations have limited validity in winter beyond 55° latitude. Penman-
 Monteith's soil heat flux is Eq. 43, from the months either side. Where the sun
 does not rise (Ra = 0, beyond the polar circles in midwinter) Rs/Rso in Eq. 39

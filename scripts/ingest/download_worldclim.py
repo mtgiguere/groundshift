@@ -2,11 +2,12 @@
 
 From the UC Davis geodata server (https):
 
-  wc2.1_10m_bio_{1,5,6,10,12}.tif  — bioclim layers WorldClimSource reads
+  wc2.1_10m_bio_{1,5,6,10,12}.tif  — bioclim layers, read only by the tests that check
+                                      our own bioclim variables against WorldClim's
   wc2.1_10m_elev.tif               — elevation (m)
   wc2.1_10m_{tmin,tmax,prec}_MM.tif — monthly normals (WorldClimNormalsProvider)
   wc2.1_10m_vapr_MM.tif            — monthly vapour pressure (kPa), for the
-                                      relative humidity GAEZ limits cocoa by
+                                      relative humidity GAEZ limits its perennials by
                                       (core/envelope/humidity.py) and
                                       Penman-Monteith ET0 reads
   wc2.1_10m_{srad,wind}_MM.tif      — monthly solar radiation (kJ m-2 day-1)

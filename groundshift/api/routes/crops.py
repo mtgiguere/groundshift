@@ -3,8 +3,8 @@
 Profiles are read as plain YAML on each request, without the checks
 load_profile_from_yaml makes. The detail returns the profile's `thresholds`
 block only: its seasons (growing_season, winter_season, gaez_seasons), water
-balance and agro-climatic constraints are left out. For maize, wheat and cacao,
-scored on GAEZ seasons, that leaves annual rainfall (and wheat's frost index).
+balance and agro-climatic constraints are left out. For a crop scored on
+GAEZ seasons that leaves annual rainfall (and wheat's frost index).
 """
 
 import math

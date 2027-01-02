@@ -58,6 +58,7 @@ _RAMP_FROM = 0.5
 _RAMP_DAYS = 30
 # The reference balance is run until a year's soil water repeats the last's to
 # within this, mm, and for at most this many years (where snow never stops piling up).
+# Both are Groundshift's choices; GAEZ does not say when its balance is steady.
 _STEADY_MM = 0.01
 _MAX_YEARS = 10
 # Crop stages, GAEZ v4 Figure 4-2: D1, D2a, D2b, D3a, D3b, D4.

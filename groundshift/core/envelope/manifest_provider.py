@@ -42,7 +42,8 @@ _PRECIPITATION_UNITS = ("mm/month", "mm/day")
 # Days in each month, January first (a 365-day year): mm/day × days = mm/month.
 _DAYS_IN_MONTH = np.array([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype="float64")
 
-# Plausible monthly means on a 10′ grid, after conversion.
+# Plausible monthly means on a 10′ grid, after conversion. These limits and the share
+# below are Groundshift's choices, set wide to catch a wrong unit; no source sets them.
 _TEMPERATURE_RANGE = (-90.0, 60.0)
 _MAX_MONTHLY_RAIN_MM = 5000.0
 # Share of cell-months where tmax may sit below tmin before calling it a swap.

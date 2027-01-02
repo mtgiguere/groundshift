@@ -32,6 +32,8 @@ from affine import Affine
 from rasterio.enums import Resampling
 from rasterio.warp import reproject
 
+# Degrees a side of the NDVI grid: a Groundshift choice, finer than the 10' climate
+# grid the NDVI is averaged onto.
 RESOLUTION = 0.1
 _DECIMALS = 6
 

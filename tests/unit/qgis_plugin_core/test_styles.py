@@ -79,9 +79,9 @@ class TestChange:
             (
                 "divergence",
                 [
-                    "-0.6 or less: vegetation above its climate score",
-                    "0: they agree",
-                    "+0.6 or more: vegetation below its climate score",
+                    "-0.6 or less: score below the greenness seen",
+                    "0: score equals the greenness",
+                    "+0.6 or more: score above the greenness seen",
                 ],
             ),
         ],
