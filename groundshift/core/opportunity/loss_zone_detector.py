@@ -2,6 +2,7 @@
 
 A cell is in the zone when its baseline score is at least current_threshold
 (default 0.3) and its projected change is below -delta_threshold (default 0.1).
+Both cuts are Groundshift's choices; no source sets them.
 Confidence is counted as for opportunity zones, on the zone's own cells, with
 the Landsat trend browning there by the trend rule (trend_rules.py;
 zone_confidence.py).

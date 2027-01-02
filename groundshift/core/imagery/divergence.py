@@ -21,8 +21,9 @@ def _normalize_ndvi(ndvi: xr.DataArray) -> xr.DataArray:
 def compute_divergence(suitability: SuitabilityResult, ndvi: xr.DataArray) -> DivergenceResult:
     """Return the signed divergence between climate suitability and observed NDVI.
 
-    Positive values: climate model predicts viability but satellite sees weak vegetation.
-    Negative values: satellite sees strong vegetation the climate model underestimates.
+    Positive where the score is above the rescaled NDVI, negative where it is below.
+    Neither sign is a finding by itself: most cells are negative, because bare
+    ground already reads about 0.5 (module docstring).
 
     The NDVI is put on the score's cells first, each the area average of the NDVI
     cells it covers (core/grid.py): plain subtraction would keep only the

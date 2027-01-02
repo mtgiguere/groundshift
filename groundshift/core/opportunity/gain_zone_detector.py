@@ -2,6 +2,7 @@
 
 A cell is in the zone when its baseline score is below current_threshold
 (default 0.3) and its projected change is above delta_threshold (default 0.1).
+Both cuts are Groundshift's choices; no source sets them.
 Confidence counts the signals that agree on the zone's own cells: the CMIP6
 projection always, and the Landsat NDVI trend if it is greening there by the
 trend rule, by default Mann-Kendall's test (trend_rules.py; zone_confidence.py

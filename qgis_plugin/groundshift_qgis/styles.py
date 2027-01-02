@@ -68,13 +68,14 @@ SIGNED_KINDS = ("change", "divergence", "trend")
 CUMULATIVE_CUT = (0.02, 0.98)
 
 # What the low end, middle and high end of each signed layer mean, for the key.
-# Divergence is climate score minus observed vegetation (core/imagery/divergence.py).
+# Divergence is the climate score minus NDVI rescaled to 0-1, so it is negative
+# wherever a crop scores low, and says nothing by its sign (core/imagery/divergence.py).
 _SIGNED_MEANINGS = {
     "change": ("less suitable", "no change", "more suitable"),
     "divergence": (
-        "vegetation above its climate score",
-        "they agree",
-        "vegetation below its climate score",
+        "score below the greenness seen",
+        "score equals the greenness",
+        "score above the greenness seen",
     ),
     "trend": ("browning", "no trend", "greening"),
 }
